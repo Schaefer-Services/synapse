@@ -1,0 +1,12 @@
+# =============================================================================
+# Synapse – LLM Memory API
+# CI pipeline using universal master.yml template
+# =============================================================================
+# master.yml auto-detects ALL build systems in this repo (Node.js, TypeScript,
+# Docker, etc.) and runs them in parallel.
+# Also includes lint.yml for syntax checks on HTML/CSS/JS/TS/YAML/JSON/etc.
+# =============================================================================
+include:
+  - project: schaeferms/ci-templates
+    ref: main
+    file: /templates/master.yml

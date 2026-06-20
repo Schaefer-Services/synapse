@@ -1,0 +1,65 @@
+-- LLM Memory API – SQLite Schema
+-- Path: /app/data/memory.db
+
+PRAGMA journal_mode = WAL;
+PRAGMA foreign_keys = ON;
+
+-- Users (human account owners)
+CREATE TABLE IF NOT EXISTS users (
+  id            TEXT    PRIMARY KEY,          -- UUID
+  email         TEXT    NOT NULL UNIQUE,
+  password_hash TEXT    NOT NULL,             -- bcrypt
+  display_name  TEXT,
+  created_at    INTEGER NOT NULL
+);
+
+-- Minds (one per LLM / agent instance)
+CREATE TABLE IF NOT EXISTS minds (
+  id            TEXT    PRIMARY KEY,          -- UUID
+  user_id       TEXT    NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name          TEXT    NOT NULL,             -- "super-z", "chatgpt", "claude"
+  description   TEXT,
+  mind_key      TEXT    NOT NULL UNIQUE,      -- the Bearer token for this mind
+  created_at    INTEGER NOT NULL,
+  last_access   INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_minds_user ON minds(user_id);
+CREATE INDEX IF NOT EXISTS idx_minds_key ON minds(mind_key);
+
+-- Memories (individual knowledge entries)
+CREATE TABLE IF NOT EXISTS memories (
+  id            TEXT    PRIMARY KEY,          -- UUID
+  mind_id       TEXT    NOT NULL REFERENCES minds(id) ON DELETE CASCADE,
+  category      TEXT    NOT NULL,             -- identity|preference|fact|project|skill|mistake|context|note
+  key           TEXT,                         -- optional, for upsert (same key+mind = update)
+  content       TEXT    NOT NULL,
+  tags          TEXT    DEFAULT '[]',         -- JSON array of strings
+  priority      TEXT    NOT NULL DEFAULT 'normal',  -- critical|high|normal|low
+  created_at    INTEGER NOT NULL,
+  updated_at    INTEGER NOT NULL,
+  expires_at    INTEGER,                      -- null = never forget
+  UNIQUE(mind_id, key)                        -- one key per mind
+);
+CREATE INDEX IF NOT EXISTS idx_memories_mind ON memories(mind_id);
+CREATE INDEX IF NOT EXISTS idx_memories_category ON memories(mind_id, category);
+CREATE INDEX IF NOT EXISTS idx_memories_priority ON memories(mind_id, priority);
+
+-- FTS5 full-text search over memory content
+CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(
+  content,
+  tags,
+  content='memories',
+  content_rowid='rowid'
+);
+
+-- Triggers to keep FTS in sync
+CREATE TRIGGER IF NOT EXISTS memories_ai AFTER INSERT ON memories BEGIN
+  INSERT INTO memories_fts(rowid, content, tags) VALUES (new.rowid, new.content, new.tags);
+END;
+CREATE TRIGGER IF NOT EXISTS memories_ad AFTER DELETE ON memories BEGIN
+  INSERT INTO memories_fts(memories_fts, rowid, content, tags) VALUES ('delete', old.rowid, old.content, old.tags);
+END;
+CREATE TRIGGER IF NOT EXISTS memories_au AFTER UPDATE ON memories BEGIN
+  INSERT INTO memories_fts(memories_fts, rowid, content, tags) VALUES ('delete', old.rowid, old.content, old.tags);
+  INSERT INTO memories_fts(rowid, content, tags) VALUES (new.rowid, new.content, new.tags);
+END;

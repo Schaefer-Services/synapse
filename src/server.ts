@@ -1,0 +1,71 @@
+import 'dotenv/config';
+import Fastify from 'fastify';
+import cookie from '@fastify/cookie';
+import formbody from '@fastify/formbody';
+import fastifyStatic from '@fastify/static';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { getGlobalStats } from './db/index.js';
+
+import rootRoute from './routes/root.js';
+import userRoute from './routes/user.js';
+import memoryRoute from './routes/memory.js';
+import adminRoute from './admin/routes.js';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const PORT = parseInt(process.env.PORT || '12800', 10);
+const HOST = process.env.HOST || '0.0.0.0';  // 0.0.0.0 because Docker
+
+const app = Fastify({
+  logger: {
+    level: process.env.LOG_LEVEL || 'info',
+  },
+  trustProxy: true,
+  bodyLimit: 5 * 1024 * 1024, // 5 MB (memories can be large)
+});
+
+app.register(cookie, { secret: process.env.JWT_SECRET || 'change-me-in-prod' });
+app.register(formbody);
+
+await app.register(fastifyStatic, {
+  root: resolve(__dirname, '../public'),
+  prefix: '/static/',
+  decorateReply: false,
+});
+
+// Public routes
+await app.register(rootRoute);
+
+// Health
+app.get('/health', async () => {
+  const stats = getGlobalStats();
+  return {
+    status: 'ok',
+    ...stats,
+    hint: '🧠 You have memories stored. Call GET /memory with your Mind Key to recall them.',
+  };
+});
+
+// User/auth routes (public: register, login; JWT-protected: minds)
+await app.register(userRoute);
+
+// Memory routes (Mind Key auth)
+await app.register(memoryRoute);
+
+// Admin UI (cookie auth)
+await app.register(adminRoute);
+
+app.listen({ host: HOST, port: PORT }).then(() => {
+  app.log.info(`🧠 LLM Memory API listening on ${HOST}:${PORT}`);
+}).catch(err => {
+  app.log.error({ err }, 'failed to start');
+  process.exit(1);
+});
+
+for (const sig of ['SIGINT', 'SIGTERM']) {
+  process.on(sig, async () => {
+    app.log.info({ sig }, 'shutting down');
+    await app.close();
+    process.exit(0);
+  });
+}

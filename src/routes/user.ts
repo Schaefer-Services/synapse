@@ -1,0 +1,116 @@
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import {
+  createUser, verifyUser, createToken,
+  createMind, listMinds, deleteMind,
+} from '../db/index.js';
+import { requireUser } from '../lib/auth.js';
+
+const RegisterSchema = z.object({
+  email: z.string().email(),
+  password: z.string().min(6).max(100),
+  display_name: z.string().max(100).optional(),
+});
+
+const LoginSchema = z.object({
+  email: z.string().email(),
+  password: z.string(),
+});
+
+const CreateMindSchema = z.object({
+  name: z.string().min(1).max(100),
+  description: z.string().max(500).optional(),
+});
+
+export default async function (app: FastifyInstance) {
+
+  // POST /register
+  app.post('/register', async (req, reply) => {
+    const parsed = RegisterSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'invalid_body', details: parsed.error.flatten() });
+    }
+    try {
+      const user = createUser(parsed.data.email, parsed.data.password, parsed.data.display_name);
+      const token = createToken(user.id);
+      reply.setCookie('memory_session', token, {
+        httpOnly: true, secure: process.env.NODE_ENV === 'production',
+        sameSite: 'strict', path: '/', maxAge: 30 * 86400,
+      });
+      return reply.send({ status: 'registered', user: { id: user.id, email: user.email }, token });
+    } catch (e: any) {
+      if (e.message?.includes('UNIQUE')) {
+        return reply.code(409).send({ error: 'email_exists' });
+      }
+      return reply.code(500).send({ error: 'register_failed', message: e.message });
+    }
+  });
+
+  // POST /login
+  app.post('/login', async (req, reply) => {
+    const parsed = LoginSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'invalid_body' });
+    }
+    const user = verifyUser(parsed.data.email, parsed.data.password);
+    if (!user) {
+      return reply.code(401).send({ error: 'invalid_credentials' });
+    }
+    const token = createToken(user.id);
+    reply.setCookie('memory_session', token, {
+      httpOnly: true, secure: process.env.NODE_ENV === 'production',
+      sameSite: 'strict', path: '/', maxAge: 30 * 86400,
+    });
+    return reply.send({ status: 'ok', user: { id: user.id, email: user.email, display_name: user.display_name }, token });
+  });
+
+  // POST /logout
+  app.post('/logout', async (_req, reply) => {
+    reply.clearCookie('memory_session', { path: '/' });
+    return reply.send({ status: 'logged_out' });
+  });
+
+  // POST /minds – create a new mind
+  app.post('/minds', async (req, reply) => {
+    const ok = await requireUser(req, reply);
+    if (!ok) return;
+    const userId = (req as any).userId;
+
+    const parsed = CreateMindSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'invalid_body', details: parsed.error.flatten() });
+    }
+
+    const mind = createMind(userId, parsed.data.name, parsed.data.description);
+    return reply.send({
+      status: 'created',
+      mind: {
+        id: mind.id,
+        name: mind.name,
+        description: mind.description,
+        mind_key: mind.mind_key,
+      },
+      message: 'Use the mind_key as Bearer token for /memory endpoints.',
+    });
+  });
+
+  // GET /minds – list minds
+  app.get('/minds', async (req, reply) => {
+    const ok = await requireUser(req, reply);
+    if (!ok) return;
+    const userId = (req as any).userId;
+    const minds = listMinds(userId);
+    return { minds, count: minds.length };
+  });
+
+  // DELETE /minds/:id
+  app.delete<{ Params: { id: string } }>('/minds/:id', async (req, reply) => {
+    const ok = await requireUser(req, reply);
+    if (!ok) return;
+    const userId = (req as any).userId;
+    const deleted = deleteMind(userId, req.params.id);
+    if (!deleted) return reply.code(404).send({ error: 'not_found' });
+    return reply.send({ status: 'deleted', id: req.params.id });
+  });
+
+}

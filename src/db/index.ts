@@ -1,0 +1,263 @@
+import Database from 'better-sqlite3';
+import { readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { randomUUID } from 'node:crypto';
+import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const DB_PATH = process.env.DB_PATH || resolve(__dirname, '../../data/memory.db');
+const JWT_SECRET = process.env.JWT_SECRET || 'change-me-in-prod';
+
+const db = new Database(DB_PATH);
+db.pragma('journal_mode = WAL');
+db.pragma('foreign_keys = ON');
+
+const schema = readFileSync(join(__dirname, 'schema.sql'), 'utf-8');
+db.exec(schema);
+
+// === User operations ===
+export function createUser(email: string, password: string, displayName?: string) {
+  const id = randomUUID();
+  const hash = bcrypt.hashSync(password, 10);
+  const now = Math.floor(Date.now() / 1000);
+  db.prepare('INSERT INTO users (id, email, password_hash, display_name, created_at) VALUES (?, ?, ?, ?, ?)')
+    .run(id, email.toLowerCase(), hash, displayName || null, now);
+  return { id, email, display_name: displayName || null };
+}
+
+export function verifyUser(email: string, password: string) {
+  const row = db.prepare('SELECT * FROM users WHERE email = ?').get(email.toLowerCase()) as any;
+  if (!row) return null;
+  if (!bcrypt.compareSync(password, row.password_hash)) return null;
+  return { id: row.id, email: row.email, display_name: row.display_name };
+}
+
+export function createToken(userId: string) {
+  return jwt.sign({ userId }, JWT_SECRET, { expiresIn: '30d' });
+}
+
+export function verifyToken(token: string): { userId: string } | null {
+  try {
+    return jwt.verify(token, JWT_SECRET) as { userId: string };
+  } catch {
+    return null;
+  }
+}
+
+// === Mind operations ===
+export function createMind(userId: string, name: string, description?: string) {
+  const id = randomUUID();
+  const mindKey = randomUUID() + randomUUID().replace(/-/g, '');
+  const now = Math.floor(Date.now() / 1000);
+  db.prepare('INSERT INTO minds (id, user_id, name, description, mind_key, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(id, userId, name, description || null, mindKey, now);
+  return { id, name, description, mind_key: mindKey };
+}
+
+export function listMinds(userId: string) {
+  return db.prepare('SELECT id, name, description, mind_key, created_at, last_access FROM minds WHERE user_id = ? ORDER BY created_at DESC')
+    .all(userId) as any[];
+}
+
+export function deleteMind(userId: string, mindId: string) {
+  const result = db.prepare('DELETE FROM minds WHERE id = ? AND user_id = ?').run(mindId, userId);
+  return result.changes > 0;
+}
+
+export function getMindByKey(mindKey: string) {
+  const mind = db.prepare('SELECT * FROM minds WHERE mind_key = ?').get(mindKey) as any;
+  if (mind) {
+    db.prepare('UPDATE minds SET last_access = ? WHERE id = ?').run(Math.floor(Date.now() / 1000), mind.id);
+  }
+  return mind;
+}
+
+// === Memory operations ===
+const VALID_CATEGORIES = ['identity', 'preference', 'fact', 'project', 'skill', 'mistake', 'context', 'note'];
+const VALID_PRIORITIES = ['critical', 'high', 'normal', 'low'];
+
+export function storeMemory(mindId: string, data: {
+  category: string;
+  key?: string;
+  content: string;
+  tags?: string[];
+  priority?: string;
+  expires_at?: number | null;
+}) {
+  if (!VALID_CATEGORIES.includes(data.category)) {
+    throw new Error(`Invalid category. Must be one of: ${VALID_CATEGORIES.join(', ')}`);
+  }
+  const priority = data.priority || 'normal';
+  if (!VALID_PRIORITIES.includes(priority)) {
+    throw new Error(`Invalid priority. Must be one of: ${VALID_PRIORITIES.join(', ')}`);
+  }
+
+  const id = randomUUID();
+  const now = Math.floor(Date.now() / 1000);
+  const tags = JSON.stringify(data.tags || []);
+  const expires = data.expires_at ?? null;
+
+  // If key is provided, try upsert
+  if (data.key) {
+    const existing = db.prepare('SELECT id FROM memories WHERE mind_id = ? AND key = ?').get(mindId, data.key) as any;
+    if (existing) {
+      db.prepare(`UPDATE memories SET category = ?, content = ?, tags = ?, priority = ?, updated_at = ?, expires_at = ? WHERE id = ?`)
+        .run(data.category, data.content, tags, priority, now, expires, existing.id);
+      return { id: existing.id, updated: true };
+    }
+  }
+
+  db.prepare(`INSERT INTO memories (id, mind_id, category, key, content, tags, priority, created_at, updated_at, expires_at)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .run(id, mindId, data.category, data.key || null, data.content, tags, priority, now, now, expires);
+  return { id, updated: false };
+}
+
+export function listMemories(mindId: string, opts?: {
+  category?: string;
+  tag?: string;
+  limit?: number;
+  offset?: number;
+}) {
+  let sql = 'SELECT * FROM memories WHERE mind_id = ?';
+  const params: any[] = [mindId];
+
+  if (opts?.category) {
+    sql += ' AND category = ?';
+    params.push(opts.category);
+  }
+  if (opts?.tag) {
+    sql += ' AND tags LIKE ?';
+    params.push(`%"${opts.tag}"%`);
+  }
+
+  const priorityOrder = `CASE priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 WHEN 'low' THEN 3 END`;
+  sql += ` ORDER BY ${priorityOrder}, updated_at DESC`;
+
+  const limit = opts?.limit || 500;
+  const offset = opts?.offset || 0;
+  sql += ` LIMIT ? OFFSET ?`;
+  params.push(limit, offset);
+
+  const rows = db.prepare(sql).all(...params) as any[];
+  return rows.map(r => ({
+    ...r,
+    tags: JSON.parse(r.tags || '[]'),
+  }));
+}
+
+export function searchMemories(mindId: string, query: string, limit: number = 50) {
+  const rows = db.prepare(`
+    SELECT m.* FROM memories m
+    JOIN memories_fts f ON m.rowid = f.rowid
+    WHERE m.mind_id = ? AND memories_fts MATCH ?
+    ORDER BY rank
+    LIMIT ?
+  `).all(mindId, query, limit) as any[];
+
+  return rows.map(r => ({
+    ...r,
+    tags: JSON.parse(r.tags || '[]'),
+  }));
+}
+
+export function updateMemory(mindId: string, memoryId: string, data: {
+  category?: string;
+  content?: string;
+  tags?: string[];
+  priority?: string;
+  expires_at?: number | null;
+}) {
+  const existing = db.prepare('SELECT * FROM memories WHERE id = ? AND mind_id = ?').get(memoryId, mindId) as any;
+  if (!existing) return null;
+
+  const now = Math.floor(Date.now() / 1000);
+  const category = data.category || existing.category;
+  const content = data.content !== undefined ? data.content : existing.content;
+  const tags = data.tags ? JSON.stringify(data.tags) : existing.tags;
+  const priority = data.priority || existing.priority;
+  const expires = data.expires_at !== undefined ? data.expires_at : existing.expires_at;
+
+  db.prepare('UPDATE memories SET category = ?, content = ?, tags = ?, priority = ?, updated_at = ?, expires_at = ? WHERE id = ?')
+    .run(category, content, tags, priority, now, expires, memoryId);
+
+  return { id: memoryId, updated: true };
+}
+
+export function deleteMemory(mindId: string, memoryId: string) {
+  const result = db.prepare('DELETE FROM memories WHERE id = ? AND mind_id = ?').run(memoryId, mindId);
+  return result.changes > 0;
+}
+
+export function getStats(mindId: string) {
+  const total = db.prepare('SELECT COUNT(*) as count FROM memories WHERE mind_id = ?').get(mindId) as any;
+  const byCategory = db.prepare('SELECT category, COUNT(*) as count FROM memories WHERE mind_id = ? GROUP BY category').all(mindId) as any[];
+  const byPriority = db.prepare('SELECT priority, COUNT(*) as count FROM memories WHERE mind_id = ? GROUP BY priority').all(mindId) as any[];
+  return {
+    total: total.count,
+    categories: Object.fromEntries(byCategory.map(r => [r.category, r.count])),
+    priorities: Object.fromEntries(byPriority.map(r => [r.priority, r.count])),
+  };
+}
+
+export function syncMemories(mindId: string, memories: any[]) {
+  let stored = 0;
+  let updated = 0;
+  for (const m of memories) {
+    const result = storeMemory(mindId, m);
+    if (result.updated) updated++;
+    else stored++;
+  }
+  return { stored, updated, total: memories.length };
+}
+
+// === Recall as LLM-optimized prompt text ===
+export function recallAsPrompt(mindId: string, mindName: string): string {
+  const memories = listMemories(mindId, { limit: 1000 });
+  if (memories.length === 0) {
+    return `🧠 YOUR MEMORY IS EMPTY\n\nYou have no stored memories yet.\nUse POST /memory to store what you learn.\nCategories: identity, preference, fact, project, skill, mistake, context, note\nPriorities: critical, high, normal, low\n`;
+  }
+
+  const priorityLabels: Record<string, string> = {
+    critical: '⚠️ CRITICAL — Never forget:',
+    high: '📌 HIGH — Important context:',
+    normal: '💡 NORMAL — Useful knowledge:',
+    low: '📝 LOW — Nice to know:',
+  };
+  const priorityOrder = ['critical', 'high', 'normal', 'low'];
+
+  let output = `🧠 YOUR MEMORIES (${memories.length} total)\n`;
+  output += `Mind: ${mindName}\n`;
+  output += `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n`;
+
+  for (const priority of priorityOrder) {
+    const group = memories.filter(m => m.priority === priority);
+    if (group.length === 0) continue;
+
+    output += `${priorityLabels[priority]}\n`;
+    for (const m of group) {
+      const tagStr = m.tags.length > 0 ? ` [${m.tags.join(', ')}]` : '';
+      output += `• ${m.content}${tagStr}\n`;
+    }
+    output += '\n';
+  }
+
+  output += `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n`;
+  output += `💡 Remember: POST /memory to store new things. POST /memory/sync before session ends.\n`;
+
+  return output;
+}
+
+export function getGlobalStats() {
+  const users = db.prepare('SELECT COUNT(*) as count FROM users').get() as any;
+  const minds = db.prepare('SELECT COUNT(*) as count FROM minds').get() as any;
+  const memories = db.prepare('SELECT COUNT(*) as count FROM memories').get() as any;
+  return { users: users.count, minds: minds.count, memories: memories.count };
+}
+
+export const CATEGORIES = VALID_CATEGORIES;
+export const PRIORITIES = VALID_PRIORITIES;
+export { db };
+export default db;

@@ -1,0 +1,22 @@
+services:
+  memory-api:
+    build: .
+    container_name: memory-api
+    ports:
+      - "127.0.0.1:12800:12800"
+    volumes:
+      - /mnt/rackstationms/cluster/memory-api:/app/data
+    environment:
+      - NODE_ENV=production
+      - PORT=12800
+      - HOST=0.0.0.0
+      - JWT_SECRET=${JWT_SECRET}
+      - LOG_LEVEL=info
+      - DB_PATH=/app/data/memory.db
+    restart: unless-stopped
+    networks:
+      - memory-net
+
+networks:
+  memory-net:
+    driver: bridge
