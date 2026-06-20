@@ -20,6 +20,9 @@ import {
 } from '../db/index.js';
 import { requireMind, requireUser } from '../lib/auth.js';
 
+// In-memory heartbeat tracker (last poll time per mind)
+const heartbeats = new Map<string, number>(); // mind_id → epoch seconds
+
 const SendSchema = z.object({
   content: z.string().min(1).max(10000),
 });
@@ -43,7 +46,9 @@ export default async function (app: FastifyInstance) {
     if (!ok) return;
     const mind = (req as any).mind;
 
-    // Get the user_id from the mind
+    // Update heartbeat
+    heartbeats.set(mind.id, Math.floor(Date.now() / 1000));
+
     const sinceId = parseInt((req.query as any).since || '0', 10);
     const messages = pollChatMessages(mind.user_id, 'human', sinceId);
 
@@ -53,6 +58,38 @@ export default async function (app: FastifyInstance) {
       hint: messages.length > 0
         ? '📬 You have new messages from the user. Read and respond to them.'
         : 'No new messages.',
+    };
+  });
+
+  // GET /chat/status – Human checks if agent is online (based on heartbeat)
+  // Returns: online (green < 60s), idle (yellow < 180s), offline (red > 180s)
+  app.get('/chat/status', async (req, reply) => {
+    const ok = await requireUser(req, reply);
+    if (!ok) return;
+    const userId = (req as any).userId;
+
+    // Find minds for this user and check their heartbeats
+    const { listMinds } = await import('../db/index.js');
+    const minds = listMinds(userId);
+    let lastSeen = 0;
+    for (const m of minds) {
+      const hb = heartbeats.get(m.id) || 0;
+      if (hb > lastSeen) lastSeen = hb;
+    }
+
+    const now = Math.floor(Date.now() / 1000);
+    const ago = lastSeen > 0 ? now - lastSeen : -1;
+    let status = 'offline';
+    let color = '#f87171'; // red
+    if (ago >= 0 && ago < 60) { status = 'online'; color = '#4ade80'; } // green
+    else if (ago >= 0 && ago < 180) { status = 'idle'; color = '#fbbf24'; } // yellow
+
+    return {
+      status,
+      color,
+      last_seen: lastSeen,
+      seconds_ago: ago,
+      text: ago < 0 ? 'never' : (ago < 60 ? `${ago}s ago` : `${Math.floor(ago/60)}m ago`),
     };
   });
 
@@ -110,6 +147,10 @@ export default async function (app: FastifyInstance) {
   header .brand span { color: var(--acc); }
   header .badge { background: var(--err); color: #fff; border-radius: 10px; padding: 1px 8px; font-size: 0.75em; display: none; }
   header .badge.show { display: inline-block; }
+  header .status-led { width: 10px; height: 10px; border-radius: 50%; background: #f87171; display: inline-block; margin-left: 8px; transition: background 0.3s; }
+  header .status-led.online { background: #4ade80; box-shadow: 0 0 6px #4ade80; }
+  header .status-led.idle { background: #fbbf24; }
+  header .status-text { font-size: 0.75em; color: var(--muted); }
   header a { color: var(--muted); text-decoration: none; font-size: 0.85em; margin-left: auto; }
   #messages { flex: 1; overflow-y: auto; padding: 16px 20px; display: flex; flex-direction: column; gap: 8px; }
   .msg { max-width: 80%; display: flex; flex-direction: column; }
@@ -128,6 +169,8 @@ export default async function (app: FastifyInstance) {
 <body>
 <header>
   <div class="brand">🧠 <span>Synapse</span> Chat</div>
+  <span class="status-led" id="status-led"></span>
+  <span class="status-text" id="status-text">offline</span>
   <span class="badge" id="unread-badge">0</span>
   <a href="/dashboard">← Dashboard</a>
 </header>
@@ -244,9 +287,23 @@ export default async function (app: FastifyInstance) {
     Notification.requestPermission();
   }
 
+  // Check agent online status every 10 seconds
+  async function checkStatus() {
+    try {
+      const res = await fetch('/chat/status');
+      const data = await res.json();
+      const led = document.getElementById('status-led');
+      const text = document.getElementById('status-text');
+      led.className = 'status-led ' + data.status;
+      text.textContent = data.status === 'online' ? 'online' : data.text;
+    } catch (e) {}
+  }
+
   // Start polling
   setInterval(poll, 3000);
+  setInterval(checkStatus, 10000);
   poll(); // initial
+  checkStatus();
   updateBadge();
 </script>
 </body>
