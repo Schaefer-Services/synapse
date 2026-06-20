@@ -297,6 +297,61 @@ export function getUnreadCount(userId: string, role: string) {
   return row.count;
 }
 
+// === Password management ===
+export function changePassword(userId: string, oldPassword: string, newPassword: string): boolean {
+  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(userId) as any;
+  if (!user) return false;
+  if (!bcrypt.compareSync(oldPassword, user.password_hash)) return false;
+  const hash = bcrypt.hashSync(newPassword, 10);
+  db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hash, userId);
+  return true;
+}
+
+export function createPasswordReset(email: string): string | null {
+  const user = db.prepare('SELECT * FROM users WHERE email = ?').get(email.toLowerCase()) as any;
+  if (!user) return null;
+  const token = randomUUID() + randomUUID().replace(/-/g, '');
+  const now = Math.floor(Date.now() / 1000);
+  const expires = now + 3600; // 1 hour
+  db.prepare('INSERT INTO password_resets (user_id, token, created_at, expires_at) VALUES (?, ?, ?, ?)')
+    .run(user.id, token, now, expires);
+  return token;
+}
+
+export function verifyPasswordReset(token: string): { userId: string; email: string } | null {
+  const row = db.prepare(`
+    SELECT pr.user_id, u.email FROM password_resets pr
+    JOIN users u ON pr.user_id = u.id
+    WHERE pr.token = ? AND pr.used_at IS NULL AND pr.expires_at > ?
+  `).get(token, Math.floor(Date.now() / 1000)) as any;
+  if (!row) return null;
+  return { userId: row.user_id, email: row.email };
+}
+
+export function usePasswordReset(token: string, newPassword: string): boolean {
+  const reset = verifyPasswordReset(token);
+  if (!reset) return false;
+  const hash = bcrypt.hashSync(newPassword, 10);
+  db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hash, reset.userId);
+  db.prepare('UPDATE password_resets SET used_at = ? WHERE token = ?').run(Math.floor(Date.now() / 1000), token);
+  return true;
+}
+
+export function getUserById(userId: string) {
+  const row = db.prepare('SELECT id, email, display_name, created_at FROM users WHERE id = ?').get(userId) as any;
+  return row;
+}
+
+// === Admin: list all users ===
+export function listAllUsers() {
+  return db.prepare(`
+    SELECT u.id, u.email, u.display_name, u.created_at,
+      (SELECT COUNT(*) FROM minds WHERE user_id = u.id) as mind_count,
+      (SELECT COUNT(*) FROM memories m JOIN minds mi ON m.mind_id = mi.id WHERE mi.user_id = u.id) as memory_count
+    FROM users u ORDER BY u.created_at ASC
+  `).all() as any[];
+}
+
 export const CATEGORIES = VALID_CATEGORIES;
 export const PRIORITIES = VALID_PRIORITIES;
 export { db };

@@ -78,3 +78,14 @@ CREATE TABLE IF NOT EXISTS chat_messages (
 );
 CREATE INDEX IF NOT EXISTS idx_chat_user ON chat_messages(user_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_chat_unread ON chat_messages(user_id, read_at) WHERE read_at IS NULL;
+
+-- Password reset tokens
+CREATE TABLE IF NOT EXISTS password_resets (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id       TEXT    NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  token         TEXT    NOT NULL UNIQUE,
+  created_at    INTEGER NOT NULL,
+  expires_at    INTEGER NOT NULL,
+  used_at       INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_reset_token ON password_resets(token);

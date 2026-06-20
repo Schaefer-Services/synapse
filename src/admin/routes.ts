@@ -7,8 +7,11 @@ import {
   createUser, verifyUser, createToken, verifyToken,
   createMind, listMinds, deleteMind,
   listMemories, searchMemories, deleteMemory, getStats, updateMemory,
+  changePassword, createPasswordReset, verifyPasswordReset, usePasswordReset,
+  getUserById, listAllUsers,
   CATEGORIES, PRIORITIES,
 } from '../db/index.js';
+import { sendPasswordResetEmail, isSmtpConfigured } from '../lib/smtp.js';
 
 const SESSION_COOKIE = 'memory_session';
 const SESSION_TTL = 30 * 86400; // 30 days
@@ -21,9 +24,12 @@ function escapeHtml(s: string): string {
 function shell(title: string, body: string, userId?: string): string {
   const nav = userId ? `
     <nav>
+      <div class="brand">🧠 <span>Synapse</span></div>
       <a href="/dashboard">Dashboard</a>
-      <a href="/admin/minds">Minds</a>
       <a href="/memories">Memories</a>
+      <a href="/admin/minds">Minds</a>
+      <a href="/chat">💬 Chat</a>
+      <a href="/settings">⚙️ Settings</a>
       <a href="/logout" style="color:var(--err)">Logout</a>
     </nav>` : '';
   return `<!doctype html>
@@ -438,6 +444,129 @@ To search your memories:
     const userId = (req as any).userId;
     deleteMind(userId, req.params.id);
     return reply.redirect('/dashboard', 303);
+  });
+
+  // ===== Settings (Password change) =====
+  app.get('/settings', async (req, reply) => {
+    const userId = (req as any).userId;
+    const user = getUserById(userId);
+    return reply.type('text/html').send(shell('Settings', `
+      <h1>⚙️ Settings</h1>
+      <div class="card">
+        <h2>Account</h2>
+        <p><strong>Email:</strong> ${escapeHtml(user?.email || '')}</p>
+        <p><strong>Name:</strong> ${escapeHtml(user?.display_name || '(none)')}</p>
+      </div>
+      <div class="card">
+        <h2>Change Password</h2>
+        <form method="POST" action="/settings/password" style="max-width:400px">
+          <p><label>Current Password</label><input type="password" name="old_password" required></p>
+          <p><label>New Password (min 6 chars)</label><input type="password" name="new_password" required minlength="6"></p>
+          <p><label>Confirm New Password</label><input type="password" name="confirm_password" required></p>
+          <button type="submit">Change Password</button>
+        </form>
+      </div>
+    `, userId));
+  });
+
+  app.post('/settings/password', async (req, reply) => {
+    const userId = (req as any).userId;
+    const body = req.body as any;
+    if (body.new_password !== body.confirm_password) {
+      return reply.type('text/html').send(shell('Settings', '<div class="card err">Passwords do not match.</div><a class="btn" href="/settings">Back</a>', userId));
+    }
+    const ok = changePassword(userId, body.old_password, body.new_password);
+    if (!ok) {
+      return reply.type('text/html').send(shell('Settings', '<div class="card err">Current password is incorrect.</div><a class="btn" href="/settings">Back</a>', userId));
+    }
+    return reply.type('text/html').send(shell('Settings', '<div class="card ok">✅ Password changed successfully.</div><a class="btn" href="/dashboard">Dashboard</a>', userId));
+  });
+
+  // ===== Forgot Password =====
+  app.get('/forgot-password', async (_req, reply) => {
+    const smtpOk = isSmtpConfigured();
+    return reply.type('text/html').send(shell('Forgot Password', `
+      <h1>🔑 Forgot Password</h1>
+      ${!smtpOk ? '<div class="card warn">⚠️ SMTP is not configured. Password reset via email is unavailable. Ask the admin to reset your password.</div>' : ''}
+      <form method="POST" action="/forgot-password" style="max-width:400px">
+        <p><label>Email</label><input type="email" name="email" required></p>
+        <button type="submit" ${!smtpOk ? 'disabled' : ''}>Send Reset Link</button>
+      </form>
+      <p class="muted" style="margin-top:14px"><a href="/login" style="color:var(--acc)">← Back to Login</a></p>
+    `));
+  });
+
+  app.post('/forgot-password', async (req, reply) => {
+    const email = (req.body as any)?.email;
+    if (!email) return reply.redirect('/forgot-password', 303);
+    const token = createPasswordReset(email);
+    if (token) {
+      const resetLink = `https://${req.hostname}/reset-password?token=${token}`;
+      const sent = await sendPasswordResetEmail(email, resetLink);
+      if (sent) {
+        return reply.type('text/html').send(shell('Forgot Password', '<div class="card ok">✅ Reset link sent. Check your email.</div>'));
+      }
+    }
+    // Don't reveal if email exists or not
+    return reply.type('text/html').send(shell('Forgot Password', '<div class="card ok">If the email exists, a reset link has been sent.</div>'));
+  });
+
+  // GET /reset-password?token=XXX
+  app.get('/reset-password', async (req, reply) => {
+    const token = (req.query as any).token;
+    if (!token) return reply.redirect('/forgot-password', 303);
+    const reset = verifyPasswordReset(token);
+    if (!reset) {
+      return reply.type('text/html').send(shell('Reset Password', '<div class="card err">Invalid or expired reset link. Please request a new one.</div><a class="btn" href="/forgot-password">Request New Link</a>'));
+    }
+    return reply.type('text/html').send(shell('Reset Password', `
+      <h1>🔑 Reset Password</h1>
+      <form method="POST" action="/reset-password" style="max-width:400px">
+        <input type="hidden" name="token" value="${escapeHtml(token)}">
+        <p><label>New Password (min 6 chars)</label><input type="password" name="new_password" required minlength="6"></p>
+        <p><label>Confirm Password</label><input type="password" name="confirm_password" required></p>
+        <button type="submit">Reset Password</button>
+      </form>
+    `));
+  });
+
+  app.post('/reset-password', async (req, reply) => {
+    const body = req.body as any;
+    if (body.new_password !== body.confirm_password) {
+      return reply.type('text/html').send(shell('Reset Password', '<div class="card err">Passwords do not match.</div>'));
+    }
+    const ok = usePasswordReset(body.token, body.new_password);
+    if (!ok) {
+      return reply.type('text/html').send(shell('Reset Password', '<div class="card err">Invalid or expired token.</div>'));
+    }
+    return reply.type('text/html').send(shell('Reset Password', '<div class="card ok">✅ Password reset successful. You can now login.</div><a class="btn" href="/login">Login</a>'));
+  });
+
+  // ===== User Management (admin) =====
+  app.get('/admin/users', async (req, reply) => {
+    const userId = (req as any).userId;
+    // First registered user = admin
+    const users = listAllUsers();
+    const isFirst = users.length > 0 && users[0].id === userId;
+    if (!isFirst) {
+      return reply.type('text/html').send(shell('Access Denied', '<div class="card err">Admin access required.</div>', userId));
+    }
+    const usersHtml = users.map((u: any, i: number) => `
+      <tr>
+        <td>${i === 0 ? '👑 ' : ''}${escapeHtml(u.email)}</td>
+        <td>${escapeHtml(u.display_name || '')}</td>
+        <td>${u.mind_count}</td>
+        <td>${u.memory_count}</td>
+        <td class="muted">${new Date(u.created_at * 1000).toISOString().slice(0, 10)}</td>
+      </tr>
+    `).join('');
+    return reply.type('text/html').send(shell('User Management', `
+      <h1>👥 User Management</h1>
+      <table>
+        <tr><th>Email</th><th>Name</th><th>Minds</th><th>Memories</th><th>Registered</th></tr>
+        ${usersHtml}
+      </table>
+    `, userId));
   });
 
 };
