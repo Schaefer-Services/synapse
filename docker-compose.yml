@@ -1,6 +1,6 @@
 services:
   memory-api:
-    build: .
+    build: ./memory-api
     container_name: memory-api
     ports:
       - "127.0.0.1:12800:12800"
@@ -20,8 +20,27 @@ services:
       - SMTP_FROM=${SMTP_FROM:-Synapse <noreply@schaefer.zone>}
     restart: unless-stopped
     networks:
-      - memory-net
+      - synapse-net
+
+  ssh-proxy:
+    build: ./ssh-proxy
+    container_name: ssh-proxy
+    ports:
+      - "127.0.0.1:12900:12900"
+    environment:
+      - PORT=12900
+    restart: unless-stopped
+    networks:
+      - synapse-net
+
+  chrome-shell:
+    image: chromedp/headless-shell:latest
+    container_name: chrome-shell
+    restart: unless-stopped
+    networks:
+      - synapse-net
+    # CDP available at http://chrome-shell:9222 inside the network
 
 networks:
-  memory-net:
+  synapse-net:
     driver: bridge
