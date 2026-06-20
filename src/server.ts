@@ -8,10 +8,11 @@ import { fileURLToPath } from 'node:url';
 import { getGlobalStats } from './db/index.js';
 
 import rootRoute from './routes/root.js';
+import humanRoute from './routes/human.js';
+import authRoute from './routes/auth.js';
 import userRoute from './routes/user.js';
 import memoryRoute from './routes/memory.js';
 import chatRoute from './routes/chat.js';
-import humanRoute from './routes/human.js';
 import adminRoute from './admin/routes.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -38,6 +39,7 @@ await app.register(fastifyStatic, {
 // Public routes
 await app.register(rootRoute);
 await app.register(humanRoute);
+await app.register(authRoute);
 
 // Health
 app.get('/health', async () => {

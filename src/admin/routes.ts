@@ -86,68 +86,15 @@ ${body}
 
 const adminPlugin: FastifyPluginAsync = async (app) => {
 
-  // GET /register (HTML form)
+  // GET /register → redirect to /auth
   app.get('/register', async (_req, reply) => {
-    return reply.type('text/html').send(shell('Register', `
-      <h1>🧠 Create Account</h1>
-      <form method="POST" action="/auth/register" style="max-width:400px">
-        <p><label>Email</label><input type="email" name="email" required></p>
-        <p><label>Display Name (optional)</label><input type="text" name="display_name"></p>
-        <p><label>Password (min 6 chars)</label><input type="password" name="password" required minlength="6"></p>
-        <button type="submit">Register</button>
-      </form>
-      <p class="muted" style="margin-top:14px"><a href="/login" style="color:var(--acc)">Already have an account? Login →</a></p>
-    `));
+    return reply.redirect('/auth?tab=register', 303);
   });
 
-  // POST /auth/register (form handler, different path from API's /register)
-  app.post('/auth/register', async (req, reply) => {
-    const body = req.body as any;
-    const email = body?.email;
-    const password = body?.password;
-    const displayName = body?.display_name;
-    if (!email || !password || password.length < 6) {
-      return reply.type('text/html').send(shell('Register', `<div class="card err">Invalid input. Password must be at least 6 characters.</div>`));
-    }
-    try {
-      const user = createUser(email, password, displayName);
-      const token = createToken(user.id);
-      reply.setCookie(SESSION_COOKIE, token, {
-        httpOnly: true, secure: process.env.NODE_ENV === 'production',
-        sameSite: 'strict', path: '/', maxAge: SESSION_TTL,
-      });
-      return reply.redirect('/dashboard', 303);
-    } catch {
-      return reply.type('text/html').send(shell('Register', `<div class="card err">Email already registered.</div>`));
-    }
-  });
-
-  // GET /login (HTML form)
-  app.get('/login', async (_req, reply) => {
-    return reply.type('text/html').send(shell('Login', `
-      <h1>🧠 Login</h1>
-      <form method="POST" action="/auth/login" style="max-width:400px">
-        <p><label>Email</label><input type="email" name="email" required></p>
-        <p><label>Password</label><input type="password" name="password" required></p>
-        <button type="submit">Login</button>
-      </form>
-      <p class="muted" style="margin-top:14px"><a href="/register" style="color:var(--acc)">No account? Register →</a></p>
-    `));
-  });
-
-  // POST /auth/login (form handler)
-  app.post('/auth/login', async (req, reply) => {
-    const body = req.body as any;
-    const user = verifyUser(body?.email, body?.password);
-    if (!user) {
-      return reply.type('text/html').send(shell('Login', `<div class="card err">Invalid credentials.</div>`));
-    }
-    const token = createToken(user.id);
-    reply.setCookie(SESSION_COOKIE, token, {
-      httpOnly: true, secure: process.env.NODE_ENV === 'production',
-      sameSite: 'strict', path: '/', maxAge: SESSION_TTL,
-    });
-    return reply.redirect('/dashboard', 303);
+  // GET /login → redirect to /auth
+  app.get('/login', async (req, reply) => {
+    const redirect = (req.query as any).redirect || '/dashboard';
+    return reply.redirect(`/auth?redirect=${redirect}`, 303);
   });
 
   // GET /logout
@@ -161,7 +108,8 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
     // Allow public pages
     if (req.url === '/register' || req.url === '/login' ||
         req.url.startsWith('/register?') || req.url.startsWith('/login?') ||
-        req.url.startsWith('/auth/')) return;
+        req.url.startsWith('/auth') || req.url.startsWith('/forgot-password') ||
+        req.url.startsWith('/reset-password')) return;
     const cookie = (req as any).cookies?.[SESSION_COOKIE];
     if (!cookie) return reply.redirect('/login', 303);
     const payload = verifyToken(cookie);

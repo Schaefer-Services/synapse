@@ -47,15 +47,15 @@ const HUMAN_LANDING = `<!doctype html>
 <nav>
   <div class="brand">🧠 <span>Synapse</span></div>
   <div class="spacer"></div>
-  <a href="/login" class="btn-login">Login</a>
-  <a href="/register" class="btn-register">Register</a>
+  <a href="/auth" class="btn-login">Login</a>
+  <a href="/auth?tab=register" class="btn-register">Register</a>
 </nav>
 <div class="hero">
   <h1>Your AI never <span>forgets</span> again.</h1>
   <p>Synapse gives any LLM a persistent memory across sessions.<br>
      What it learns today, it remembers tomorrow.</p>
   <div class="cta">
-    <a href="/register" class="cta-primary">Get Started Free</a>
+    <a href="/auth?tab=register" class="cta-primary">Get Started Free</a>
     <a href="/" class="cta-secondary">I'm an AI →</a>
   </div>
 </div>
