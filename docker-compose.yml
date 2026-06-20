@@ -39,7 +39,18 @@ services:
     restart: unless-stopped
     networks:
       - synapse-net
-    # CDP available at http://chrome-shell:9222 inside the network
+
+  browser-proxy:
+    build: ./browser-proxy
+    container_name: browser-proxy
+    ports:
+      - "127.0.0.1:13000:13000"
+    environment:
+      - PORT=13000
+      - CDP_HOST=http://chrome-shell:9222
+    restart: unless-stopped
+    networks:
+      - synapse-net
 
 networks:
   synapse-net:
