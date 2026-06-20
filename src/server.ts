@@ -13,6 +13,7 @@ import authRoute from './routes/auth.js';
 import userRoute from './routes/user.js';
 import memoryRoute from './routes/memory.js';
 import chatRoute from './routes/chat.js';
+import toolsRoute from './routes/tools.js';
 import adminRoute from './admin/routes.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -59,6 +60,9 @@ await app.register(memoryRoute);
 
 // Chat routes (mixed auth: Mind Key for agent, JWT for human)
 await app.register(chatRoute);
+
+// Tools routes (Mind Key auth) - Cron scheduler + Variables
+await app.register(toolsRoute);
 
 // Admin UI (cookie auth)
 await app.register(adminRoute);

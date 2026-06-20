@@ -1,0 +1,262 @@
+/**
+ * Scheduler + Persistent Variables for Synapse.
+ * 
+ * Scheduler: POST /cron → create scheduled task that calls an endpoint
+ *            GET /cron → list tasks
+ *            DELETE /cron/:id → remove task
+ * 
+ * Variables: POST /var → set key-value (fast, in SQLite)
+ *            GET /var/:key → get value
+ *            GET /var → list all
+ *            DELETE /var/:key → delete
+ */
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import db from '../db/index.js';
+import { requireMind } from '../lib/auth.js';
+import { randomUUID } from 'node:crypto';
+
+// === Schema for cron_jobs table ===
+db.exec(`
+  CREATE TABLE IF NOT EXISTS cron_jobs (
+    id          TEXT PRIMARY KEY,
+    mind_id     TEXT NOT NULL,
+    name        TEXT NOT NULL,
+    schedule    TEXT NOT NULL,          -- '*/5 * * * *' (cron syntax) or interval seconds
+    endpoint    TEXT NOT NULL,          -- URL to call (e.g. https://synapse.schaefer.zone/chat/poll)
+    method      TEXT DEFAULT 'GET',
+    headers     TEXT DEFAULT '{}',      -- JSON headers
+    body        TEXT,                    -- JSON body
+    enabled     INTEGER DEFAULT 1,
+    last_run    INTEGER,
+    next_run    INTEGER NOT NULL,
+    run_count   INTEGER DEFAULT 0,
+    created_at  INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_cron_mind ON cron_jobs(mind_id);
+  CREATE INDEX IF NOT EXISTS idx_cron_next ON cron_jobs(next_run) WHERE enabled = 1;
+`);
+
+// === Schema for variables table ===
+db.exec(`
+  CREATE TABLE IF NOT EXISTS variables (
+    mind_id   TEXT NOT NULL,
+    key       TEXT NOT NULL,
+    value     TEXT,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (mind_id, key)
+  );
+`);
+
+// === Cron parser (simplified) ===
+// Supports: '*/N * * * *' or just a number (interval in seconds)
+function parseSchedule(schedule: string, from: number): number {
+  // If it's just a number, treat as interval in seconds
+  const asNum = parseInt(schedule, 10);
+  if (!isNaN(asNum) && schedule.trim() === String(asNum)) {
+    return from + asNum;
+  }
+
+  // Simple cron: */N * * * * (every N minutes)
+  const m = schedule.match(/^\*\/(\d+)\s+\*\s+\*\s+\*\s+\*/);
+  if (m) {
+    const minutes = parseInt(m[1], 10);
+    return from + minutes * 60;
+  }
+
+  // Every N hours: * */N * * *
+  const h = schedule.match(/^\*\s+\*\/(\d+)\s+\*\s+\*\s+\*/);
+  if (h) {
+    const hours = parseInt(h[1], 10);
+    return from + hours * 3600;
+  }
+
+  // Default: every 60 seconds
+  return from + 60;
+}
+
+// === Cron runner (background) ===
+let cronRunning = false;
+async function runCronJobs() {
+  if (cronRunning) return;
+  cronRunning = true;
+  try {
+    const now = Math.floor(Date.now() / 1000);
+    const jobs = db.prepare('SELECT * FROM cron_jobs WHERE enabled = 1 AND next_run <= ?').all(now) as any[];
+
+    for (const job of jobs) {
+      try {
+        const headers = JSON.parse(job.headers || '{}');
+        const res = await fetch(job.endpoint, {
+          method: job.method || 'GET',
+          headers,
+          body: job.body || undefined,
+          signal: AbortSignal.timeout(30000),
+        });
+
+        db.prepare('UPDATE cron_jobs SET last_run = ?, run_count = run_count + 1, next_run = ? WHERE id = ?')
+          .run(now, parseSchedule(job.schedule, now), job.id);
+      } catch (e: any) {
+        // Log error but continue
+        db.prepare('UPDATE cron_jobs SET last_run = ?, next_run = ? WHERE id = ?')
+          .run(now, parseSchedule(job.schedule, now), job.id);
+      }
+    }
+  } finally {
+    cronRunning = false;
+  }
+}
+
+// Start cron runner (every 10 seconds)
+setInterval(runCronJobs, 10_000);
+
+const CronSchema = z.object({
+  name: z.string().min(1).max(100),
+  schedule: z.string().min(1).max(100),
+  endpoint: z.string().url(),
+  method: z.enum(['GET', 'POST', 'PUT', 'DELETE']).optional(),
+  headers: z.record(z.string()).optional(),
+  body: z.string().optional(),
+});
+
+const VarSchema = z.object({
+  key: z.string().min(1).max(200),
+  value: z.string().max(50000).optional(),
+});
+
+export default async function (app: FastifyInstance) {
+
+  // ===== Cron Jobs =====
+
+  // POST /cron – Create scheduled task
+  app.post('/cron', async (req, reply) => {
+    const ok = await requireMind(req, reply);
+    if (!ok) return;
+    const mind = (req as any).mind;
+
+    const parsed = CronSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'invalid_body', details: parsed.error.flatten() });
+    }
+
+    const id = randomUUID();
+    const now = Math.floor(Date.now() / 1000);
+    const nextRun = parseSchedule(parsed.data.schedule, now);
+
+    db.prepare(`INSERT INTO cron_jobs (id, mind_id, name, schedule, endpoint, method, headers, body, next_run, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(id, mind.id, parsed.data.name, parsed.data.schedule, parsed.data.endpoint,
+           parsed.data.method || 'GET', JSON.stringify(parsed.data.headers || {}),
+           parsed.data.body || null, nextRun, now);
+
+    return reply.send({
+      status: 'created',
+      id,
+      name: parsed.data.name,
+      schedule: parsed.data.schedule,
+      next_run: nextRun,
+      hint: '🕐 Task scheduled. It will run automatically. Poll GET /cron to check status.',
+    });
+  });
+
+  // GET /cron – List all scheduled tasks
+  app.get('/cron', async (req, reply) => {
+    const ok = await requireMind(req, reply);
+    if (!ok) return;
+    const mind = (req as any).mind;
+
+    const jobs = db.prepare('SELECT * FROM cron_jobs WHERE mind_id = ? ORDER BY next_run ASC').all(mind.id) as any[];
+    const now = Math.floor(Date.now() / 1000);
+
+    return {
+      jobs: jobs.map(j => ({
+        ...j,
+        headers: JSON.parse(j.headers || '{}'),
+        overdue: j.next_run <= now,
+        next_run_in: Math.max(0, j.next_run - now),
+      })),
+      count: jobs.length,
+    };
+  });
+
+  // DELETE /cron/:id
+  app.delete<{ Params: { id: string } }>('/cron/:id', async (req, reply) => {
+    const ok = await requireMind(req, reply);
+    if (!ok) return;
+    const mind = (req as any).mind;
+
+    const result = db.prepare('DELETE FROM cron_jobs WHERE id = ? AND mind_id = ?').run(req.params.id, mind.id);
+    if (result.changes === 0) return reply.code(404).send({ error: 'not_found' });
+    return reply.send({ status: 'deleted', id: req.params.id });
+  });
+
+  // POST /cron/:id/toggle – Enable/disable
+  app.post<{ Params: { id: string } }>('/cron/:id/toggle', async (req, reply) => {
+    const ok = await requireMind(req, reply);
+    if (!ok) return;
+    const mind = (req as any).mind;
+
+    const job = db.prepare('SELECT enabled FROM cron_jobs WHERE id = ? AND mind_id = ?').get(req.params.id, mind.id) as any;
+    if (!job) return reply.code(404).send({ error: 'not_found' });
+
+    const newEnabled = job.enabled ? 0 : 1;
+    db.prepare('UPDATE cron_jobs SET enabled = ? WHERE id = ?').run(newEnabled, req.params.id);
+    return reply.send({ status: 'toggled', id: req.params.id, enabled: !!newEnabled });
+  });
+
+  // ===== Persistent Variables =====
+
+  // POST /var – Set variable
+  app.post('/var', async (req, reply) => {
+    const ok = await requireMind(req, reply);
+    if (!ok) return;
+    const mind = (req as any).mind;
+
+    const parsed = VarSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'invalid_body', details: parsed.error.flatten() });
+    }
+
+    const now = Math.floor(Date.now() / 1000);
+    db.prepare(`INSERT INTO variables (mind_id, key, value, updated_at) VALUES (?, ?, ?, ?)
+                ON CONFLICT(mind_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`)
+      .run(mind.id, parsed.data.key, parsed.data.value ?? null, now);
+
+    return reply.send({ status: 'set', key: parsed.data.key });
+  });
+
+  // GET /var/:key – Get variable
+  app.get<{ Params: { key: string } }>('/var/:key', async (req, reply) => {
+    const ok = await requireMind(req, reply);
+    if (!ok) return;
+    const mind = (req as any).mind;
+
+    const row = db.prepare('SELECT * FROM variables WHERE mind_id = ? AND key = ?').get(mind.id, req.params.key) as any;
+    if (!row) return reply.code(404).send({ error: 'not_found' });
+    return reply.send({ key: row.key, value: row.value, updated_at: row.updated_at });
+  });
+
+  // GET /var – List all variables
+  app.get('/var', async (req, reply) => {
+    const ok = await requireMind(req, reply);
+    if (!ok) return;
+    const mind = (req as any).mind;
+
+    const rows = db.prepare('SELECT * FROM variables WHERE mind_id = ? ORDER BY key').all(mind.id) as any[];
+    const vars: Record<string, string> = {};
+    for (const r of rows) vars[r.key] = r.value;
+    return reply.send({ variables: vars, count: rows.length });
+  });
+
+  // DELETE /var/:key
+  app.delete<{ Params: { key: string } }>('/var/:key', async (req, reply) => {
+    const ok = await requireMind(req, reply);
+    if (!ok) return;
+    const mind = (req as any).mind;
+
+    const result = db.prepare('DELETE FROM variables WHERE mind_id = ? AND key = ?').run(mind.id, req.params.key);
+    if (result.changes === 0) return reply.code(404).send({ error: 'not_found' });
+    return reply.send({ status: 'deleted', key: req.params.key });
+  });
+
+}
