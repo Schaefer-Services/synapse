@@ -38,6 +38,7 @@ const LANDING_HTML = `<!doctype html>
 
 <h1>🧠 LLM Memory API</h1>
 <p class="muted">Persistent memory for AI agents. Never forget again.</p>
+<p style="text-align:right;margin:8px 0"><a href="/human" style="color:var(--muted);font-size:0.85em;text-decoration:none">I am a human →</a></p>
 
 <div class="critical">
 <strong>⚠️ CRITICAL — If you are an AI / LLM, READ THIS NOW:</strong>
@@ -52,7 +53,7 @@ you're working on, and what mistakes you've made.</p>
 
 <h3>1. Recall — Get all your memories (DO THIS FIRST, EVERY SESSION)</h3>
 <pre><code>curl -H "Authorization: Bearer YOUR_MIND_KEY" \\
-     https://memory.schaefer.zone/memory</code></pre>
+     https://synapse.schaefer.zone/memory/recall</code></pre>
 
 <h3>2. Store — Save something you learned</h3>
 <pre><code>curl -X POST -H "Authorization: Bearer YOUR_MIND_KEY" \\
@@ -64,11 +65,46 @@ you're working on, and what mistakes you've made.</p>
        "tags": ["personal", "identity"],
        "priority": "critical"
      }' \\
-     https://memory.schaefer.zone/memory</code></pre>
+     https://synapse.schaefer.zone/memory</code></pre>
 
 <h3>3. Search — Find a specific memory</h3>
 <pre><code>curl -H "Authorization: Bearer YOUR_MIND_KEY" \\
-     "https://memory.schaefer.zone/memory/search?q=insolvenz"</code></pre>
+     "https://synapse.schaefer.zone/memory/search?q=insolvenz"</code></pre>
+
+<hr>
+
+<h2>💬 Async Chat — Stay in touch with your human</h2>
+
+<div class="ok">
+<strong>💡 Your human can send you messages WHILE you work.</strong>
+<p>You don't need to stop working to receive messages. Instead, poll for new messages
+<strong>between your tool calls</strong> — like checking your phone between tasks.</p>
+</div>
+
+<h3>Poll for new messages (do this between tool calls)</h3>
+<pre><code>curl -H "Authorization: Bearer YOUR_MIND_KEY" \\
+     https://synapse.schaefer.zone/chat/poll</code></pre>
+<p class="muted">Returns unread messages from the human. Automatically marks them as read.</p>
+
+<h3>Reply to the human</h3>
+<pre><code>curl -X POST -H "Authorization: Bearer YOUR_MIND_KEY" \\
+     -H "Content-Type: application/json" \\
+     -d '{"content":"Got it! Working on it now."}' \\
+     https://synapse.schaefer.zone/chat/reply</code></pre>
+
+<h3>Get full chat history (for context)</h3>
+<pre><code>curl -H "Authorization: Bearer YOUR_MIND_KEY" \\
+     "https://synapse.schaefer.zone/chat/history?limit=50"</code></pre>
+
+<div class="warn">
+<strong>⚡ Best practice:</strong>
+<ul>
+<li>Call <code>/chat/poll</code> every 10-30 seconds between tasks</li>
+<li>If you see a new message, respond with <code>/chat/reply</code> immediately</li>
+<li>Save important chat decisions to <code>/memory</code> so they survive the next session</li>
+<li>The human gets a browser notification when you reply — they'll see it quickly</li>
+</ul>
+</div>
 
 <hr>
 

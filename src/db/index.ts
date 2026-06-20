@@ -290,6 +290,13 @@ export function getChatHistory(userId: string, limit: number = 100, sinceId: num
   return messages.reverse(); // oldest first
 }
 
+export function searchChatMessages(userId: string, query: string, limit: number = 50) {
+  const messages = db.prepare(
+    `SELECT * FROM chat_messages WHERE user_id = ? AND content LIKE ? ORDER BY created_at DESC LIMIT ?`
+  ).all(userId, `%${query}%`, limit) as any[];
+  return messages.reverse();
+}
+
 export function getUnreadCount(userId: string, role: string) {
   const row = db.prepare(
     'SELECT COUNT(*) as count FROM chat_messages WHERE user_id = ? AND role = ? AND read_at IS NULL'

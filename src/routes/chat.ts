@@ -16,6 +16,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import {
   sendChatMessage, pollChatMessages, getChatHistory, getUnreadCount,
+  searchChatMessages,
 } from '../db/index.js';
 import { requireMind, requireUser } from '../lib/auth.js';
 
@@ -268,11 +269,16 @@ export default async function (app: FastifyInstance) {
     return reply.send({ status: 'sent', ...msg });
   });
 
-  // GET /chat/history?since=ID&limit=N
+  // GET /chat/history?since=ID&limit=N&q=searchterm
   app.get('/chat/history', async (req, reply) => {
     const ok = await requireUser(req, reply);
     if (!ok) return;
     const userId = (req as any).userId;
+    const q = (req.query as any).q;
+    if (q) {
+      const messages = searchChatMessages(userId, q, 100);
+      return { messages, count: messages.length, query: q };
+    }
     const sinceId = parseInt((req.query as any).since || '0', 10);
     const limit = parseInt((req.query as any).limit || '100', 10);
     const messages = getChatHistory(userId, limit, sinceId);
