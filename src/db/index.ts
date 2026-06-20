@@ -257,6 +257,46 @@ export function getGlobalStats() {
   return { users: users.count, minds: minds.count, memories: memories.count };
 }
 
+// === Chat operations ===
+export function sendChatMessage(userId: string, content: string, role: string = 'human') {
+  const now = Math.floor(Date.now() / 1000);
+  const result = db.prepare(
+    'INSERT INTO chat_messages (user_id, role, content, created_at) VALUES (?, ?, ?, ?)'
+  ).run(userId, role, content, now);
+  return { id: result.lastInsertRowid, role, content, created_at: now };
+}
+
+export function pollChatMessages(userId: string, role: string, sinceId: number = 0) {
+  // Get unread messages for the given role (e.g. agent polls for 'human' messages)
+  const messages = db.prepare(
+    `SELECT * FROM chat_messages WHERE user_id = ? AND role = ? AND id > ? AND read_at IS NULL ORDER BY created_at ASC`
+  ).all(userId, role, sinceId) as any[];
+
+  // Mark as read
+  if (messages.length > 0) {
+    const ids = messages.map(m => m.id);
+    const placeholders = ids.map(() => '?').join(',');
+    db.prepare(`UPDATE chat_messages SET read_at = ? WHERE id IN (${placeholders})`)
+      .run(Math.floor(Date.now() / 1000), ...ids);
+  }
+
+  return messages;
+}
+
+export function getChatHistory(userId: string, limit: number = 100, sinceId: number = 0) {
+  const messages = db.prepare(
+    `SELECT * FROM chat_messages WHERE user_id = ? AND id > ? ORDER BY created_at DESC LIMIT ?`
+  ).all(userId, sinceId, limit) as any[];
+  return messages.reverse(); // oldest first
+}
+
+export function getUnreadCount(userId: string, role: string) {
+  const row = db.prepare(
+    'SELECT COUNT(*) as count FROM chat_messages WHERE user_id = ? AND role = ? AND read_at IS NULL'
+  ).get(userId, role) as any;
+  return row.count;
+}
+
 export const CATEGORIES = VALID_CATEGORIES;
 export const PRIORITIES = VALID_PRIORITIES;
 export { db };

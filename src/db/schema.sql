@@ -63,3 +63,18 @@ CREATE TRIGGER IF NOT EXISTS memories_au AFTER UPDATE ON memories BEGIN
   INSERT INTO memories_fts(memories_fts, rowid, content, tags) VALUES ('delete', old.rowid, old.content, old.tags);
   INSERT INTO memories_fts(rowid, content, tags) VALUES (new.rowid, new.content, new.tags);
 END;
+
+-- === Chat ===
+-- Async chat between human (browser) and LLM (API).
+-- Human sends via /chat/send, LLM polls via /chat/poll.
+-- LLM responds via /chat/reply, human sees via /chat/history or WebSocket.
+CREATE TABLE IF NOT EXISTS chat_messages (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id       TEXT    NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role          TEXT    NOT NULL,             -- 'human' | 'agent'
+  content       TEXT    NOT NULL,
+  created_at    INTEGER NOT NULL,
+  read_at       INTEGER                       -- null = unread
+);
+CREATE INDEX IF NOT EXISTS idx_chat_user ON chat_messages(user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_chat_unread ON chat_messages(user_id, read_at) WHERE read_at IS NULL;

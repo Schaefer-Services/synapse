@@ -10,6 +10,7 @@ import { getGlobalStats } from './db/index.js';
 import rootRoute from './routes/root.js';
 import userRoute from './routes/user.js';
 import memoryRoute from './routes/memory.js';
+import chatRoute from './routes/chat.js';
 import adminRoute from './admin/routes.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -51,6 +52,9 @@ await app.register(userRoute);
 
 // Memory routes (Mind Key auth)
 await app.register(memoryRoute);
+
+// Chat routes (mixed auth: Mind Key for agent, JWT for human)
+await app.register(chatRoute);
 
 // Admin UI (cookie auth)
 await app.register(adminRoute);
