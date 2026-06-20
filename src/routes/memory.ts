@@ -3,7 +3,7 @@ import { z } from 'zod';
 import {
   storeMemory, listMemories, searchMemories,
   updateMemory, deleteMemory, getStats, syncMemories,
-  recallAsPrompt,
+  recallAsPrompt, getRelatedMemories,
   CATEGORIES, PRIORITIES,
 } from '../db/index.js';
 import { requireMind } from '../lib/auth.js';
@@ -90,6 +90,19 @@ export default async function (app: FastifyInstance) {
     const mind = (req as any).mind;
     const stats = getStats(mind.id);
     return { ...stats, _meta: META_HINT };
+  });
+
+  // GET /memory/:id/related — find related memories by shared tags (associations)
+  app.get<{ Params: { id: string } }>('/memory/:id/related', async (req, reply) => {
+    const ok = await requireMind(req, reply);
+    if (!ok) return;
+    const mind = (req as any).mind;
+    const related = getRelatedMemories(mind.id, req.params.id, 20);
+    return {
+      memories: related,
+      count: related.length,
+      _meta: { hint: '🔗 These memories share tags with the source. Like associations in a human brain.' },
+    };
   });
 
   // POST /memory – store a new memory (or update if key exists)
