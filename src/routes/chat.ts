@@ -492,4 +492,132 @@ export default async function (app: FastifyInstance) {
     return { agent: agentUnread, human: humanUnread };
   });
 
+  // ===== File Upload/Download =====
+
+  // POST /chat/upload - Human uploads files (multipart/form-data)
+  // Creates a message with files attached
+  app.post('/chat/upload', async (req: any, reply) => {
+    const ok = await requireUser(req, reply);
+    if (!ok) return;
+    const userId = (req as any).userId;
+
+    const data = await req.file();
+    if (!data) {
+      // Try multiple files
+      const files = await req.saveRequestFiles({ limits: { fileSize: 10 * 1024 * 1024 } });
+      if (!files || files.length === 0) {
+        return reply.code(400).send({ error: 'no_files' });
+      }
+
+      // Create message with text if provided
+      const text = (req.body as any)?.text || '📁 Datei-Upload';
+      const msg = sendChatMessage(userId, text, 'human');
+
+      // Save each file
+      const fileInfos: any[] = [];
+      const { db } = await import('../db/index.js');
+      for (const f of files) {
+        const fileBuffer = await import('fs').then(fs => fs.promises.readFile(f.filepath));
+        const now = Math.floor(Date.now() / 1000);
+        const result = db.prepare(
+          'INSERT INTO chat_files (message_id, filename, mime_type, file_size, file_data, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+        ).run(msg.id, f.filename, f.mimetype, f.filesize, fileBuffer, now);
+        fileInfos.push({ id: result.lastInsertRowid, filename: f.filename, size: f.filesize, mime: f.mimetype });
+        // Clean up temp file
+        await import('fs').then(fs => fs.promises.unlink(f.filepath).catch(() => {}));
+      }
+
+      return reply.send({ status: 'sent', ...msg, files: fileInfos });
+    }
+
+    // Single file
+    const fileBuffer = await data.toBuffer();
+    if (fileBuffer.length > 10 * 1024 * 1024) {
+      return reply.code(413).send({ error: 'file_too_large', max: '10MB' });
+    }
+
+    const text = (req.body as any)?.text || '📁 ' + data.filename;
+    const msg = sendChatMessage(userId, text, 'human');
+
+    const now = Math.floor(Date.now() / 1000);
+    const { db } = await import('../db/index.js');
+    const result = db.prepare(
+      'INSERT INTO chat_files (message_id, filename, mime_type, file_size, file_data, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+    ).run(msg.id, data.filename, data.mimetype, fileBuffer.length, fileBuffer, now);
+
+    return reply.send({ status: 'sent', ...msg, files: [{ id: result.lastInsertRowid, filename: data.filename, size: fileBuffer.length, mime: data.mimetype }] });
+  });
+
+  // POST /chat/reply-with-file - Agent sends reply with file attachment (Mind Key)
+  app.post('/chat/reply-with-file', async (req: any, reply) => {
+    const ok = await requireMind(req, reply);
+    if (!ok) return;
+    const mind = (req as any).mind;
+
+    const data = await req.file();
+    if (!data) return reply.code(400).send({ error: 'no_file' });
+
+    const fileBuffer = await data.toBuffer();
+    const text = (req.body as any)?.content || '📁 ' + data.filename;
+    const msg = sendChatMessage(mind.user_id, text, 'agent');
+
+    const now = Math.floor(Date.now() / 1000);
+    const { db } = await import('../db/index.js');
+    const result = db.prepare(
+      'INSERT INTO chat_files (message_id, filename, mime_type, file_size, file_data, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+    ).run(msg.id, data.filename, data.mimetype, fileBuffer.length, fileBuffer, now);
+
+    return reply.send({ status: 'sent', ...msg, files: [{ id: result.lastInsertRowid, filename: data.filename, size: fileBuffer.length }] });
+  });
+
+  // GET /chat/file/:id - Download a file
+  app.get<{ Params: { id: string } }>('/chat/file/:id', async (req, reply) => {
+    // Try cookie auth first, then mind key
+    let userId: string | null = null;
+    const cookie = (req as any).cookies?.['memory_session'];
+    if (cookie) {
+      const { verifyToken } = await import('../db/index.js');
+      const payload = verifyToken(cookie);
+      if (payload) userId = payload.userId;
+    }
+    if (!userId) {
+      const ok = await requireMind(req, reply);
+      if (!ok) return;
+      const mind = (req as any).mind;
+      userId = mind.user_id;
+    }
+
+    const fileId = parseInt(req.params.id, 10);
+    const { db } = await import('../db/index.js');
+    // Get file and verify ownership via message -> user
+    const file = db.prepare(
+      `SELECT f.*, m.user_id FROM chat_files f
+       JOIN chat_messages m ON f.message_id = m.id
+       WHERE f.id = ? AND m.user_id = ?`
+    ).get(fileId, userId) as any;
+
+    if (!file) return reply.code(404).send({ error: 'not_found' });
+
+    reply.header('Content-Type', file.mime_type);
+    reply.header('Content-Disposition', `attachment; filename="${file.filename}"`);
+    return reply.send(file.file_data);
+  });
+
+  // GET /chat/files/:messageId - List files for a message
+  app.get<{ Params: { messageId: string } }>('/chat/files/:messageId', async (req, reply) => {
+    const ok = await requireUser(req, reply);
+    if (!ok) return;
+    const userId = (req as any).userId;
+
+    const messageId = parseInt(req.params.messageId, 10);
+    const { db } = await import('../db/index.js');
+    const files = db.prepare(
+      `SELECT f.id, f.filename, f.mime_type, f.file_size, f.created_at
+       FROM chat_files f
+       JOIN chat_messages m ON f.message_id = m.id
+       WHERE f.message_id = ? AND m.user_id = ?`
+    ).all(messageId, userId);
+    return { files };
+  });
+
 }

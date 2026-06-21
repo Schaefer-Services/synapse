@@ -80,6 +80,18 @@ CREATE TABLE IF NOT EXISTS chat_messages (
 CREATE INDEX IF NOT EXISTS idx_chat_user ON chat_messages(user_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_chat_unread ON chat_messages(user_id, read_at) WHERE read_at IS NULL;
 
+-- Chat file attachments
+CREATE TABLE IF NOT EXISTS chat_files (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  message_id    INTEGER NOT NULL REFERENCES chat_messages(id) ON DELETE CASCADE,
+  filename      TEXT    NOT NULL,
+  mime_type     TEXT    DEFAULT 'application/octet-stream',
+  file_size     INTEGER NOT NULL,
+  file_data     BLOB    NOT NULL,
+  created_at    INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_chat_files_msg ON chat_files(message_id);
+
 -- Push subscriptions for Web Push notifications (iOS 16.4+ PWA)
 CREATE TABLE IF NOT EXISTS push_subscriptions (
   id            INTEGER PRIMARY KEY AUTOINCREMENT,

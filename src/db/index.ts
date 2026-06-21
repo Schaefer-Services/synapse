@@ -19,6 +19,18 @@ db.exec(schema);
 
 // Migration: add reply_to_id column if not exists (for existing installs)
 try { db.exec('ALTER TABLE chat_messages ADD COLUMN reply_to_id INTEGER'); } catch {}
+// Migration: create chat_files table if not exists
+try { db.exec(`CREATE TABLE IF NOT EXISTS chat_files (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  message_id INTEGER NOT NULL REFERENCES chat_messages(id) ON DELETE CASCADE,
+  filename TEXT NOT NULL,
+  mime_type TEXT DEFAULT 'application/octet-stream',
+  file_size INTEGER NOT NULL,
+  file_data BLOB NOT NULL,
+  created_at INTEGER NOT NULL
+)`);
+  db.exec('CREATE INDEX IF NOT EXISTS idx_chat_files_msg ON chat_files(message_id)');
+} catch {}
 
 // === User operations ===
 export function createUser(email: string, password: string, displayName?: string) {

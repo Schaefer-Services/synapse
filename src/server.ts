@@ -2,6 +2,7 @@ import 'dotenv/config';
 import Fastify from 'fastify';
 import cookie from '@fastify/cookie';
 import formbody from '@fastify/formbody';
+import multipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -33,6 +34,7 @@ const app = Fastify({
 
 app.register(cookie, { secret: process.env.JWT_SECRET || 'change-me-in-prod' });
 app.register(formbody);
+app.register(multipart, { limits: { fileSize: 10 * 1024 * 1024 } });
 
 await app.register(fastifyStatic, {
   root: resolve(__dirname, '../public'),
