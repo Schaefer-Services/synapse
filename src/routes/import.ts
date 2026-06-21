@@ -7,7 +7,13 @@ const ImportSchema = z.object({
   format: z.enum(['html', 'json', 'text']).default('text'),
   content: z.string().min(1).max(500000),
   dry_run: z.boolean().default(false),
+  mind_id: z.string().optional(),
 });
+
+// Escape for HTML attribute context
+function escapeHtmlAttr(s: string): string {
+  return String(s || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
 
 // Simple HTML parser: extract text from <div>, <p>, <span> etc.
 function parseHtml(html: string): { role: string; content: string }[] {
@@ -127,6 +133,11 @@ export default async function (app: FastifyInstance) {
       return reply.code(400).send({ error: 'invalid_body', details: parsed.error.issues });
     }
 
+    // Use mind_id from request if provided, else use first mind
+    if (parsed.data.mind_id) {
+      mindId = parsed.data.mind_id;
+    }
+
     const { format, content, dry_run } = parsed.data;
 
     // Parse based on format
@@ -188,6 +199,10 @@ export default async function (app: FastifyInstance) {
     const payload = verifyToken(cookie);
     if (!payload) return reply.redirect('/login?redirect=/import', 303);
 
+    // Get user's minds for the dropdown
+    const minds = listMinds(payload.userId);
+    const mindOptions = minds.map((m: any) => `<option value="${m.id}">${escapeHtmlAttr(m.name)}</option>`).join('');
+
     const html = `<!doctype html>
 <html lang="de">
 <head>
@@ -235,6 +250,10 @@ export default async function (app: FastifyInstance) {
 
 <h2>1. Inhalt einfügen</h2>
 <div class="row">
+  <label>Mind:</label>
+  <select id="mind-select">
+    ${mindOptions}
+  </select>
   <select id="format">
     <option value="text">Text (Human:/Agent:)</option>
     <option value="html">HTML</option>
@@ -261,6 +280,7 @@ export default async function (app: FastifyInstance) {
   var fileInput = document.getElementById('file-input');
   var contentEl = document.getElementById('content');
   var formatEl = document.getElementById('format');
+  var mindSelect = document.getElementById('mind-select');
   var previewEl = document.getElementById('preview');
   var resultEl = document.getElementById('result');
   var importBtn = document.getElementById('import-btn');
@@ -289,7 +309,7 @@ export default async function (app: FastifyInstance) {
     fetch('/import', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ format: formatEl.value, content: content, dry_run: true })
+      body: JSON.stringify({ format: formatEl.value, content: content, dry_run: true, mind_id: mindSelect.value })
     }).then(function(r) { return r.json(); }).then(function(data) {
       if (data.error) {
         previewEl.innerHTML = '<p style="color:var(--err)">Fehler: ' + data.error + '</p>';
@@ -315,7 +335,7 @@ export default async function (app: FastifyInstance) {
     fetch('/import', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ format: formatEl.value, content: content, dry_run: false })
+      body: JSON.stringify({ format: formatEl.value, content: content, dry_run: false, mind_id: mindSelect.value })
     }).then(function(r) { return r.json(); }).then(function(data) {
       if (data.error) {
         resultEl.className = 'error';
