@@ -155,7 +155,7 @@ export default async function (app: FastifyInstance) {
   :root { --bg:#0a0c10; --fg:#e6e9ef; --muted:#8b94a3; --acc:#7c9cff; --acc2:#4ade80; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { background: var(--bg); color: var(--fg); font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; height: 100vh; display: flex; flex-direction: column; }
-  header { background: #11141c; padding: 12px 20px; border-bottom: 1px solid #232834; display: flex; align-items: center; gap: 12px; }
+  header { background: #11141c; padding: 12px 20px; border-bottom: 1px solid #232834; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
   header .brand { font-weight: 700; font-size: 1.1em; }
   header .brand span { color: var(--acc); }
   header .badge { background: var(--err); color: #fff; border-radius: 10px; padding: 1px 8px; font-size: 0.75em; display: none; }
@@ -164,7 +164,9 @@ export default async function (app: FastifyInstance) {
   header .status-led.online { background: #4ade80; box-shadow: 0 0 6px #4ade80; }
   header .status-led.idle { background: #fbbf24; }
   header .status-text { font-size: 0.75em; color: var(--muted); }
-  header a { color: var(--muted); text-decoration: none; font-size: 0.85em; margin-left: auto; }
+  header a { color: var(--muted); text-decoration: none; font-size: 0.85em; }
+  header #push-btn { -webkit-tap-highlight-color: transparent; touch-action: manipulation; z-index: 10; position: relative; }
+  header a, header #push-btn { min-height: 44px; display: inline-flex; align-items: center; }
   #messages { flex: 1; overflow-y: auto; padding: 16px 20px; display: flex; flex-direction: column; gap: 8px; }
   .msg { max-width: 80%; display: flex; flex-direction: column; }
   .msg.human { align-self: flex-end; align-items: flex-end; }
