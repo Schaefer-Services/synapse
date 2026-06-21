@@ -85,17 +85,35 @@ function parseZaiHtml(html: string): { role: string; content: string }[] {
 function extractZaiContent(block: string, role: string): string {
   let text = '';
 
-  // For user messages: find rounded-xl p-3 container
+  // For user messages: find rounded-xl p-3 container and capture EVERYTHING until its closing div
   if (role === 'human') {
-    const contentMatch = block.match(/class="[^"]*rounded-xl[^"]*p-3[^"]*"[^>]*>([\s\S]*?)<\/div>/i);
-    if (contentMatch) {
-      text = contentMatch[1];
+    // Match the content div and capture everything inside (non-greedy won't work for nested divs)
+    // Use a more aggressive approach: find the p-3 div, then take everything until the next major boundary
+    const p3Match = block.match(/class="[^"]*rounded-xl[^"]*p-3[^"]*"[^>]*>([\s\S]*?)(?:<\/div>\s*<\/div>\s*<\/div>|<\/div>\s*<div\s+class="flex)/i);
+    if (p3Match) {
+      text = p3Match[1];
+    } else {
+      // Fallback: take everything between p-3 div and the next action buttons
+      const p3Start = block.indexOf('rounded-xl');
+      if (p3Start >= 0) {
+        const afterP3 = block.slice(p3Start);
+        const contentStart = afterP3.indexOf('>') + 1;
+        // Find the end: look for the actions/buttons area
+        const endMarkers = ['class="flex gap-1.5', 'class=" flex gap-1.5', 'data-tooltip-trigger', 'aria-label="Copy"'];
+        let endIdx = afterP3.length;
+        for (const marker of endMarkers) {
+          const idx = afterP3.indexOf(marker, contentStart);
+          if (idx > 0 && idx < endIdx) endIdx = idx;
+        }
+        text = afterP3.slice(contentStart, endIdx);
+      }
     }
   }
 
-  // For agent messages: find all markdown-prose content
+  // For agent messages: find ALL markdown-prose content and collect everything
   if (role === 'agent' || !text) {
-    // Collect ALL markdown-prose content in the block
+    // Agent messages can have multiple markdown-prose sections (headings, lists, code blocks)
+    // Collect all text between chat-assistant (or message start) and the next message
     const proseMatches = block.matchAll(/class="[^"]*markdown-prose[^"]*"[^>]*>([\s\S]*?)<\/div>/gi);
     const parts: string[] = [];
     for (const pm of proseMatches) {
@@ -111,9 +129,16 @@ function extractZaiContent(block: string, role: string): string {
     }
   }
 
-  // Fallback: use entire block
+  // Fallback: use entire block but stop at action buttons
   if (!text) {
-    text = block;
+    // Cut off at common UI element boundaries
+    const cutMarkers = ['class="flex gap-1.5', 'data-tooltip-trigger', 'aria-label="Copy"', 'class=" flex gap-1.5'];
+    let cutIdx = block.length;
+    for (const marker of cutMarkers) {
+      const idx = block.indexOf(marker);
+      if (idx > 0 && idx < cutIdx) cutIdx = idx;
+    }
+    text = block.slice(0, cutIdx);
   }
 
   return cleanZaiText(text);
