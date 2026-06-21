@@ -56,6 +56,22 @@ export default async function (app: FastifyInstance) {
     const sinceId = parseInt((req.query as any).since || '0', 10);
     const messages = pollChatMessages(mind.user_id, 'human', sinceId);
 
+    // Attach file metadata (without file_data blob)
+    if (messages.length > 0) {
+      const { db } = await import('../db/index.js');
+      const ids = messages.map((m: any) => m.id);
+      const placeholders = ids.map(() => '?').join(',');
+      const allFiles = db.prepare(
+        `SELECT id, message_id, filename, mime_type, file_size FROM chat_files WHERE message_id IN (${placeholders})`
+      ).all(...ids) as any[];
+      const fmap: Record<number, any[]> = {};
+      for (const f of allFiles) {
+        if (!fmap[f.message_id]) fmap[f.message_id] = [];
+        fmap[f.message_id].push(f);
+      }
+      for (const m of messages) m.files = fmap[m.id] || [];
+    }
+
     return {
       messages,
       count: messages.length,
@@ -128,6 +144,48 @@ export default async function (app: FastifyInstance) {
     const history = getChatHistory(payload.userId, 200);
     const unread = getUnreadCount(payload.userId, 'agent');
 
+    // Load file attachments for all visible messages in one query
+    const { db } = await import('../db/index.js');
+    const messageIds = history.map((m: any) => m.id);
+    let filesByMsg: Record<number, any[]> = {};
+    if (messageIds.length > 0) {
+      const placeholders = messageIds.map(() => '?').join(',');
+      const allFiles = db.prepare(
+        `SELECT id, message_id, filename, mime_type, file_size FROM chat_files WHERE message_id IN (${placeholders})`
+      ).all(...messageIds) as any[];
+      for (const f of allFiles) {
+        if (!filesByMsg[f.message_id]) filesByMsg[f.message_id] = [];
+        filesByMsg[f.message_id].push(f);
+      }
+    }
+    const fileIcon = (mime: string): string => {
+      if (!mime) return '📄';
+      if (mime.startsWith('image/')) return '🖼️';
+      if (mime.startsWith('video/')) return '🎬';
+      if (mime.startsWith('audio/')) return '🎵';
+      if (mime.includes('pdf')) return '📕';
+      if (mime.includes('zip') || mime.includes('compressed')) return '🗜️';
+      if (mime.includes('json') || mime.includes('javascript') || mime.includes('text')) return '📝';
+      if (mime.includes('html')) return '🌐';
+      return '📄';
+    };
+    const humanSize = (bytes: number): string => {
+      if (bytes < 1024) return bytes + ' B';
+      if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+      return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+    };
+    const filesHtml = (msgId: number): string => {
+      const files = filesByMsg[msgId] || [];
+      if (files.length === 0) return '';
+      return '<div class="files">' + files.map(f =>
+        `<a class="file-chip" href="/chat/file/${f.id}" target="_blank" rel="noopener">
+          <span class="file-ico">${fileIcon(f.mime_type)}</span>
+          <span class="file-name">${escapeHtml(f.filename)}</span>
+          <span class="file-size">${humanSize(f.file_size)}</span>
+        </a>`
+      ).join('') + '</div>';
+    };
+
     const messagesHtml = history.map((m: any) => {
       const isHuman = m.role === 'human';
       const time = new Date(m.created_at * 1000).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
@@ -137,7 +195,7 @@ export default async function (app: FastifyInstance) {
       const safeContent = escapeHtml(m.content.slice(0, 80)).replace(/'/g, '&#39;');
       return `<div class="msg ${isHuman ? 'human' : 'agent'}" data-id="${m.id}" data-content="${safeContent}" data-role="${m.role}">
         ${quotedHtml}
-        <div class="bubble">${escapeHtml(m.content)}</div>
+        <div class="bubble">${escapeHtml(m.content)}${filesHtml(m.id)}</div>
         <div class="meta">${isHuman ? 'You' : 'AI'} · ${time} <button class="quote-btn" onclick="quoteMessage(this)">↩ zitieren</button></div>
       </div>`;
     }).join('');
@@ -187,6 +245,20 @@ export default async function (app: FastifyInstance) {
   .quote-preview.show { display: block; }
   .quote-preview .cancel { position: absolute; right: 8px; top: 8px; cursor: pointer; color: var(--err); font-size: 1.2em; }
   .quoted-msg { border-left: 3px solid var(--muted); padding: 4px 8px; margin-bottom: 4px; font-size: 0.85em; color: var(--muted); background: rgba(255,255,255,0.03); border-radius: 4px; max-height: 60px; overflow: hidden; }
+  .files { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+  .file-chip { display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px; background: rgba(124,156,255,0.12); border: 1px solid rgba(124,156,255,0.25); border-radius: 8px; text-decoration: none; color: var(--fg); font-size: 0.88em; transition: background 0.15s; max-width: 100%; overflow: hidden; }
+  .file-chip:hover { background: rgba(124,156,255,0.22); }
+  .file-ico { font-size: 1.1em; flex-shrink: 0; }
+  .file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .file-size { color: var(--muted); font-size: 0.85em; flex-shrink: 0; margin-left: auto; }
+  #input-bar { flex-wrap: wrap; }
+  #attach-btn { background: none; border: 1px solid #232834; color: var(--muted); padding: 0 14px; border-radius: 10px; cursor: pointer; font-size: 1.2em; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+  #attach-btn:hover { color: var(--acc); border-color: var(--acc); }
+  #attach-btn.uploading { opacity: 0.5; pointer-events: none; }
+  #file-input { display: none; }
+  #file-queue { flex: 1 1 100%; display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+  .queued-file { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: rgba(124,156,255,0.08); border-radius: 6px; font-size: 0.85em; }
+  .queued-file .rm { margin-left: auto; cursor: pointer; color: var(--err); padding: 0 6px; }
 </style>
 </head>
 <body>
@@ -201,8 +273,11 @@ export default async function (app: FastifyInstance) {
 <div id="messages">${messagesHtml}</div>
 <div id="quote-preview" class="quote-preview"><span id="quote-text"></span><span class="cancel" onclick="cancelQuote()">✕</span></div>
 <div id="input-bar">
+  <input type="file" id="file-input" multiple>
+  <button id="attach-btn" title="Datei anhängen">📎</button>
   <textarea id="msg-input" rows="1" placeholder="Nachricht an die AI..." autofocus></textarea>
   <button id="send-btn" onclick="sendMessage()">Senden</button>
+  <div id="file-queue"></div>
 </div>
 <script>
   const messagesEl = document.getElementById('messages');
@@ -234,6 +309,66 @@ export default async function (app: FastifyInstance) {
   // Auto-scroll to bottom
   messagesEl.scrollTop = messagesEl.scrollHeight;
 
+  // ===== File Upload =====
+  var pendingFiles = [];
+  var fileInput = document.getElementById('file-input');
+  var attachBtn = document.getElementById('attach-btn');
+  var fileQueue = document.getElementById('file-queue');
+
+  function renderQueue() {
+    fileQueue.innerHTML = '';
+    pendingFiles.forEach(function(f, i) {
+      var div = document.createElement('div');
+      div.className = 'queued-file';
+      var size = f.size < 1024 ? f.size + ' B' : (f.size < 1048576 ? (f.size/1024).toFixed(1) + ' KB' : (f.size/1048576).toFixed(1) + ' MB');
+      div.innerHTML = '<span>📎</span><span class="fname"></span><span>(' + size + ')</span><span class="rm">✕</span>';
+      div.querySelector('.fname').textContent = f.name;
+      div.querySelector('.rm').onclick = function() {
+        pendingFiles.splice(i, 1);
+        renderQueue();
+      };
+      fileQueue.appendChild(div);
+    });
+  }
+
+  attachBtn.addEventListener('click', function() { fileInput.click(); });
+  fileInput.addEventListener('change', function() {
+    for (var i = 0; i < fileInput.files.length; i++) {
+      var f = fileInput.files[i];
+      if (f.size > 10 * 1024 * 1024) {
+        alert('Datei zu groß (max 10MB): ' + f.name);
+        continue;
+      }
+      pendingFiles.push(f);
+    }
+    fileInput.value = '';
+    renderQueue();
+  });
+
+  // Drag & Drop on whole page
+  document.addEventListener('dragover', function(e) { e.preventDefault(); });
+  document.addEventListener('drop', function(e) {
+    e.preventDefault();
+    if (!e.dataTransfer || !e.dataTransfer.files) return;
+    for (var i = 0; i < e.dataTransfer.files.length; i++) {
+      var f = e.dataTransfer.files[i];
+      if (f.size > 10 * 1024 * 1024) { alert('Datei zu groß (max 10MB): ' + f.name); continue; }
+      pendingFiles.push(f);
+    }
+    renderQueue();
+  });
+
+  // Paste files from clipboard
+  document.addEventListener('paste', function(e) {
+    if (!e.clipboardData || !e.clipboardData.files) return;
+    for (var i = 0; i < e.clipboardData.files.length; i++) {
+      var f = e.clipboardData.files[i];
+      if (f.size > 10 * 1024 * 1024) { alert('Datei zu groß (max 10MB): ' + f.name); continue; }
+      pendingFiles.push(f);
+    }
+    renderQueue();
+  });
+
   // Send on Enter (without Shift)
   inputEl.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -250,7 +385,8 @@ export default async function (app: FastifyInstance) {
 
   async function sendMessage() {
     const content = inputEl.value.trim();
-    if (!content) return;
+    const hasFiles = pendingFiles.length > 0;
+    if (!content && !hasFiles) return;
     inputEl.value = '';
     inputEl.style.height = 'auto';
     sendBtn.disabled = true;
@@ -260,20 +396,42 @@ export default async function (app: FastifyInstance) {
     // Optimistic UI: show message immediately
     const msgEl = document.createElement('div');
     msgEl.className = 'msg human';
-    msgEl.innerHTML = '<div class="bubble">' + escapeHtml(content) + '</div><div class="meta">You · jetzt</div>';
+    var optimisticHtml = '<div class="bubble">' + escapeHtml(content || '📁 Datei-Upload') + '</div>';
+    if (hasFiles) {
+      optimisticHtml = '<div class="bubble">' + escapeHtml(content || '📁 Datei-Upload') + '<div class="files">' +
+        pendingFiles.map(function(f) {
+          var size = f.size < 1024 ? f.size + ' B' : (f.size < 1048576 ? (f.size/1024).toFixed(1) + ' KB' : (f.size/1048576).toFixed(1) + ' MB');
+          return '<span class="file-chip" style="pointer-events:none"><span class="file-ico">📎</span><span class="file-name">' + escapeHtml(f.name) + '</span><span class="file-size">' + size + '</span></span>';
+        }).join('') + '</div></div>';
+    }
+    msgEl.innerHTML = optimisticHtml + '<div class="meta">You · jetzt</div>';
     messagesEl.appendChild(msgEl);
     messagesEl.scrollTop = messagesEl.scrollHeight;
 
     try {
-      const body = { content };
-      if (currentReplyTo) body.reply_to_id = currentReplyTo;
-      const res = await fetch('/chat/send', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-      const data = await res.json();
-      if (data.id) lastId = Math.max(lastId, data.id);
+      if (hasFiles) {
+        const fd = new FormData();
+        fd.append('text', content || '📁 Datei-Upload');
+        for (const f of pendingFiles) fd.append('files', f, f.name);
+        if (currentReplyTo) fd.append('reply_to_id', String(currentReplyTo));
+        attachBtn.classList.add('uploading');
+        const res = await fetch('/chat/upload', { method: 'POST', body: fd });
+        const data = await res.json();
+        if (data.id) lastId = Math.max(lastId, data.id);
+        attachBtn.classList.remove('uploading');
+        pendingFiles = [];
+        renderQueue();
+      } else {
+        const body = { content };
+        if (currentReplyTo) body.reply_to_id = currentReplyTo;
+        const res = await fetch('/chat/send', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        const data = await res.json();
+        if (data.id) lastId = Math.max(lastId, data.id);
+      }
     } catch (e) {
       msgEl.querySelector('.bubble').style.opacity = '0.5';
       msgEl.querySelector('.meta').textContent = 'Fehler beim Senden';
@@ -291,24 +449,39 @@ export default async function (app: FastifyInstance) {
       const data = await res.json();
       if (data.messages && data.messages.length > 0) {
         for (const msg of data.messages) {
-          if (msg.role === 'agent' && msg.id > lastId) {
-            const msgEl = document.createElement('div');
-            msgEl.className = 'msg agent';
-            msgEl.dataset.id = msg.id;
-            msgEl.dataset.content = escapeHtml(msg.content.slice(0, 80));
-            msgEl.dataset.role = 'agent';
-            const time = new Date(msg.created_at * 1000).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
-            const quotedHtml = msg.reply_to_id && msg.quoted_content
-              ? '<div class="quoted-msg"><b>You:</b> ' + escapeHtml(msg.quoted_content.slice(0, 100)) + '</div>'
-              : '';
-            msgEl.innerHTML = quotedHtml + '<div class="bubble">' + escapeHtml(msg.content) + '</div><div class="meta">AI · ' + time + ' <button class="quote-btn" onclick="quoteMessage(this)">↩ zitieren</button></div>';
-            messagesEl.appendChild(msgEl);
-            lastId = Math.max(lastId, msg.id);
+          if (msg.id <= lastId) continue;
+          const isHuman = msg.role === 'human';
+          const msgEl = document.createElement('div');
+          msgEl.className = 'msg ' + (isHuman ? 'human' : 'agent');
+          msgEl.dataset.id = msg.id;
+          msgEl.dataset.content = escapeHtml(msg.content.slice(0, 80));
+          msgEl.dataset.role = msg.role;
+          const time = new Date(msg.created_at * 1000).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+          const quotedHtml = msg.reply_to_id && msg.quoted_content
+            ? '<div class="quoted-msg"><b>' + (msg.quoted_role === 'human' ? 'You' : 'AI') + ':</b> ' + escapeHtml(msg.quoted_content.slice(0, 100)) + '</div>'
+            : '';
+          var filesHtml2 = '';
+          if (msg.files && msg.files.length > 0) {
+            filesHtml2 = '<div class="files">' + msg.files.map(function(f) {
+              var ico = '📄';
+              if (f.mime_type && f.mime_type.startsWith('image/')) ico = '🖼️';
+              else if (f.mime_type && f.mime_type.startsWith('video/')) ico = '🎬';
+              else if (f.mime_type && f.mime_type.startsWith('audio/')) ico = '🎵';
+              else if (f.mime_type && f.mime_type.includes('pdf')) ico = '📕';
+              else if (f.mime_type && (f.mime_type.includes('zip') || f.mime_type.includes('compressed'))) ico = '🗜️';
+              else if (f.mime_type && (f.mime_type.includes('json') || f.mime_type.includes('text'))) ico = '📝';
+              else if (f.mime_type && f.mime_type.includes('html')) ico = '🌐';
+              var size = f.file_size < 1024 ? f.file_size + ' B' : (f.file_size < 1048576 ? (f.file_size/1024).toFixed(1) + ' KB' : (f.file_size/1048576).toFixed(1) + ' MB');
+              return '<a class="file-chip" href="/chat/file/' + f.id + '" target="_blank" rel="noopener"><span class="file-ico">' + ico + '</span><span class="file-name">' + escapeHtml(f.filename) + '</span><span class="file-size">' + size + '</span></a>';
+            }).join('') + '</div>';
+          }
+          msgEl.innerHTML = quotedHtml + '<div class="bubble">' + escapeHtml(msg.content) + filesHtml2 + '</div><div class="meta">' + (isHuman ? 'You' : 'AI') + ' · ' + time + ' <button class="quote-btn" onclick="quoteMessage(this)">↩ zitieren</button></div>';
+          messagesEl.appendChild(msgEl);
+          lastId = Math.max(lastId, msg.id);
 
-            // Browser notification
-            if (Notification.permission === 'granted') {
-              new Notification('🧠 Synapse Chat', { body: msg.content.slice(0, 100) });
-            }
+          // Browser notification only for agent
+          if (!isHuman && Notification.permission === 'granted') {
+            new Notification('🧠 Synapse Chat', { body: msg.content.slice(0, 100) });
           }
         }
         messagesEl.scrollTop = messagesEl.scrollHeight;
@@ -474,11 +647,41 @@ export default async function (app: FastifyInstance) {
     const q = (req.query as any).q;
     if (q) {
       const messages = searchChatMessages(userId, q, 100);
+      // Attach files
+      const { db } = await import('../db/index.js');
+      const ids = messages.map((m: any) => m.id);
+      if (ids.length > 0) {
+        const placeholders = ids.map(() => '?').join(',');
+        const allFiles = db.prepare(
+          `SELECT id, message_id, filename, mime_type, file_size FROM chat_files WHERE message_id IN (${placeholders})`
+        ).all(...ids) as any[];
+        const fmap: Record<number, any[]> = {};
+        for (const f of allFiles) {
+          if (!fmap[f.message_id]) fmap[f.message_id] = [];
+          fmap[f.message_id].push(f);
+        }
+        for (const m of messages) m.files = fmap[m.id] || [];
+      }
       return { messages, count: messages.length, query: q };
     }
     const sinceId = parseInt((req.query as any).since || '0', 10);
     const limit = parseInt((req.query as any).limit || '100', 10);
     const messages = getChatHistory(userId, limit, sinceId);
+    // Attach files
+    const { db } = await import('../db/index.js');
+    const ids = messages.map((m: any) => m.id);
+    if (ids.length > 0) {
+      const placeholders = ids.map(() => '?').join(',');
+      const allFiles = db.prepare(
+        `SELECT id, message_id, filename, mime_type, file_size FROM chat_files WHERE message_id IN (${placeholders})`
+      ).all(...ids) as any[];
+      const fmap: Record<number, any[]> = {};
+      for (const f of allFiles) {
+        if (!fmap[f.message_id]) fmap[f.message_id] = [];
+        fmap[f.message_id].push(f);
+      }
+      for (const m of messages) m.files = fmap[m.id] || [];
+    }
     return { messages, count: messages.length };
   });
 
