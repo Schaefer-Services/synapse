@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+// @ts-ignore - web-push has no types
 import webpush from 'web-push';
 import { z } from 'zod';
 import { db } from '../db/index.js';
@@ -7,7 +8,7 @@ import { requireUser } from '../lib/auth.js';
 // VAPID keys - generate if not in env, then cache
 let vapidKeys: { publicKey: string; privateKey: string } | null = null;
 
-function getVapidKeys() {
+function getVapidKeys(): { publicKey: string; privateKey: string } {
   if (vapidKeys) return vapidKeys;
 
   const envPublic = process.env.VAPID_PUBLIC_KEY;
@@ -18,18 +19,19 @@ function getVapidKeys() {
   } else {
     // Generate once at startup (will change on restart unless saved to env)
     vapidKeys = webpush.generateVAPIDKeys();
-    console.log('⚠️  VAPID keys generated. Add to .env for persistence:');
-    console.log(`VAPID_PUBLIC_KEY=${vapidKeys.publicKey}`);
-    console.log(`VAPID_PRIVATE_KEY=${vapidKeys.privateKey}`);
+    console.log('VAPID keys generated. Add to .env for persistence:');
+    console.log('VAPID_PUBLIC_KEY=' + vapidKeys.publicKey);
+    console.log('VAPID_PRIVATE_KEY=' + vapidKeys.privateKey);
   }
 
+  const keys = vapidKeys!;
   webpush.setVapidDetails(
     'mailto:noreply@schaefer.zone',
-    vapidKeys.publicKey,
-    vapidKeys.privateKey
+    keys.publicKey,
+    keys.privateKey
   );
 
-  return vapidKeys;
+  return keys;
 }
 
 const SubscribeSchema = z.object({
@@ -53,17 +55,17 @@ export function sendPushNotification(userId: string, title: string, body: string
       webpush.sendNotification({
         endpoint: sub.endpoint,
         keys: { p256dh: sub.keys_p256dh, auth: sub.keys_auth },
-      }, payload).catch(err => {
+      }, payload).catch((err: any) => {
         // If subscription is invalid (410 Gone), remove it
         if (err.statusCode === 410 || err.statusCode === 404) {
           db.prepare('DELETE FROM push_subscriptions WHERE id = ?').run(sub.id);
-          console.log(`Removed expired push subscription ${sub.id}`);
+          console.log('Removed expired push subscription ' + sub.id);
         } else {
           console.error('Push error:', err.message);
         }
       });
     }
-  } catch (err) {
+  } catch (err: any) {
     console.error('sendPushNotification error:', err);
   }
 }
