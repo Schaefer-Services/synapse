@@ -130,10 +130,11 @@ export default async function (app: FastifyInstance) {
       const quotedHtml = m.reply_to_id && m.quoted_content
         ? `<div class="quoted-msg"><b>${m.quoted_role === 'human' ? 'You' : 'AI'}:</b> ${escapeHtml(m.quoted_content.slice(0, 100))}</div>`
         : '';
-      return `<div class="msg ${isHuman ? 'human' : 'agent'}" data-id="${m.id}">
+      const safeContent = escapeHtml(m.content.slice(0, 80)).replace(/'/g, '&#39;');
+      return `<div class="msg ${isHuman ? 'human' : 'agent'}" data-id="${m.id}" data-content="${safeContent}" data-role="${m.role}">
         ${quotedHtml}
         <div class="bubble">${escapeHtml(m.content)}</div>
-        <div class="meta">${isHuman ? 'You' : 'AI'} · ${time} <button class="quote-btn" onclick="quoteMessage(${m.id}, ${JSON.stringify(escapeHtml(m.content.slice(0, 80)))}, '${m.role}')">↩ zitieren</button></div>
+        <div class="meta">${isHuman ? 'You' : 'AI'} · ${time} <button class="quote-btn" onclick="quoteMessage(this)">↩ zitieren</button></div>
       </div>`;
     }).join('');
 
@@ -201,10 +202,14 @@ export default async function (app: FastifyInstance) {
   let replyToId = null;
 
   // Quote functions
-  function quoteMessage(id, content, role) {
-    replyToId = id;
-    const preview = document.getElementById('quote-preview');
-    const text = document.getElementById('quote-text');
+  function quoteMessage(btn) {
+    var msgEl = btn.closest('.msg');
+    if (!msgEl) return;
+    replyToId = parseInt(msgEl.dataset.id, 10);
+    var content = msgEl.dataset.content || '';
+    var role = msgEl.dataset.role || 'agent';
+    var preview = document.getElementById('quote-preview');
+    var text = document.getElementById('quote-text');
     text.textContent = (role === 'human' ? 'You' : 'AI') + ': ' + content;
     preview.classList.add('show');
     inputEl.focus();
@@ -279,11 +284,13 @@ export default async function (app: FastifyInstance) {
             const msgEl = document.createElement('div');
             msgEl.className = 'msg agent';
             msgEl.dataset.id = msg.id;
+            msgEl.dataset.content = escapeHtml(msg.content.slice(0, 80));
+            msgEl.dataset.role = 'agent';
             const time = new Date(msg.created_at * 1000).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
             const quotedHtml = msg.reply_to_id && msg.quoted_content
               ? '<div class="quoted-msg"><b>You:</b> ' + escapeHtml(msg.quoted_content.slice(0, 100)) + '</div>'
               : '';
-            msgEl.innerHTML = quotedHtml + '<div class="bubble">' + escapeHtml(msg.content) + '</div><div class="meta">AI · ' + time + ' <button class="quote-btn" onclick="quoteMessage(' + msg.id + ', ' + JSON.stringify(escapeHtml(msg.content.slice(0, 80))) + ', \'agent\')">↩ zitieren</button></div>';
+            msgEl.innerHTML = quotedHtml + '<div class="bubble">' + escapeHtml(msg.content) + '</div><div class="meta">AI · ' + time + ' <button class="quote-btn" onclick="quoteMessage(this)">↩ zitieren</button></div>';
             messagesEl.appendChild(msgEl);
             lastId = Math.max(lastId, msg.id);
 
