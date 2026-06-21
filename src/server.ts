@@ -16,6 +16,7 @@ import memoryRoute from './routes/memory.js';
 import chatRoute from './routes/chat.js';
 import toolsRoute from './routes/tools.js';
 import pushRoute from './routes/push.js';
+import importRoute from './routes/import.js';
 import adminRoute from './admin/routes.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -69,6 +70,9 @@ await app.register(toolsRoute);
 
 // Push notification routes (JWT auth) - Web Push for iOS PWA
 await app.register(pushRoute);
+
+// Import routes (Mind Key auth) - Chat parser for memory import
+await app.register(importRoute);
 
 // Admin UI (cookie auth)
 await app.register(adminRoute);
