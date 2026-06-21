@@ -474,7 +474,17 @@ export default async function (app: FastifyInstance) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ format: formatEl.value, content: content, dry_run: true, mind_id: mindSelect.value })
-    }).then(function(r) { return r.json(); }).then(function(data) {
+    }).then(function(r) {
+      if (!r.ok) {
+        return r.text().then(function(t) {
+          if (t.includes('413') || t.includes('Request Entity Too Large')) {
+            throw new Error('Datei zu groß (max 10MB). Bitte kleinere Export verwenden.');
+          }
+          throw new Error('Server Fehler ' + r.status + ': ' + t.substring(0, 200));
+        });
+      }
+      return r.json();
+    }).then(function(data) {
       if (data.error) {
         previewEl.innerHTML = '<p style="color:var(--err)">Fehler: ' + data.error + '</p>';
         return;
@@ -500,7 +510,17 @@ export default async function (app: FastifyInstance) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ format: formatEl.value, content: content, dry_run: false, mind_id: mindSelect.value })
-    }).then(function(r) { return r.json(); }).then(function(data) {
+    }).then(function(r) {
+      if (!r.ok) {
+        return r.text().then(function(t) {
+          if (t.includes('413') || t.includes('Request Entity Too Large')) {
+            throw new Error('Datei zu groß (max 10MB).');
+          }
+          throw new Error('Server Fehler ' + r.status);
+        });
+      }
+      return r.json();
+    }).then(function(data) {
       if (data.error) {
         resultEl.className = 'error';
         resultEl.textContent = 'Fehler: ' + data.error;
