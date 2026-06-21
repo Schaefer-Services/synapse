@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { requireMind } from '../lib/auth.js';
-import { db } from '../db/index.js';
+import { requireUser, requireMind } from '../lib/auth.js';
+import { db, listMinds } from '../db/index.js';
 
 const ImportSchema = z.object({
   format: z.enum(['html', 'json', 'text']).default('text'),
@@ -97,10 +97,30 @@ function categorizeContent(content: string): { category: string; tags: string[];
 
 export default async function (app: FastifyInstance) {
   // POST /import - Parse chat export and create memories
+  // Supports both: Cookie auth (JWT, for web UI) and Mind Key (for API/LLM)
   app.post('/import', async (req: any, reply) => {
-    const ok = await requireMind(req, reply);
-    if (!ok) return;
-    const mind = req.mind;
+    let userId: string;
+    let mindId: string;
+
+    // Try cookie auth first (web UI)
+    const cookie = req.cookies?.['memory_session'];
+    if (cookie) {
+      const { verifyToken } = await import('../db/index.js');
+      const payload = verifyToken(cookie);
+      if (!payload) return reply.code(401).send({ error: 'unauthorized' });
+      userId = payload.userId;
+      // Get user's first mind
+      const minds = listMinds(userId);
+      if (!minds || minds.length === 0) return reply.code(400).send({ error: 'no_mind' });
+      mindId = minds[0].id;
+    } else {
+      // Try Mind Key auth (API/LLM)
+      const ok = await requireMind(req, reply);
+      if (!ok) return;
+      const mind = req.mind;
+      userId = mind.user_id;
+      mindId = mind.mind_id;
+    }
 
     const parsed = ImportSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -143,7 +163,7 @@ export default async function (app: FastifyInstance) {
         db.prepare(
           'INSERT INTO memories (id, mind_id, category, key, content, tags, priority, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
         ).run(
-          id, mind.mind_id, cat.category, `import_${now}_${i}`,
+          id, mindId, cat.category, `import_${now}_${i}`,
           `[${msg.role}] ${msg.content}`, JSON.stringify(cat.tags), cat.priority, now, now
         );
         imported.push({ id, role: msg.role, category: cat.category, priority: cat.priority, content_preview: msg.content.slice(0, 80) });
