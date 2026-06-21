@@ -31,36 +31,51 @@ function parseZaiHtml(html: string): { role: string; content: string }[] {
     .replace(/<noscript[\s\S]*?<\/noscript>/gi, '')
     .replace(/<path[\s\S]*?<\/path>/gi, '');
 
-  // Strategy: Find all message container divs
-  // z.ai pattern: <div class="flex w-full user-message relative"> for user
-  //               <div class="flex w-full ..."> (without user-message) for agent, but contains chat-assistant
-  // Use chat-user and chat-assistant as primary markers
-  const markers: { role: string; index: number }[] = [];
-  
-  // Find chat-user positions (user messages)
-  const userRegex = /class="[^"]*chat-user[^"]*"/gi;
+  // Strategy: Split by message-UUID markers (most reliable)
+  // Each message has id="message-UUID", role determined by user-message class nearby
+  const msgRegex = /id="message-[a-f0-9-]+"/gi;
+  const positions: { index: number; isUser: boolean }[] = [];
   let m;
-  while ((m = userRegex.exec(cleaned)) !== null) {
-    markers.push({ role: 'human', index: m.index });
-  }
-  
-  // Find chat-assistant positions (agent messages)
-  const agentRegex = /class="[^"]*chat-assistant[^"]*"/gi;
-  while ((m = agentRegex.exec(cleaned)) !== null) {
-    markers.push({ role: 'agent', index: m.index });
+  while ((m = msgRegex.exec(cleaned)) !== null) {
+    // Check context around the UUID for user-message class
+    const context = cleaned.slice(Math.max(0, m.index - 300), m.index + 100);
+    const isUser = context.includes('user-message');
+    positions.push({ index: m.index, isUser });
   }
 
-  // Sort by position
-  markers.sort((a, b) => a.index - b.index);
-
-  for (let i = 0; i < markers.length; i++) {
-    const start = markers[i].index;
-    const end = i + 1 < markers.length ? markers[i + 1].index : cleaned.length;
+  for (let i = 0; i < positions.length; i++) {
+    const start = positions[i].index;
+    const end = i + 1 < positions.length ? positions[i + 1].index : cleaned.length;
     const block = cleaned.slice(start, end);
+    const role = positions[i].isUser ? 'human' : 'agent';
 
-    let text = extractZaiContent(block, markers[i].role);
+    let text = extractZaiContent(block, role);
     if (text && text.length > 10) {
-      messages.push({ role: markers[i].role, content: text });
+      messages.push({ role, content: text });
+    }
+  }
+
+  // Fallback: if no message-UUIDs, use chat-user/chat-assistant
+  if (messages.length === 0) {
+    const markers: { role: string; index: number }[] = [];
+    const userRegex = /class="[^"]*chat-user[^"]*"/gi;
+    while ((m = userRegex.exec(cleaned)) !== null) {
+      markers.push({ role: 'human', index: m.index });
+    }
+    const agentRegex = /class="[^"]*chat-assistant[^"]*"/gi;
+    while ((m = agentRegex.exec(cleaned)) !== null) {
+      markers.push({ role: 'agent', index: m.index });
+    }
+    markers.sort((a, b) => a.index - b.index);
+
+    for (let i = 0; i < markers.length; i++) {
+      const start = markers[i].index;
+      const end = i + 1 < markers.length ? markers[i + 1].index : cleaned.length;
+      const block = cleaned.slice(start, end);
+      let text = extractZaiContent(block, markers[i].role);
+      if (text && text.length > 10) {
+        messages.push({ role: markers[i].role, content: text });
+      }
     }
   }
 
@@ -407,29 +422,17 @@ export default async function (app: FastifyInstance) {
     var reader = new FileReader();
     reader.onload = function(ev) {
       contentEl.value = ev.target.result;
-      var ext = file.name.split('.').pop().toLowerCase();
       var text = ev.target.result;
-      // Auto-detect format
-      if (ext === 'html' || ext === 'htm') {
-        // z.ai detection: check for user-message + chat-user/chat-assistant
-        if (text.includes('user-message') || text.includes('chat-assistant') || text.includes('chat-user')) {
-          formatEl.value = 'zai';
-        } else {
-          formatEl.value = 'html';
-        }
-      } else if (ext === 'json') {
+      var ext = file.name.split('.').pop().toLowerCase();
+      // Auto-detect format based on content
+      if (text.includes('user-message') || text.includes('chat-assistant') || text.includes('chat-user') || text.includes('message-[a-f0-9')) {
+        formatEl.value = 'zai';
+      } else if (ext === 'json' || text.trim().startsWith('{') || text.trim().startsWith('[')) {
         formatEl.value = 'json';
+      } else if (text.includes('<html') || text.includes('<!DOCTYPE') || text.includes('<div')) {
+        formatEl.value = 'html';
       } else {
-        // For .txt files: check if it looks like z.ai HTML
-        if (text.includes('<html') || text.includes('<!DOCTYPE')) {
-          if (text.includes('user-message') || text.includes('chat-assistant')) {
-            formatEl.value = 'zai';
-          } else {
-            formatEl.value = 'html';
-          }
-        } else {
-          formatEl.value = 'text';
-        }
+        formatEl.value = 'text';
       }
     };
     reader.readAsText(file);
