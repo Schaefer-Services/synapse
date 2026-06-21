@@ -25,10 +25,12 @@ const heartbeats = new Map<string, number>(); // mind_id → epoch seconds
 
 const SendSchema = z.object({
   content: z.string().min(1).max(10000),
+  reply_to_id: z.number().int().positive().optional(),
 });
 
 const ReplySchema = z.object({
   content: z.string().min(1).max(10000),
+  reply_to_id: z.number().int().positive().optional(),
 });
 
 function escapeHtml(s: string): string {
@@ -104,7 +106,7 @@ export default async function (app: FastifyInstance) {
       return reply.code(400).send({ error: 'invalid_body' });
     }
 
-    const msg = sendChatMessage(mind.user_id, parsed.data.content, 'agent');
+    const msg = sendChatMessage(mind.user_id, parsed.data.content, 'agent', parsed.data.reply_to_id);
     return reply.send({ status: 'sent', message: msg });
   });
 
@@ -125,9 +127,13 @@ export default async function (app: FastifyInstance) {
     const messagesHtml = history.map((m: any) => {
       const isHuman = m.role === 'human';
       const time = new Date(m.created_at * 1000).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
-      return `<div class="msg ${isHuman ? 'human' : 'agent'}">
+      const quotedHtml = m.reply_to_id && m.quoted_content
+        ? `<div class="quoted-msg"><b>${m.quoted_role === 'human' ? 'You' : 'AI'}:</b> ${escapeHtml(m.quoted_content.slice(0, 100))}</div>`
+        : '';
+      return `<div class="msg ${isHuman ? 'human' : 'agent'}" data-id="${m.id}">
+        ${quotedHtml}
         <div class="bubble">${escapeHtml(m.content)}</div>
-        <div class="meta">${isHuman ? 'You' : 'AI'} · ${time}</div>
+        <div class="meta">${isHuman ? 'You' : 'AI'} · ${time} <button class="quote-btn" onclick="quoteMessage(${m.id}, ${JSON.stringify(escapeHtml(m.content.slice(0, 80)))}, '${m.role}')">↩ zitieren</button></div>
       </div>`;
     }).join('');
 
@@ -164,6 +170,12 @@ export default async function (app: FastifyInstance) {
   #msg-input { flex: 1; background: var(--bg); color: var(--fg); border: 1px solid #232834; padding: 10px 14px; border-radius: 10px; font: inherit; resize: none; max-height: 120px; }
   #send-btn { background: var(--acc); color: #0a0c10; border: none; padding: 0 20px; border-radius: 10px; font-weight: 600; cursor: pointer; font-size: 1em; }
   #send-btn:disabled { opacity: 0.5; }
+  .quote-btn { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 0.7em; padding: 2px 6px; opacity: 0; transition: opacity 0.2s; }
+  .msg:hover .quote-btn { opacity: 1; }
+  .quote-preview { background: #11141c; padding: 8px 14px; border-left: 3px solid var(--acc); margin-bottom: 4px; font-size: 0.85em; color: var(--muted); display: none; position: relative; }
+  .quote-preview.show { display: block; }
+  .quote-preview .cancel { position: absolute; right: 8px; top: 8px; cursor: pointer; color: var(--err); font-size: 1.2em; }
+  .quoted-msg { border-left: 3px solid var(--muted); padding: 4px 8px; margin-bottom: 4px; font-size: 0.85em; color: var(--muted); background: rgba(255,255,255,0.03); border-radius: 4px; max-height: 60px; overflow: hidden; }
 </style>
 </head>
 <body>
@@ -175,6 +187,7 @@ export default async function (app: FastifyInstance) {
   <a href="/dashboard">← Dashboard</a>
 </header>
 <div id="messages">${messagesHtml}</div>
+<div id="quote-preview" class="quote-preview"><span id="quote-text"></span><span class="cancel" onclick="cancelQuote()">✕</span></div>
 <div id="input-bar">
   <textarea id="msg-input" rows="1" placeholder="Nachricht an die AI..." autofocus></textarea>
   <button id="send-btn" onclick="sendMessage()">Senden</button>
@@ -185,6 +198,22 @@ export default async function (app: FastifyInstance) {
   const sendBtn = document.getElementById('send-btn');
   const badgeEl = document.getElementById('unread-badge');
   let lastId = ${history.length > 0 ? history[history.length - 1].id : 0};
+  let replyToId = null;
+
+  // Quote functions
+  function quoteMessage(id, content, role) {
+    replyToId = id;
+    const preview = document.getElementById('quote-preview');
+    const text = document.getElementById('quote-text');
+    text.textContent = (role === 'human' ? 'You' : 'AI') + ': ' + content;
+    preview.classList.add('show');
+    inputEl.focus();
+  }
+
+  function cancelQuote() {
+    replyToId = null;
+    document.getElementById('quote-preview').classList.remove('show');
+  }
 
   // Auto-scroll to bottom
   messagesEl.scrollTop = messagesEl.scrollHeight;
@@ -209,6 +238,8 @@ export default async function (app: FastifyInstance) {
     inputEl.value = '';
     inputEl.style.height = 'auto';
     sendBtn.disabled = true;
+    const currentReplyTo = replyToId;
+    cancelQuote();
 
     // Optimistic UI: show message immediately
     const msgEl = document.createElement('div');
@@ -218,10 +249,12 @@ export default async function (app: FastifyInstance) {
     messagesEl.scrollTop = messagesEl.scrollHeight;
 
     try {
+      const body = { content };
+      if (currentReplyTo) body.reply_to_id = currentReplyTo;
       const res = await fetch('/chat/send', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ content }),
+        body: JSON.stringify(body),
       });
       const data = await res.json();
       if (data.id) lastId = Math.max(lastId, data.id);
@@ -245,8 +278,12 @@ export default async function (app: FastifyInstance) {
           if (msg.role === 'agent' && msg.id > lastId) {
             const msgEl = document.createElement('div');
             msgEl.className = 'msg agent';
+            msgEl.dataset.id = msg.id;
             const time = new Date(msg.created_at * 1000).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
-            msgEl.innerHTML = '<div class="bubble">' + escapeHtml(msg.content) + '</div><div class="meta">AI · ' + time + '</div>';
+            const quotedHtml = msg.reply_to_id && msg.quoted_content
+              ? '<div class="quoted-msg"><b>You:</b> ' + escapeHtml(msg.quoted_content.slice(0, 100)) + '</div>'
+              : '';
+            msgEl.innerHTML = quotedHtml + '<div class="bubble">' + escapeHtml(msg.content) + '</div><div class="meta">AI · ' + time + ' <button class="quote-btn" onclick="quoteMessage(' + msg.id + ', ' + JSON.stringify(escapeHtml(msg.content.slice(0, 80))) + ', \'agent\')">↩ zitieren</button></div>';
             messagesEl.appendChild(msgEl);
             lastId = Math.max(lastId, msg.id);
 
@@ -322,7 +359,7 @@ export default async function (app: FastifyInstance) {
       return reply.code(400).send({ error: 'invalid_body' });
     }
 
-    const msg = sendChatMessage(userId, parsed.data.content, 'human');
+    const msg = sendChatMessage(userId, parsed.data.content, 'human', parsed.data.reply_to_id);
     return reply.send({ status: 'sent', ...msg });
   });
 

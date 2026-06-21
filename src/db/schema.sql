@@ -74,7 +74,8 @@ CREATE TABLE IF NOT EXISTS chat_messages (
   role          TEXT    NOT NULL,             -- 'human' | 'agent'
   content       TEXT    NOT NULL,
   created_at    INTEGER NOT NULL,
-  read_at       INTEGER                       -- null = unread
+  read_at       INTEGER,                      -- null = unread
+  reply_to_id   INTEGER                       -- null = no quote, else = id of quoted message
 );
 CREATE INDEX IF NOT EXISTS idx_chat_user ON chat_messages(user_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_chat_unread ON chat_messages(user_id, read_at) WHERE read_at IS NULL;

@@ -17,6 +17,9 @@ db.pragma('foreign_keys = ON');
 const schema = readFileSync(join(__dirname, 'schema.sql'), 'utf-8');
 db.exec(schema);
 
+// Migration: add reply_to_id column if not exists (for existing installs)
+try { db.exec('ALTER TABLE chat_messages ADD COLUMN reply_to_id INTEGER'); } catch {}
+
 // === User operations ===
 export function createUser(email: string, password: string, displayName?: string) {
   const id = randomUUID();
@@ -299,12 +302,12 @@ export function getGlobalStats() {
 }
 
 // === Chat operations ===
-export function sendChatMessage(userId: string, content: string, role: string = 'human') {
+export function sendChatMessage(userId: string, content: string, role: string = 'human', replyToId?: number) {
   const now = Math.floor(Date.now() / 1000);
   const result = db.prepare(
-    'INSERT INTO chat_messages (user_id, role, content, created_at) VALUES (?, ?, ?, ?)'
-  ).run(userId, role, content, now);
-  return { id: result.lastInsertRowid, role, content, created_at: now };
+    'INSERT INTO chat_messages (user_id, role, content, created_at, reply_to_id) VALUES (?, ?, ?, ?, ?)'
+  ).run(userId, role, content, now, replyToId || null);
+  return { id: result.lastInsertRowid, role, content, created_at: now, reply_to_id: replyToId || null };
 }
 
 export function pollChatMessages(userId: string, role: string, sinceId: number = 0) {
@@ -326,7 +329,11 @@ export function pollChatMessages(userId: string, role: string, sinceId: number =
 
 export function getChatHistory(userId: string, limit: number = 100, sinceId: number = 0) {
   const messages = db.prepare(
-    `SELECT * FROM chat_messages WHERE user_id = ? AND id > ? ORDER BY created_at DESC LIMIT ?`
+    `SELECT m.*, q.content as quoted_content, q.role as quoted_role
+     FROM chat_messages m
+     LEFT JOIN chat_messages q ON m.reply_to_id = q.id
+     WHERE m.user_id = ? AND m.id > ?
+     ORDER BY m.created_at DESC LIMIT ?`
   ).all(userId, sinceId, limit) as any[];
   return messages.reverse(); // oldest first
 }
