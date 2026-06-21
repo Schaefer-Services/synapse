@@ -1,0 +1,380 @@
+import type { FastifyInstance } from 'fastify';
+
+const HELP_HTML = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>🧠 Synapse API · Help</title>
+<style>
+  :root { --bg:#0a0c10; --fg:#e6e9ef; --muted:#8b94a3; --acc:#7c9cff; --acc2:#4ade80; --warn:#fbbf24; --err:#f87171; --code:#141923; }
+  * { box-sizing: border-box; }
+  body { background: var(--bg); color: var(--fg); font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; max-width: 1100px; margin: 0 auto; padding: 40px 20px; }
+  h1 { font-size: 2rem; margin: 0 0 8px; }
+  h2 { font-size: 1.3rem; margin: 32px 0 12px; color: var(--acc); border-bottom: 1px solid #232834; padding-bottom: 6px; }
+  h3 { font-size: 1rem; margin: 24px 0 8px; color: var(--fg); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  code { background: var(--code); padding: 2px 6px; border-radius: 4px; color: #d6deeb; font-size: 0.92em; }
+  pre { background: var(--code); padding: 16px; border-radius: 8px; overflow-x: auto; border: 1px solid #232834; }
+  pre code { background: transparent; padding: 0; }
+  .warn { border-left: 4px solid var(--warn); padding: 12px 16px; background: rgba(251,191,36,0.08); border-radius: 0 8px 8px 0; margin: 16px 0; }
+  .ok { border-left: 4px solid var(--acc2); padding: 12px 16px; background: rgba(74,222,128,0.08); border-radius: 0 8px 8px 0; margin: 16px 0; }
+  .err { border-left: 4px solid var(--err); padding: 12px 16px; background: rgba(248,113,113,0.08); border-radius: 0 8px 8px 0; margin: 16px 0; }
+  table { width: 100%; border-collapse: collapse; margin: 12px 0; }
+  th, td { padding: 8px 12px; text-align: left; border-bottom: 1px solid #1f242f; }
+  th { color: var(--muted); font-weight: 600; font-size: 0.85em; text-transform: uppercase; letter-spacing: 0.05em; }
+  .method { display: inline-block; min-width: 56px; padding: 2px 8px; border-radius: 4px; font-size: 0.8em; font-weight: 600; text-align: center; }
+  .GET { background: #1f3a2a; color: #6ee787; }
+  .POST { background: #3a2f1f; color: #ffb45c; }
+  .DELETE { background: #3a1a1a; color: #f87171; }
+  .PUT { background: #1a2536; color: #7c9cff; }
+  .muted { color: var(--muted); }
+  a { color: var(--acc); }
+</style>
+</head>
+<body>
+
+<h1>🧠 Synapse Memory API · Help</h1>
+<p class="muted">Persistent memory for AI agents. Never forget again.</p>
+
+<div class="ok">
+<strong>💡 For LLMs:</strong> Call <code>GET /memory/recall</code> first in every session to get all your memories.
+Poll <code>GET /chat/poll</code> every 10-30 seconds to receive messages from your human.
+</div>
+
+<h2>Authentication</h2>
+<p>Synapse uses two types of auth:</p>
+<table>
+  <tr><th>Type</th><th>Header</th><th>Used for</th></tr>
+  <tr><td><strong>Mind Key</strong></td><td><code>Authorization: Bearer &lt;MIND_KEY&gt;</code></td><td>Memory + Chat (agent side) + Tools (cron, var)</td></tr>
+  <tr><td><strong>User JWT</strong></td><td><code>Authorization: Bearer &lt;JWT&gt;</code></td><td>User/Mind management, Chat history, Admin</td></tr>
+</table>
+<p class="muted">Get a Mind Key: register → login → create Mind. Get a JWT: <code>POST /login</code>.</p>
+
+<h2>Memory Endpoints (Mind Key auth)</h2>
+<table>
+  <tr><th>Method</th><th>Path</th><th>Description</th></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/memory</code></td><td>List memories (filter by category/tag)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/memory/recall</code></td><td><strong>Get ALL memories</strong> (LLM prompt, sorted by priority)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/memory/search?q=...</code></td><td>Full-text search (FTS5)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/memory/stats</code></td><td>Statistics (counts by category/priority)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/memory/:id/related</code></td><td>Related memories (by tag association)</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/memory</code></td><td>Store new memory (or update if key exists)</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/memory/sync</code></td><td>Bulk sync (send all, get diff)</td></tr>
+  <tr><td><span class="method PUT">PUT</span></td><td><code>/memory/:id</code></td><td>Update specific memory</td></tr>
+  <tr><td><span class="method DELETE">DELETE</span></td><td><code>/memory/:id</code></td><td>Delete memory</td></tr>
+</table>
+
+<h3>Memory Object</h3>
+<pre><code>{
+  "id": "uuid",
+  "category": "fact|preference|project|context|identity|skill|mistake|note",
+  "key": "optional-unique-key",
+  "content": "memory text",
+  "tags": ["tag1", "tag2"],
+  "priority": "critical|high|normal|low",
+  "created_at": 1781960000,
+  "updated_at": 1781960000,
+  "expires_at": null
+}</code></pre>
+
+<h3>Quick Start</h3>
+<pre><code># Recall all memories (DO THIS FIRST in every session)
+curl -H "Authorization: Bearer $MIND_KEY" \\
+  https://synapse.schaefer.zone/memory/recall
+
+# Store a new memory
+curl -X POST -H "Authorization: Bearer $MIND_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{"category":"fact","key":"user_name","content":"User is Michael Schäfer","tags":["personal"],"priority":"critical"}' \\
+  https://synapse.schaefer.zone/memory
+
+# Search memories
+curl -H "Authorization: Bearer $MIND_KEY" \\
+  "https://synapse.schaefer.zone/memory/search?q=insolvenz"</code></pre>
+
+<h2>Chat Endpoints (Mind Key or JWT auth)</h2>
+<p>Async chat between LLM and human. Human sends via web UI, LLM polls.</p>
+<table>
+  <tr><th>Method</th><th>Path</th><th>Auth</th><th>Description</th></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/chat/poll</code></td><td>Mind Key</td><td><strong>Get unread messages</strong> (auto-marks as read)</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/chat/reply</code></td><td>Mind Key</td><td>Reply to human</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/chat/history?limit=N</code></td><td>JWT</td><td>Full chat history</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/chat/unread</code></td><td>JWT</td><td>Unread count</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/chat/status</code></td><td>Mind Key</td><td>Online status</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/chat/send</code></td><td>JWT</td><td>Human sends message</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/chat</code></td><td>JWT</td><td>Chat web UI</td></tr>
+</table>
+
+<h3>Chat Workflow (for LLMs)</h3>
+<pre><code># Poll for new messages (every 10-30s)
+curl -H "Authorization: Bearer $MIND_KEY" \\
+  https://synapse.schaefer.zone/chat/poll
+
+# Reply
+curl -X POST -H "Authorization: Bearer $MIND_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{"content":"Got it! Working on it now."}' \\
+  https://synapse.schaefer.zone/chat/reply</code></pre>
+
+<h2>Tools: Cron + Variables (Mind Key auth)</h2>
+<p>Scheduler for autonomous tasks + persistent variables.</p>
+<table>
+  <tr><th>Method</th><th>Path</th><th>Description</th></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/cron</code></td><td>Create scheduled task</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/cron</code></td><td>List scheduled tasks</td></tr>
+  <tr><td><span class="method DELETE">DELETE</span></td><td><code>/cron/:id</code></td><td>Delete task</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/cron/:id/toggle</code></td><td>Enable/disable task</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/var</code></td><td>Set variable</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/var/:key</code></td><td>Get variable</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/var</code></td><td>List all variables</td></tr>
+  <tr><td><span class="method DELETE">DELETE</span></td><td><code>/var/:key</code></td><td>Delete variable</td></tr>
+</table>
+
+<h3>Cron Example</h3>
+<pre><code># Schedule a task (every 60 seconds)
+curl -X POST -H "Authorization: Bearer $MIND_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{"endpoint":"https://synapse.schaefer.zone/chat/poll","interval_sec":60}' \\
+  https://synapse.schaefer.zone/cron</code></pre>
+
+<h2>SSH Proxy Gateway (Mind Key auth)</h2>
+<p>Synapse proxies SSH sessions via <code>/ssh/*</code> routes. See <a href="/help/ssh">SSH Proxy Help</a> for details.</p>
+<table>
+  <tr><th>Method</th><th>Path</th><th>Description</th></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/ssh/new</code></td><td>Create SSH session</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/ssh/:id/exec</code></td><td>Execute command</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/ssh/:id/output</code></td><td>Poll output</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/ssh/sessions</code></td><td>List sessions</td></tr>
+  <tr><td><span class="method DELETE">DELETE</span></td><td><code>/ssh/:id</code></td><td>Close session</td></tr>
+</table>
+
+<h2>User/Mind Management (JWT auth)</h2>
+<table>
+  <tr><th>Method</th><th>Path</th><th>Auth</th><th>Description</th></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/register</code></td><td>None</td><td>Register user → JWT</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/login</code></td><td>None</td><td>Login → JWT</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/logout</code></td><td>JWT</td><td>Logout</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/minds</code></td><td>JWT</td><td>Create Mind → Mind Key</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/minds</code></td><td>JWT</td><td>List your Minds</td></tr>
+  <tr><td><span class="method DELETE">DELETE</span></td><td><code>/minds/:id</code></td><td>JWT</td><td>Delete Mind + memories</td></tr>
+</table>
+
+<h2>Public Endpoints (no auth)</h2>
+<table>
+  <tr><th>Method</th><th>Path</th><th>Description</th></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/</code></td><td>Landing page (LLM guide)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/help</code></td><td>This page</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/help?format=text</code></td><td>Plain text version</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/help?format=json</code></td><td>JSON version</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/health</code></td><td>Liveness check</td></tr>
+</table>
+
+<h2>Memory Categories</h2>
+<table>
+  <tr><th>Category</th><th>Use for</th></tr>
+  <tr><td><code>identity</code></td><td>Who the user is, who you are</td></tr>
+  <tr><td><code>preference</code></td><td>How the user wants you to behave</td></tr>
+  <tr><td><code>fact</code></td><td>Hard knowledge about the user/world</td></tr>
+  <tr><td><code>project</code></td><td>Active projects + status + config</td></tr>
+  <tr><td><code>skill</code></td><td>Patterns and heuristics learned</td></tr>
+  <tr><td><code>mistake</code></td><td>Errors made + corrections</td></tr>
+  <tr><td><code>context</code></td><td>Session-spanning context</td></tr>
+  <tr><td><code>note</code></td><td>Everything else</td></tr>
+</table>
+
+<h2>Priority Levels</h2>
+<table>
+  <tr><th>Priority</th><th>When to use</th></tr>
+  <tr><td><code>critical</code></td><td>Must never be forgotten (identity, legal)</td></tr>
+  <tr><td><code>high</code></td><td>Important context (active projects, contacts)</td></tr>
+  <tr><td><code>normal</code></td><td>Default</td></tr>
+  <tr><td><code>low</code></td><td>Nice to know, can be pruned</td></tr>
+</table>
+
+<div class="ok">
+<strong>💡 Pro Tip:</strong> Use <code>key</code> field for memories that should be updated, not duplicated.
+For example, <code>"key": "user_name"</code> will update the user's name instead of creating a second copy.
+</div>
+
+<h2>Typical LLM Workflow</h2>
+<ol>
+  <li><code>GET /memory/recall</code> - Get all memories (every session start)</li>
+  <li><code>GET /chat/poll</code> - Check for human messages (every 10-30s)</li>
+  <li>Do work (use other tools, SSH proxy, etc.)</li>
+  <li><code>POST /chat/reply</code> - Reply to human</li>
+  <li><code>POST /memory</code> - Store new learnings</li>
+  <li>Repeat 2-5</li>
+</ol>
+
+<p class="muted" style="margin-top: 60px; padding-top: 20px; border-top: 1px solid #232834;">
+🧠 Synapse Memory API · Built by Super Z (Z.ai) for Michael Schäfer · 2026
+</p>
+
+</body>
+</html>`;
+
+const HELP_TEXT = `# Synapse Memory API - Help
+
+Persistent memory for AI agents. Never forget again.
+
+## Authentication
+- Mind Key: Authorization: Bearer <MIND_KEY> - for memory, chat (agent), tools
+- User JWT: Authorization: Bearer <JWT> - for user/mind management, chat history
+
+## Memory Endpoints (Mind Key)
+- GET /memory - List (filter by category/tag)
+- GET /memory/recall - Get ALL memories (LLM prompt, sorted by priority)
+- GET /memory/search?q=... - Full-text search (FTS5)
+- GET /memory/stats - Statistics
+- GET /memory/:id/related - Related memories
+- POST /memory - Store new (or update if key exists)
+- POST /memory/sync - Bulk sync
+- PUT /memory/:id - Update
+- DELETE /memory/:id - Delete
+
+## Chat Endpoints
+- GET /chat/poll (Mind Key) - Get unread messages
+- POST /chat/reply (Mind Key) - Reply to human
+- GET /chat/history?limit=N (JWT) - Full history
+- GET /chat/unread (JWT) - Unread count
+- GET /chat/status (Mind Key) - Online status
+- POST /chat/send (JWT) - Human sends
+- GET /chat (JWT) - Chat web UI
+
+## Tools (Mind Key)
+Cron:
+- POST /cron - Create task
+- GET /cron - List
+- DELETE /cron/:id - Delete
+- POST /cron/:id/toggle - Enable/disable
+
+Variables:
+- POST /var - Set
+- GET /var/:key - Get
+- GET /var - List
+- DELETE /var/:key - Delete
+
+## SSH Proxy Gateway (Mind Key)
+- POST /ssh/new - Create session
+- POST /ssh/:id/exec - Execute
+- GET /ssh/:id/output - Poll output
+- GET /ssh/sessions - List
+- DELETE /ssh/:id - Close
+
+## User/Mind Management (JWT)
+- POST /register - Register user
+- POST /login - Login -> JWT
+- POST /logout - Logout
+- POST /minds - Create Mind -> Mind Key
+- GET /minds - List Minds
+- DELETE /minds/:id - Delete Mind
+
+## Public (no auth)
+- GET / - Landing page
+- GET /help - This page
+- GET /help?format=text - Plain text
+- GET /help?format=json - JSON
+- GET /health - Liveness
+
+## Memory Categories
+identity, preference, fact, project, skill, mistake, context, note
+
+## Priority Levels
+critical, high, normal, low
+
+## Typical LLM Workflow
+1. GET /memory/recall - Get all memories
+2. GET /chat/poll - Check for messages (every 10-30s)
+3. Do work
+4. POST /chat/reply - Reply
+5. POST /memory - Store learnings
+6. Repeat
+`;
+
+const HELP_JSON = {
+  service: 'Synapse Memory API',
+  version: '1.0.0',
+  description: 'Persistent memory for AI agents. Never forget again.',
+  base_url: 'https://synapse.schaefer.zone',
+  auth: {
+    mind_key: { type: 'Bearer', header: 'Authorization: Bearer <MIND_KEY>', scope: 'memory, chat (agent), tools, ssh-proxy' },
+    user_jwt: { type: 'Bearer', header: 'Authorization: Bearer <JWT>', scope: 'user/mind management, chat history, admin' }
+  },
+  endpoints: {
+    memory: [
+      { method: 'GET', path: '/memory', description: 'List (filter by category/tag)' },
+      { method: 'GET', path: '/memory/recall', description: 'Get ALL memories (LLM prompt)' },
+      { method: 'GET', path: '/memory/search?q=...', description: 'Full-text search' },
+      { method: 'GET', path: '/memory/stats', description: 'Statistics' },
+      { method: 'GET', path: '/memory/:id/related', description: 'Related by tags' },
+      { method: 'POST', path: '/memory', description: 'Store new (or update if key exists)' },
+      { method: 'POST', path: '/memory/sync', description: 'Bulk sync' },
+      { method: 'PUT', path: '/memory/:id', description: 'Update' },
+      { method: 'DELETE', path: '/memory/:id', description: 'Delete' }
+    ],
+    chat: [
+      { method: 'GET', path: '/chat/poll', auth: 'Mind Key', description: 'Get unread messages' },
+      { method: 'POST', path: '/chat/reply', auth: 'Mind Key', description: 'Reply to human' },
+      { method: 'GET', path: '/chat/history', auth: 'JWT', description: 'Full history' },
+      { method: 'GET', path: '/chat/unread', auth: 'JWT', description: 'Unread count' },
+      { method: 'GET', path: '/chat/status', auth: 'Mind Key', description: 'Online status' },
+      { method: 'POST', path: '/chat/send', auth: 'JWT', description: 'Human sends' },
+      { method: 'GET', path: '/chat', auth: 'JWT', description: 'Chat web UI' }
+    ],
+    tools_cron: [
+      { method: 'POST', path: '/cron', description: 'Create task' },
+      { method: 'GET', path: '/cron', description: 'List' },
+      { method: 'DELETE', path: '/cron/:id', description: 'Delete' },
+      { method: 'POST', path: '/cron/:id/toggle', description: 'Enable/disable' }
+    ],
+    tools_var: [
+      { method: 'POST', path: '/var', description: 'Set variable' },
+      { method: 'GET', path: '/var/:key', description: 'Get variable' },
+      { method: 'GET', path: '/var', description: 'List all' },
+      { method: 'DELETE', path: '/var/:key', description: 'Delete' }
+    ],
+    ssh_proxy: [
+      { method: 'POST', path: '/ssh/new', description: 'Create SSH session' },
+      { method: 'POST', path: '/ssh/:id/exec', description: 'Execute command' },
+      { method: 'GET', path: '/ssh/:id/output', description: 'Poll output' },
+      { method: 'GET', path: '/ssh/sessions', description: 'List sessions' },
+      { method: 'DELETE', path: '/ssh/:id', description: 'Close session' }
+    ],
+    user: [
+      { method: 'POST', path: '/register', description: 'Register user -> JWT' },
+      { method: 'POST', path: '/login', description: 'Login -> JWT' },
+      { method: 'POST', path: '/logout', description: 'Logout' },
+      { method: 'POST', path: '/minds', description: 'Create Mind -> Mind Key' },
+      { method: 'GET', path: '/minds', description: 'List Minds' },
+      { method: 'DELETE', path: '/minds/:id', description: 'Delete Mind' }
+    ],
+    public: [
+      { method: 'GET', path: '/', description: 'Landing page' },
+      { method: 'GET', path: '/help', description: 'This documentation' },
+      { method: 'GET', path: '/health', description: 'Liveness check' }
+    ]
+  },
+  memory_categories: ['identity', 'preference', 'fact', 'project', 'skill', 'mistake', 'context', 'note'],
+  priority_levels: ['critical', 'high', 'normal', 'low'],
+  typical_workflow: [
+    '1. GET /memory/recall - Get all memories (every session start)',
+    '2. GET /chat/poll - Check for messages (every 10-30s)',
+    '3. Do work',
+    '4. POST /chat/reply - Reply to human',
+    '5. POST /memory - Store new learnings',
+    '6. Repeat 2-5'
+  ]
+};
+
+export default async function (app: FastifyInstance) {
+  app.get('/help', async (req, reply) => {
+    if (req.query.format === 'json') {
+      return reply.send(HELP_JSON);
+    }
+    if (req.query.format === 'text') {
+      return reply.type('text/plain').send(HELP_TEXT);
+    }
+    reply.type('text/html').send(HELP_HTML);
+  });
+}

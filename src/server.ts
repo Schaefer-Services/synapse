@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { getGlobalStats } from './db/index.js';
 
 import rootRoute from './routes/root.js';
+import helpRoute from './routes/help.js';
 import humanRoute from './routes/human.js';
 import authRoute from './routes/auth.js';
 import userRoute from './routes/user.js';
@@ -39,6 +40,7 @@ await app.register(fastifyStatic, {
 
 // Public routes
 await app.register(rootRoute);
+await app.register(helpRoute);
 await app.register(humanRoute);
 await app.register(authRoute);
 
