@@ -31,68 +31,36 @@ function parseZaiHtml(html: string): { role: string; content: string }[] {
     .replace(/<noscript[\s\S]*?<\/noscript>/gi, '')
     .replace(/<path[\s\S]*?<\/path>/gi, '');
 
-  // Strategy: Find all "flex w-full" message container divs
-  // Each message starts with <div class="flex w-full ..."> and contains either user-message or not
-  // Split the HTML by these container divs
-  const containerRegex = /<div\s+class="flex\s+w-full\s+[^"]*(?:user-message|relative)[^"]*"/gi;
-  const containers: { index: number; isUser: boolean }[] = [];
+  // Strategy: Find all message container divs
+  // z.ai pattern: <div class="flex w-full user-message relative"> for user
+  //               <div class="flex w-full ..."> (without user-message) for agent, but contains chat-assistant
+  // Use chat-user and chat-assistant as primary markers
+  const markers: { role: string; index: number }[] = [];
+  
+  // Find chat-user positions (user messages)
+  const userRegex = /class="[^"]*chat-user[^"]*"/gi;
   let m;
-  while ((m = containerRegex.exec(cleaned)) !== null) {
-    // Check if this container has user-message class
-    const classStr = m[0];
-    const isUser = classStr.includes('user-message');
-    containers.push({ index: m.index, isUser });
+  while ((m = userRegex.exec(cleaned)) !== null) {
+    markers.push({ role: 'human', index: m.index });
+  }
+  
+  // Find chat-assistant positions (agent messages)
+  const agentRegex = /class="[^"]*chat-assistant[^"]*"/gi;
+  while ((m = agentRegex.exec(cleaned)) !== null) {
+    markers.push({ role: 'agent', index: m.index });
   }
 
-  // If we found containers, extract content from each
-  if (containers.length > 0) {
-    for (let i = 0; i < containers.length; i++) {
-      const start = containers[i].index;
-      const end = i + 1 < containers.length ? containers[i + 1].index : cleaned.length;
-      const block = cleaned.slice(start, end);
-      const role = containers[i].isUser ? 'human' : 'agent';
+  // Sort by position
+  markers.sort((a, b) => a.index - b.index);
 
-      // Extract text content
-      let text = extractZaiContent(block, role);
-      if (text && text.length > 10) {
-        messages.push({ role, content: text });
-      }
-    }
-  }
+  for (let i = 0; i < markers.length; i++) {
+    const start = markers[i].index;
+    const end = i + 1 < markers.length ? markers[i + 1].index : cleaned.length;
+    const block = cleaned.slice(start, end);
 
-  // Fallback: if no containers found, use chat-user/chat-assistant markers
-  if (messages.length === 0) {
-    const markers: { role: string; index: number }[] = [];
-    const userRegex = /class="[^"]*chat-user[^"]*"/gi;
-    while ((m = userRegex.exec(cleaned)) !== null) {
-      markers.push({ role: 'human', index: m.index });
-    }
-    const agentRegex = /class="[^"]*chat-assistant[^"]*"/gi;
-    while ((m = agentRegex.exec(cleaned)) !== null) {
-      markers.push({ role: 'agent', index: m.index });
-    }
-    markers.sort((a, b) => a.index - b.index);
-
-    for (let i = 0; i < markers.length; i++) {
-      const start = markers[i].index;
-      const end = i + 1 < markers.length ? markers[i + 1].index : cleaned.length;
-      const block = cleaned.slice(start, end);
-      let text = extractZaiContent(block, markers[i].role);
-      if (text && text.length > 10) {
-        messages.push({ role: markers[i].role, content: text });
-      }
-    }
-  }
-
-  // Final fallback: if still no messages, try markdown-prose blocks
-  if (messages.length === 0) {
-    const proseRegex = /class="[^"]*markdown-prose[^"]*"[^>]*>([\s\S]*?)<\/div>/gi;
-    while ((m = proseRegex.exec(cleaned)) !== null) {
-      const text = cleanZaiText(m[1]);
-      if (text && text.length > 20) {
-        // Can't determine role, mark as unknown
-        messages.push({ role: 'unknown', content: text });
-      }
+    let text = extractZaiContent(block, markers[i].role);
+    if (text && text.length > 10) {
+      messages.push({ role: markers[i].role, content: text });
     }
   }
 
