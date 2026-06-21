@@ -165,7 +165,7 @@ export default async function (app: FastifyInstance) {
   header .status-led.idle { background: #fbbf24; }
   header .status-text { font-size: 0.75em; color: var(--muted); }
   header a { color: var(--muted); text-decoration: none; font-size: 0.85em; margin-left: auto; min-height: 44px; display: inline-flex; align-items: center; }
-  header #push-btn { -webkit-tap-highlight-color: transparent; touch-action: manipulation; min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; }
+  #push-btn { background: none; border: 1px solid #232834; color: var(--muted); padding: 8px 12px; border-radius: 8px; cursor: pointer; font-size: 0.85em; min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; -webkit-tap-highlight-color: transparent; touch-action: manipulation; position: relative; z-index: 100; }
   #messages { flex: 1; overflow-y: auto; padding: 16px 20px; display: flex; flex-direction: column; gap: 8px; }
   .msg { max-width: 80%; display: flex; flex-direction: column; }
   .msg.human { align-self: flex-end; align-items: flex-end; }
@@ -192,7 +192,7 @@ export default async function (app: FastifyInstance) {
   <span class="status-led" id="status-led"></span>
   <span class="status-text" id="status-text">offline</span>
   <span class="badge" id="unread-badge">0</span>
-  <button id="push-btn" style="background:none;border:1px solid #232834;color:var(--muted);padding:4px 10px;border-radius:8px;cursor:pointer;font-size:0.8em;min-height:44px;min-width:44px;display:inline-flex;align-items:center;justify-content:center;-webkit-tap-highlight-color:transparent;touch-action:manipulation;">🔔 Push</button>
+  <button id="push-btn">🔔 Push</button>
   <a href="/dashboard">← Dashboard</a>
 </header>
 <div id="messages">${messagesHtml}</div>
@@ -359,29 +359,15 @@ export default async function (app: FastifyInstance) {
   updateBadge();
 
   // ===== PWA + Push Notifications =====
-  let pushSubscribed = false;
+  var pushSubscribed = false;
 
   // Register Service Worker (for PWA + Push)
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/static/sw.js').then(function(reg) {
-      console.log('SW registered', reg);
       return reg.pushManager.getSubscription();
     }).then(function(sub) {
-      if (sub) {
-        pushSubscribed = true;
-        updatePushBtn();
-      }
+      if (sub) { pushSubscribed = true; updatePushBtn(); }
     }).catch(function(err) { console.log('SW reg failed', err); });
-  }
-
-  // Push button: use addEventListener (more reliable on iOS than onclick)
-  var pushBtn = document.getElementById('push-btn');
-  if (pushBtn) {
-    pushBtn.addEventListener('click', function(e) {
-      e.preventDefault();
-      e.stopPropagation();
-      togglePush();
-    });
   }
 
   function updatePushBtn() {
@@ -398,43 +384,36 @@ export default async function (app: FastifyInstance) {
     }
   }
 
-  async function togglePush() {
+  function togglePush() {
     if (pushSubscribed) {
-      // Unsubscribe
-      var reg = await navigator.serviceWorker.ready;
-      var sub = await reg.pushManager.getSubscription();
-      if (sub) await sub.unsubscribe();
-      await fetch('/push/unsubscribe', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({endpoint: sub ? sub.endpoint : ''}) });
-      pushSubscribed = false;
-      updatePushBtn();
+      navigator.serviceWorker.ready.then(function(reg) {
+        return reg.pushManager.getSubscription();
+      }).then(function(sub) {
+        if (sub) { sub.unsubscribe(); return fetch('/push/unsubscribe', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({endpoint:sub.endpoint})}); }
+      }).then(function() {
+        pushSubscribed = false;
+        updatePushBtn();
+      }).catch(function(e) { console.error('unsub error', e); });
       return;
     }
-
-    // Request permission
-    var perm = await Notification.requestPermission();
-    if (perm !== 'granted') { alert('Push-Berechtigung verweigert'); return; }
-
-    // Get VAPID public key
-    var res = await fetch('/push/vapid-public-key');
-    var data = await res.json();
-    var key = urlBase64ToUint8Array(data.publicKey);
-
-    // Subscribe
-    var reg = await navigator.serviceWorker.ready;
-    var sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
-
-    // Send to server
-    await fetch('/push/subscribe', {
-      method: 'POST',
-      headers: {'Content-Type':'application/json'},
-      body: JSON.stringify({ endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } })
+    Notification.requestPermission().then(function(perm) {
+      if (perm !== 'granted') { alert('Push-Berechtigung verweigert'); return; }
+      fetch('/push/vapid-public-key').then(function(r) { return r.json(); }).then(function(data) {
+        var key = urlBase64ToUint8Array(data.publicKey);
+        return navigator.serviceWorker.ready;
+      }).then(function(reg) {
+        return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+      }).then(function(sub) {
+        return fetch('/push/subscribe', {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({ endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } })
+        });
+      }).then(function() {
+        pushSubscribed = true;
+        updatePushBtn();
+        return fetch('/push/test', { method: 'POST' });
+      }).catch(function(e) { console.error('sub error', e); alert('Push Fehler: ' + e.message); });
     });
-
-    pushSubscribed = true;
-    updatePushBtn();
-
-    // Test notification
-    await fetch('/push/test', { method: 'POST' });
   }
 
   function urlBase64ToUint8Array(base64String) {
@@ -444,6 +423,15 @@ export default async function (app: FastifyInstance) {
     var arr = new Uint8Array(raw.length);
     for (var i = 0; i < raw.length; i++) arr[i] = raw.charCodeAt(i);
     return arr;
+  }
+
+  // Push button click handler (addEventListener for iOS compatibility)
+  var pushBtn = document.getElementById('push-btn');
+  if (pushBtn) {
+    pushBtn.addEventListener('click', function(e) {
+      e.preventDefault();
+      togglePush();
+    });
   }
 </script>
 </body>
