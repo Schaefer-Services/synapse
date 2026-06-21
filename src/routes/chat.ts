@@ -164,9 +164,8 @@ export default async function (app: FastifyInstance) {
   header .status-led.online { background: #4ade80; box-shadow: 0 0 6px #4ade80; }
   header .status-led.idle { background: #fbbf24; }
   header .status-text { font-size: 0.75em; color: var(--muted); }
-  header a { color: var(--muted); text-decoration: none; font-size: 0.85em; }
-  header #push-btn { -webkit-tap-highlight-color: transparent; touch-action: manipulation; z-index: 10; position: relative; }
-  header a, header #push-btn { min-height: 44px; display: inline-flex; align-items: center; }
+  header a { color: var(--muted); text-decoration: none; font-size: 0.85em; margin-left: auto; min-height: 44px; display: inline-flex; align-items: center; }
+  header #push-btn { -webkit-tap-highlight-color: transparent; touch-action: manipulation; min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; }
   #messages { flex: 1; overflow-y: auto; padding: 16px 20px; display: flex; flex-direction: column; gap: 8px; }
   .msg { max-width: 80%; display: flex; flex-direction: column; }
   .msg.human { align-self: flex-end; align-items: flex-end; }
