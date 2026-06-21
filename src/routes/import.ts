@@ -16,9 +16,10 @@ function escapeHtmlAttr(s: string): string {
 }
 
 // z.ai HTML parser: extracts chat messages from z.ai chat export
-// z.ai structure:
-//   User: <div class="flex w-full user-message relative" id="message-UUID"> ... <div class="chat-user ..."> ... <div class="...rounded-xl p-3...">CONTENT</div>
-//   Agent: <div class="flex w-full ..."> ... <div class="chat-assistant ..."> ... <div class="markdown-prose ...">CONTENT</div>
+// z.ai structure has two layouts:
+//   Layout 1 (older): <div class="flex w-full user-message" id="message-UUID"> with chat-user/chat-assistant
+//   Layout 2 (newer): Messages are in markdown-prose divs, alternating user/agent
+// Strategy: Find all chat-user and chat-assistant class positions
 function parseZaiHtml(html: string): { role: string; content: string }[] {
   const messages: { role: string; content: string }[] = [];
 
@@ -27,109 +28,137 @@ function parseZaiHtml(html: string): { role: string; content: string }[] {
     .replace(/<script[\s\S]*?<\/script>/gi, '')
     .replace(/<style[\s\S]*?<\/style>/gi, '')
     .replace(/<svg[\s\S]*?<\/svg>/gi, '')
-    .replace(/<noscript[\s\S]*?<\/noscript>/gi, '');
+    .replace(/<noscript[\s\S]*?<\/noscript>/gi, '')
+    .replace(/<path[\s\S]*?<\/path>/gi, '');
 
-  // Strategy: Split by "user-message" and "chat-assistant" markers
-  // Find all positions of message containers
-  const markers: { role: string; index: number }[] = [];
-  
-  // Find user-message positions
-  const userRegex = /class="[^"]*user-message[^"]*"/gi;
+  // Strategy: Find all "flex w-full" message container divs
+  // Each message starts with <div class="flex w-full ..."> and contains either user-message or not
+  // Split the HTML by these container divs
+  const containerRegex = /<div\s+class="flex\s+w-full\s+[^"]*(?:user-message|relative)[^"]*"/gi;
+  const containers: { index: number; isUser: boolean }[] = [];
   let m;
-  while ((m = userRegex.exec(cleaned)) !== null) {
-    markers.push({ role: 'human', index: m.index });
-  }
-  
-  // Find chat-assistant positions (agent messages)
-  const agentRegex = /class="[^"]*chat-assistant[^"]*"/gi;
-  while ((m = agentRegex.exec(cleaned)) !== null) {
-    markers.push({ role: 'agent', index: m.index });
+  while ((m = containerRegex.exec(cleaned)) !== null) {
+    // Check if this container has user-message class
+    const classStr = m[0];
+    const isUser = classStr.includes('user-message');
+    containers.push({ index: m.index, isUser });
   }
 
-  // Sort by position
-  markers.sort((a, b) => a.index - b.index);
+  // If we found containers, extract content from each
+  if (containers.length > 0) {
+    for (let i = 0; i < containers.length; i++) {
+      const start = containers[i].index;
+      const end = i + 1 < containers.length ? containers[i + 1].index : cleaned.length;
+      const block = cleaned.slice(start, end);
+      const role = containers[i].isUser ? 'human' : 'agent';
 
-  // Extract content from each block
-  for (let i = 0; i < markers.length; i++) {
-    const start = markers[i].index;
-    // Find the next marker or end of document
-    let end = cleaned.length;
-    if (i + 1 < markers.length) {
-      // Look for the parent container start of the next message
-      // Search backwards from next marker for the enclosing div
-      const searchStart = markers[i + 1].index - 500;
-      const searchArea = cleaned.slice(Math.max(0, searchStart), markers[i + 1].index);
-      const divMatch = searchArea.lastIndexOf('<div class="flex w-full');
-      if (divMatch >= 0) {
-        end = Math.max(0, searchStart) + divMatch;
-      } else {
-        end = markers[i + 1].index;
+      // Extract text content
+      let text = extractZaiContent(block, role);
+      if (text && text.length > 10) {
+        messages.push({ role, content: text });
       }
     }
+  }
 
-    const block = cleaned.slice(start, end);
-
-    // Extract text content
-    let text = '';
-
-    // For user messages: find rounded-xl p-3 container
-    if (markers[i].role === 'human') {
-      const contentMatch = block.match(/class="[^"]*rounded-xl[^"]*p-3[^"]*"[^>]*>([\s\S]*?)<\/div>/i);
-      if (contentMatch) {
-        text = contentMatch[1];
-      }
+  // Fallback: if no containers found, use chat-user/chat-assistant markers
+  if (messages.length === 0) {
+    const markers: { role: string; index: number }[] = [];
+    const userRegex = /class="[^"]*chat-user[^"]*"/gi;
+    while ((m = userRegex.exec(cleaned)) !== null) {
+      markers.push({ role: 'human', index: m.index });
     }
-
-    // For agent messages: find markdown-prose content (but not chat-user's markdown-prose)
-    if (markers[i].role === 'agent' || !text) {
-      // Agent content is in the markdown-prose div that comes AFTER chat-assistant
-      const proseMatches = block.matchAll(/class="[^"]*markdown-prose[^"]*"[^>]*>([\s\S]*?)<\/div>/gi);
-      for (const pm of proseMatches) {
-        // Skip if this is inside a chat-user div
-        const beforeProse = block.slice(0, pm.index);
-        if (beforeProse.includes('chat-user') && !beforeProse.includes('chat-assistant')) continue;
-        text = pm[1];
-        break;
-      }
+    const agentRegex = /class="[^"]*chat-assistant[^"]*"/gi;
+    while ((m = agentRegex.exec(cleaned)) !== null) {
+      markers.push({ role: 'agent', index: m.index });
     }
+    markers.sort((a, b) => a.index - b.index);
 
-    // Fallback: strip all tags
-    if (!text) {
-      text = block;
-    }
-
-    // Clean HTML tags and entities
-    text = text
-      .replace(/<[^>]+>/g, '\n')
-      .replace(/<!---->/g, '')
-      .replace(/&nbsp;/g, ' ')
-      .replace(/&amp;/g, '&')
-      .replace(/&lt;/g, '<')
-      .replace(/&gt;/g, '>')
-      .replace(/&quot;/g, '"')
-      .replace(/&#39;/g, "'")
-      .replace(/&[a-z]+;/gi, '')
-      .replace(/\n{3,}/g, '\n\n')
-      .trim();
-
-    // Filter out UI-only blocks
-    if (text.length > 10 && !/^(Copy|Retry|Edit|Share|Loading|Regenerate)$/i.test(text)) {
-      // Remove trailing UI elements
-      const lines = text.split('\n').filter(l => {
-        const t = l.trim();
-        if (!t) return false;
-        if (/^(Copy|Retry|Edit|Share|Loading|Regenerate|Like|Dislike)$/i.test(t)) return false;
-        if (t.length < 2) return false;
-        return true;
-      });
-      text = lines.join('\n').trim();
-      if (text.length > 10) {
+    for (let i = 0; i < markers.length; i++) {
+      const start = markers[i].index;
+      const end = i + 1 < markers.length ? markers[i + 1].index : cleaned.length;
+      const block = cleaned.slice(start, end);
+      let text = extractZaiContent(block, markers[i].role);
+      if (text && text.length > 10) {
         messages.push({ role: markers[i].role, content: text });
       }
     }
   }
 
+  // Final fallback: if still no messages, try markdown-prose blocks
+  if (messages.length === 0) {
+    const proseRegex = /class="[^"]*markdown-prose[^"]*"[^>]*>([\s\S]*?)<\/div>/gi;
+    while ((m = proseRegex.exec(cleaned)) !== null) {
+      const text = cleanZaiText(m[1]);
+      if (text && text.length > 20) {
+        // Can't determine role, mark as unknown
+        messages.push({ role: 'unknown', content: text });
+      }
+    }
+  }
+
   return messages;
+}
+
+function extractZaiContent(block: string, role: string): string {
+  let text = '';
+
+  // For user messages: find rounded-xl p-3 container
+  if (role === 'human') {
+    const contentMatch = block.match(/class="[^"]*rounded-xl[^"]*p-3[^"]*"[^>]*>([\s\S]*?)<\/div>/i);
+    if (contentMatch) {
+      text = contentMatch[1];
+    }
+  }
+
+  // For agent messages: find all markdown-prose content
+  if (role === 'agent' || !text) {
+    // Collect ALL markdown-prose content in the block
+    const proseMatches = block.matchAll(/class="[^"]*markdown-prose[^"]*"[^>]*>([\s\S]*?)<\/div>/gi);
+    const parts: string[] = [];
+    for (const pm of proseMatches) {
+      // Skip chat-user's markdown-prose for agent messages
+      if (role === 'agent') {
+        const beforeProse = block.slice(0, pm.index);
+        if (beforeProse.includes('chat-user') && !beforeProse.includes('chat-assistant')) continue;
+      }
+      parts.push(pm[1]);
+    }
+    if (parts.length > 0) {
+      text = parts.join('\n\n');
+    }
+  }
+
+  // Fallback: use entire block
+  if (!text) {
+    text = block;
+  }
+
+  return cleanZaiText(text);
+}
+
+function cleanZaiText(text: string): string {
+  return text
+    .replace(/<[^>]+>/g, '\n')
+    .replace(/<!---->/g, '')
+    .replace(/<!--[^>]*-->/g, '')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&[a-z]+;/gi, '')
+    .split('\n')
+    .filter(l => {
+      const t = l.trim();
+      if (!t) return false;
+      if (t.length < 2) return false;
+      if (/^(Copy|Retry|Edit|Share|Loading|Regenerate|Like|Dislike)$/i.test(t)) return false;
+      return true;
+    })
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }
 
 // Simple HTML parser: extract text from <div>, <p>, <span> etc.
@@ -411,16 +440,29 @@ export default async function (app: FastifyInstance) {
     reader.onload = function(ev) {
       contentEl.value = ev.target.result;
       var ext = file.name.split('.').pop().toLowerCase();
+      var text = ev.target.result;
+      // Auto-detect format
       if (ext === 'html' || ext === 'htm') {
-        // Auto-detect z.ai by checking for message-UUID pattern
-        if (ev.target.result.includes('message-') && ev.target.result.includes('user-message')) {
+        // z.ai detection: check for user-message + chat-user/chat-assistant
+        if (text.includes('user-message') || text.includes('chat-assistant') || text.includes('chat-user')) {
           formatEl.value = 'zai';
         } else {
           formatEl.value = 'html';
         }
+      } else if (ext === 'json') {
+        formatEl.value = 'json';
+      } else {
+        // For .txt files: check if it looks like z.ai HTML
+        if (text.includes('<html') || text.includes('<!DOCTYPE')) {
+          if (text.includes('user-message') || text.includes('chat-assistant')) {
+            formatEl.value = 'zai';
+          } else {
+            formatEl.value = 'html';
+          }
+        } else {
+          formatEl.value = 'text';
+        }
       }
-      else if (ext === 'json') formatEl.value = 'json';
-      else formatEl.value = 'text';
     };
     reader.readAsText(file);
   });
