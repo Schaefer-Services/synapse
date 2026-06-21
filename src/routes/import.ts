@@ -5,7 +5,7 @@ import { db, listMinds } from '../db/index.js';
 
 const ImportSchema = z.object({
   format: z.enum(['html', 'json', 'text', 'zai']).default('text'),
-  content: z.string().min(1).max(2000000),
+  content: z.string().min(1).max(10000000),
   dry_run: z.boolean().default(false),
   mind_id: z.string().optional(),
 });
