@@ -28,7 +28,7 @@ const app = Fastify({
     level: process.env.LOG_LEVEL || 'info',
   },
   trustProxy: true,
-  bodyLimit: 5 * 1024 * 1024, // 5 MB (memories can be large)
+  bodyLimit: 10 * 1024 * 1024, // 10 MB (chat imports can be large)
 });
 
 app.register(cookie, { secret: process.env.JWT_SECRET || 'change-me-in-prod' });

@@ -27,6 +27,7 @@ const heartbeats = new Map<string, number>(); // mind_id → epoch seconds
 const SendSchema = z.object({
   content: z.string().min(1).max(10000),
   reply_to_id: z.number().int().positive().optional(),
+  since_id: z.number().int().positive().optional(),
 });
 
 const ReplySchema = z.object({
@@ -442,6 +443,7 @@ export default async function (app: FastifyInstance) {
   });
 
   // POST /chat/send – Human sends a message (JSON API)
+  // Returns the sent message + any new agent messages since the given since_id
   app.post('/chat/send', async (req, reply) => {
     const ok = await requireUser(req, reply);
     if (!ok) return;
@@ -453,7 +455,15 @@ export default async function (app: FastifyInstance) {
     }
 
     const msg = sendChatMessage(userId, parsed.data.content, 'human', parsed.data.reply_to_id);
-    return reply.send({ status: 'sent', ...msg });
+    
+    // Also return any new agent messages since since_id (if provided)
+    const sinceId = parseInt((req.body as any)?.since_id || '0', 10);
+    let newAgentMessages: any[] = [];
+    if (sinceId > 0) {
+      newAgentMessages = getChatHistory(userId, 50, sinceId).filter((m: any) => m.role === 'agent');
+    }
+    
+    return reply.send({ status: 'sent', ...msg, new_agent_messages: newAgentMessages });
   });
 
   // GET /chat/history?since=ID&limit=N&q=searchterm
