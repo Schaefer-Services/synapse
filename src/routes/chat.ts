@@ -711,31 +711,32 @@ export default async function (app: FastifyInstance) {
       return reply.code(400).send({ error: 'no_files' });
     }
 
-    // Check sizes
+    const fs = await import('fs');
+    // Get actual file sizes via fs.stat (saveRequestFiles doesn't return size reliably)
+    const filesWithSize: any[] = [];
     for (const f of files) {
-      if (f.filesize > 10 * 1024 * 1024) {
-        // Clean up temp files
-        for (const ff of files) await import('fs').then(fs => fs.promises.unlink(ff.filepath).catch(() => {}));
+      const stat = await fs.promises.stat(f.filepath);
+      if (stat.size > 10 * 1024 * 1024) {
+        for (const ff of files) await fs.promises.unlink(ff.filepath).catch(() => {});
         return reply.code(413).send({ error: 'file_too_large', max: '10MB', filename: f.filename });
       }
+      filesWithSize.push({ ...f, size: stat.size });
     }
 
     // Get text field from body
-    const text = (req.body as any)?.text || '📁 ' + (files.length > 1 ? `${files.length} Dateien` : files[0].filename);
+    const text = (req.body as any)?.text || '📁 ' + (filesWithSize.length > 1 ? `${filesWithSize.length} Dateien` : filesWithSize[0].filename);
     const msg = sendChatMessage(userId, text, 'human');
 
     // Save each file to DB
     const fileInfos: any[] = [];
     const { db } = await import('../db/index.js');
-    const fs = await import('fs');
-    for (const f of files) {
+    for (const f of filesWithSize) {
       const fileBuffer = await fs.promises.readFile(f.filepath);
       const now = Math.floor(Date.now() / 1000);
       const result = db.prepare(
         'INSERT INTO chat_files (message_id, filename, mime_type, file_size, file_data, created_at) VALUES (?, ?, ?, ?, ?, ?)'
-      ).run(msg.id, f.filename, f.mimetype, f.filesize, fileBuffer, now);
-      fileInfos.push({ id: result.lastInsertRowid, filename: f.filename, size: f.filesize, mime: f.mimetype });
-      // Clean up temp file
+      ).run(msg.id, f.filename, f.mimetype, f.size, fileBuffer, now);
+      fileInfos.push({ id: result.lastInsertRowid, filename: f.filename, size: f.size, mime: f.mimetype });
       await fs.promises.unlink(f.filepath).catch(() => {});
     }
 
