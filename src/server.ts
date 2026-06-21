@@ -15,6 +15,7 @@ import userRoute from './routes/user.js';
 import memoryRoute from './routes/memory.js';
 import chatRoute from './routes/chat.js';
 import toolsRoute from './routes/tools.js';
+import pushRoute from './routes/push.js';
 import adminRoute from './admin/routes.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -65,6 +66,9 @@ await app.register(chatRoute);
 
 // Tools routes (Mind Key auth) - Cron scheduler + Variables
 await app.register(toolsRoute);
+
+// Push notification routes (JWT auth) - Web Push for iOS PWA
+await app.register(pushRoute);
 
 // Admin UI (cookie auth)
 await app.register(adminRoute);

@@ -1,0 +1,16 @@
+{
+  "name": "Synapse Chat",
+  "short_name": "Synapse",
+  "description": "AI Memory & Chat",
+  "start_url": "/chat",
+  "display": "standalone",
+  "background_color": "#0a0c10",
+  "theme_color": "#0a0c10",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧠</text></svg>",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

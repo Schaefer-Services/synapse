@@ -80,6 +80,17 @@ CREATE TABLE IF NOT EXISTS chat_messages (
 CREATE INDEX IF NOT EXISTS idx_chat_user ON chat_messages(user_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_chat_unread ON chat_messages(user_id, read_at) WHERE read_at IS NULL;
 
+-- Push subscriptions for Web Push notifications (iOS 16.4+ PWA)
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id       TEXT    NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  endpoint      TEXT    NOT NULL,
+  keys_p256dh   TEXT    NOT NULL,
+  keys_auth     TEXT    NOT NULL,
+  created_at    INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_push_user ON push_subscriptions(user_id);
+
 -- Password reset tokens
 CREATE TABLE IF NOT EXISTS password_resets (
   id            INTEGER PRIMARY KEY AUTOINCREMENT,

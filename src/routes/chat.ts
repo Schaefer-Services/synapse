@@ -18,6 +18,7 @@ import {
   sendChatMessage, pollChatMessages, getChatHistory, getUnreadCount,
   searchChatMessages,
 } from '../db/index.js';
+import { sendPushNotification } from './push.js';
 import { requireMind, requireUser } from '../lib/auth.js';
 
 // In-memory heartbeat tracker (last poll time per mind)
@@ -107,6 +108,8 @@ export default async function (app: FastifyInstance) {
     }
 
     const msg = sendChatMessage(mind.user_id, parsed.data.content, 'agent', parsed.data.reply_to_id);
+    // Send push notification to human (if subscribed)
+    sendPushNotification(mind.user_id, '🧠 Synapse Chat', parsed.data.content.slice(0, 100));
     return reply.send({ status: 'sent', message: msg });
   });
 
@@ -144,6 +147,9 @@ export default async function (app: FastifyInstance) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <meta name="theme-color" content="#0a0c10">
+<link rel="manifest" href="/static/manifest.json">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <title>🧠 Synapse Chat</title>
 <style>
   :root { --bg:#0a0c10; --fg:#e6e9ef; --muted:#8b94a3; --acc:#7c9cff; --acc2:#4ade80; }
@@ -185,6 +191,7 @@ export default async function (app: FastifyInstance) {
   <span class="status-led" id="status-led"></span>
   <span class="status-text" id="status-text">offline</span>
   <span class="badge" id="unread-badge">0</span>
+  <button id="push-btn" onclick="togglePush()" style="background:none;border:1px solid #232834;color:var(--muted);padding:4px 10px;border-radius:8px;cursor:pointer;font-size:0.8em;">🔔 Push</button>
   <a href="/dashboard">← Dashboard</a>
 </header>
 <div id="messages">${messagesHtml}</div>
@@ -349,6 +356,84 @@ export default async function (app: FastifyInstance) {
   poll(); // initial
   checkStatus();
   updateBadge();
+
+  // ===== PWA + Push Notifications =====
+  let pushSubscribed = false;
+
+  // Register Service Worker (for PWA + Push)
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/static/sw.js').then(function(reg) {
+      console.log('SW registered', reg);
+      // Check existing subscription
+      return reg.pushManager.getSubscription();
+    }).then(function(sub) {
+      if (sub) {
+        pushSubscribed = true;
+        updatePushBtn();
+      }
+    }).catch(function(err) { console.log('SW reg failed', err); });
+  }
+
+  function updatePushBtn() {
+    var btn = document.getElementById('push-btn');
+    if (pushSubscribed) {
+      btn.textContent = '🔔 Push ✓';
+      btn.style.color = '#4ade80';
+      btn.style.borderColor = '#4ade80';
+    } else {
+      btn.textContent = '🔔 Push';
+      btn.style.color = '';
+      btn.style.borderColor = '';
+    }
+  }
+
+  async function togglePush() {
+    if (pushSubscribed) {
+      // Unsubscribe
+      var reg = await navigator.serviceWorker.ready;
+      var sub = await reg.pushManager.getSubscription();
+      if (sub) await sub.unsubscribe();
+      await fetch('/push/unsubscribe', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({endpoint: sub ? sub.endpoint : ''}) });
+      pushSubscribed = false;
+      updatePushBtn();
+      return;
+    }
+
+    // Request permission
+    var perm = await Notification.requestPermission();
+    if (perm !== 'granted') { alert('Push-Berechtigung verweigert'); return; }
+
+    // Get VAPID public key
+    var res = await fetch('/push/vapid-public-key');
+    var data = await res.json();
+    var key = urlBase64ToUint8Array(data.publicKey);
+
+    // Subscribe
+    var reg = await navigator.serviceWorker.ready;
+    var sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+
+    // Send to server
+    await fetch('/push/subscribe', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } })
+    });
+
+    pushSubscribed = true;
+    updatePushBtn();
+
+    // Test notification
+    await fetch('/push/test', { method: 'POST' });
+  }
+
+  function urlBase64ToUint8Array(base64String) {
+    var padding = '='.repeat((4 - base64String.length % 4) % 4);
+    var base64 = (base64String + padding).replace(/\\-/g, '+').replace(/_/g, '/');
+    var raw = atob(base64);
+    var arr = new Uint8Array(raw.length);
+    for (var i = 0; i < raw.length; i++) arr[i] = raw.charCodeAt(i);
+    return arr;
+  }
 </script>
 </body>
 </html>`;
