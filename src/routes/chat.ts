@@ -192,7 +192,7 @@ export default async function (app: FastifyInstance) {
   <span class="status-led" id="status-led"></span>
   <span class="status-text" id="status-text">offline</span>
   <span class="badge" id="unread-badge">0</span>
-  <button id="push-btn" onclick="togglePush()" style="background:none;border:1px solid #232834;color:var(--muted);padding:4px 10px;border-radius:8px;cursor:pointer;font-size:0.8em;">🔔 Push</button>
+  <button id="push-btn" style="background:none;border:1px solid #232834;color:var(--muted);padding:4px 10px;border-radius:8px;cursor:pointer;font-size:0.8em;min-height:44px;min-width:44px;display:inline-flex;align-items:center;justify-content:center;-webkit-tap-highlight-color:transparent;touch-action:manipulation;">🔔 Push</button>
   <a href="/dashboard">← Dashboard</a>
 </header>
 <div id="messages">${messagesHtml}</div>
@@ -365,7 +365,6 @@ export default async function (app: FastifyInstance) {
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/static/sw.js').then(function(reg) {
       console.log('SW registered', reg);
-      // Check existing subscription
       return reg.pushManager.getSubscription();
     }).then(function(sub) {
       if (sub) {
@@ -375,8 +374,19 @@ export default async function (app: FastifyInstance) {
     }).catch(function(err) { console.log('SW reg failed', err); });
   }
 
+  // Push button: use addEventListener (more reliable on iOS than onclick)
+  var pushBtn = document.getElementById('push-btn');
+  if (pushBtn) {
+    pushBtn.addEventListener('click', function(e) {
+      e.preventDefault();
+      e.stopPropagation();
+      togglePush();
+    });
+  }
+
   function updatePushBtn() {
     var btn = document.getElementById('push-btn');
+    if (!btn) return;
     if (pushSubscribed) {
       btn.textContent = '🔔 Push ✓';
       btn.style.color = '#4ade80';
