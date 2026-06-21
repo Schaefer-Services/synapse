@@ -152,6 +152,17 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
       </div>
       <h2>Your Minds</h2>
       ${mindsBlock}
+      <h2>Quick Actions</h2>
+      <div class="card">
+        <p>
+          <a class="btn" href="/chat">💬 Open Chat</a>
+          <a class="btn secondary" href="/import">📥 Import Chat Export</a>
+          <a class="btn secondary" href="/memories">🔍 Browse Memories</a>
+        </p>
+        <p class="muted" style="margin-top:8px;font-size:0.85em">
+          💡 <strong>Import</strong>: Lade z.ai Chat-Verläufe hoch und extrahiere automatisch Erinnerungen.
+        </p>
+      </div>
       <h2>Create New Mind</h2>
       <form method="POST" action="/minds/new" style="max-width:500px">
         <p><label>Name (e.g. "super-z", "chatgpt", "claude")</label><input type="text" name="name" required></p>
@@ -404,6 +415,18 @@ To search your memories:
         <h2>Account</h2>
         <p><strong>Email:</strong> ${escapeHtml(user?.email || '')}</p>
         <p><strong>Name:</strong> ${escapeHtml(user?.display_name || '(none)')}</p>
+      </div>
+      <div class="card">
+        <h2>🛠️ Tools</h2>
+        <p><a class="btn" href="/import">📥 Import Chat Export</a></p>
+        <p class="muted" style="margin-top:6px;font-size:0.88em">
+          Lade einen z.ai Chat-Verlauf hoch (.html oder .json). Das System extrahiert
+          automatisch Erinnerungen und speichert sie in deinem Mind.
+        </p>
+        <p class="muted" style="font-size:0.85em">
+          💡 Für wiederkehrende Imports gibt es ein Tampermonkey-Userskript.
+          Frage deinen Agenten nach dem <code>zai_export_tampermonkey.user.js</code>.
+        </p>
       </div>
       <div class="card">
         <h2>Change Password</h2>
