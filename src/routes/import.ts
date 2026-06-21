@@ -4,8 +4,8 @@ import { requireUser, requireMind } from '../lib/auth.js';
 import { db, listMinds } from '../db/index.js';
 
 const ImportSchema = z.object({
-  format: z.enum(['html', 'json', 'text']).default('text'),
-  content: z.string().min(1).max(500000),
+  format: z.enum(['html', 'json', 'text', 'zai']).default('text'),
+  content: z.string().min(1).max(2000000),
   dry_run: z.boolean().default(false),
   mind_id: z.string().optional(),
 });
@@ -13,6 +13,122 @@ const ImportSchema = z.object({
 // Escape for HTML attribute context
 function escapeHtmlAttr(s: string): string {
   return String(s || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+// z.ai HTML parser: extracts chat messages from z.ai chat export
+// Pattern: <div class="user-message" id="message-UUID">...<div class="chat-user">...<div ...>CONTENT</div>
+// Agent messages use different class structure
+function parseZaiHtml(html: string): { role: string; content: string }[] {
+  const messages: { role: string; content: string }[] = [];
+
+  // Strategy: Find all message blocks by id="message-UUID"
+  // User messages: class="user-message" + class="chat-user"
+  // Agent messages: class="assistant-message" or just after user, class="chat-assistant" or "markdown-prose" without "chat-user"
+
+  // Method: Split by message-UUID markers
+  const msgRegex = /id="message-([a-f0-9-]+)"[^>]*>/gi;
+  let match;
+  const positions: { uuid: string; index: number }[] = [];
+  while ((match = msgRegex.exec(html)) !== null) {
+    positions.push({ uuid: match[1], index: match.index });
+  }
+
+  for (let i = 0; i < positions.length; i++) {
+    const start = positions[i].index;
+    const end = i + 1 < positions.length ? positions[i + 1].index : html.length;
+    const block = html.slice(start, end);
+
+    // Determine role: check if block contains "user-message" or "chat-user"
+    const isUser = block.includes('user-message') || block.includes('chat-user');
+    const role = isUser ? 'human' : 'agent';
+
+    // Extract content: find the text container
+    // z.ai puts message text in: <div class="relative overflow-hidden rounded-xl p-3 ...">TEXT</div>
+    // Or in <div class="markdown-prose"> for agent messages
+    let text = '';
+
+    // Try pattern 1: rounded-xl p-3 container (user messages)
+    const contentMatch = block.match(/class="[^"]*rounded-xl[^"]*p-3[^"]*"[^>]*>([\s\S]*?)<\/div>\s*<\/div>/i);
+    if (contentMatch) {
+      text = contentMatch[1];
+    }
+
+    // Try pattern 2: markdown-prose (agent messages)
+    if (!text) {
+      const proseMatch = block.match(/class="[^"]*markdown-prose[^"]*"[^>]*>([\s\S]*?)<\/div>\s*(?:<\/div>|<div)/i);
+      if (proseMatch) {
+        text = proseMatch[1];
+      }
+    }
+
+    // Try pattern 3: any div with substantial text content
+    if (!text) {
+      // Get all text between the message div and the next message
+      const stripped = block
+        .replace(/<script[\s\S]*?<\/script>/gi, '')
+        .replace(/<style[\s\S]*?<\/style>/gi, '')
+        .replace(/<svg[\s\S]*?<\/svg>/gi, '')
+        .replace(/<path[\s\S]*?<\/path>/gi, '')
+        .replace(/<[^>]+>/g, '\n')
+        .replace(/&nbsp;/g, ' ')
+        .replace(/&amp;/g, '&')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&quot;/g, '"')
+        .replace(/&#39;/g, "'")
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+
+      // Filter out UI text (buttons, labels)
+      const lines = stripped.split('\n').filter(l => {
+        const t = l.trim();
+        if (!t) return false;
+        if (t.length < 2) return false;
+        if (/^(Copy|Retry|Edit|Share|Loading|Regenerate|Like|Dislike)$/i.test(t)) return false;
+        if (/^(💾|📋|👁|📥|🔔|✕|✓|↩)$/i.test(t)) return false;
+        return true;
+      });
+      text = lines.join('\n');
+    }
+
+    if (!text) {
+      // Fallback: strip all tags from block
+      text = block
+        .replace(/<script[\s\S]*?<\/script>/gi, '')
+        .replace(/<style[\s\S]*?<\/style>/gi, '')
+        .replace(/<svg[\s\S]*?<\/svg>/gi, '')
+        .replace(/<[^>]+>/g, '\n')
+        .replace(/&nbsp;/g, ' ')
+        .replace(/&amp;/g, '&')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+    }
+
+    // Clean HTML entities and excessive whitespace
+    text = text
+      .replace(/<!---->/g, '')
+      .replace(/<!--[^>]*-->/g, '')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+
+    // Skip if too short or just UI elements
+    if (text.length > 5 && !/^(Copy|Retry|Edit|Share|Loading)$/i.test(text)) {
+      messages.push({ role, content: text });
+    }
+  }
+
+  // Fallback: if no message-UUID pattern found, try user-message class
+  if (messages.length === 0) {
+    const userMsgs = html.matchAll(/class="[^"]*user-message[^"]*"[^>]*>([\s\S]*?)(?=class="[^"]*(?:user-message|assistant-message)[^"]*"|<\/main|$)/gi);
+    for (const m of userMsgs) {
+      const text = m[1].replace(/<[^>]+>/g, '\n').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\n{3,}/g, '\n\n').trim();
+      if (text.length > 5) messages.push({ role: 'human', content: text });
+    }
+  }
+
+  return messages;
 }
 
 // Simple HTML parser: extract text from <div>, <p>, <span> etc.
@@ -143,7 +259,8 @@ export default async function (app: FastifyInstance) {
     // Parse based on format
     let messages: { role: string; content: string }[] = [];
     try {
-      if (format === 'html') messages = parseHtml(content);
+      if (format === 'zai') messages = parseZaiHtml(content);
+      else if (format === 'html') messages = parseHtml(content);
       else if (format === 'json') messages = parseJson(content);
       else messages = parseText(content);
     } catch (err: any) {
@@ -255,8 +372,9 @@ export default async function (app: FastifyInstance) {
     ${mindOptions}
   </select>
   <select id="format">
+    <option value="zai">z.ai (HTML Export)</option>
     <option value="text">Text (Human:/Agent:)</option>
-    <option value="html">HTML</option>
+    <option value="html">HTML (generic)</option>
     <option value="json">JSON</option>
   </select>
 </div>
@@ -292,7 +410,14 @@ export default async function (app: FastifyInstance) {
     reader.onload = function(ev) {
       contentEl.value = ev.target.result;
       var ext = file.name.split('.').pop().toLowerCase();
-      if (ext === 'html' || ext === 'htm') formatEl.value = 'html';
+      if (ext === 'html' || ext === 'htm') {
+        // Auto-detect z.ai by checking for message-UUID pattern
+        if (ev.target.result.includes('message-') && ev.target.result.includes('user-message')) {
+          formatEl.value = 'zai';
+        } else {
+          formatEl.value = 'html';
+        }
+      }
       else if (ext === 'json') formatEl.value = 'json';
       else formatEl.value = 'text';
     };
