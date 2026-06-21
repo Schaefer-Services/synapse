@@ -698,57 +698,48 @@ export default async function (app: FastifyInstance) {
   // ===== File Upload/Download =====
 
   // POST /chat/upload - Human uploads files (multipart/form-data)
-  // Creates a message with files attached
+  // Creates a message with files attached. Supports multiple files in one upload.
   app.post('/chat/upload', async (req: any, reply) => {
     const ok = await requireUser(req, reply);
     if (!ok) return;
     const userId = (req as any).userId;
 
-    const data = await req.file();
-    if (!data) {
-      // Try multiple files
-      const files = await req.saveRequestFiles({ limits: { fileSize: 10 * 1024 * 1024 } });
-      if (!files || files.length === 0) {
-        return reply.code(400).send({ error: 'no_files' });
-      }
-
-      // Create message with text if provided
-      const text = (req.body as any)?.text || '📁 Datei-Upload';
-      const msg = sendChatMessage(userId, text, 'human');
-
-      // Save each file
-      const fileInfos: any[] = [];
-      const { db } = await import('../db/index.js');
-      for (const f of files) {
-        const fileBuffer = await import('fs').then(fs => fs.promises.readFile(f.filepath));
-        const now = Math.floor(Date.now() / 1000);
-        const result = db.prepare(
-          'INSERT INTO chat_files (message_id, filename, mime_type, file_size, file_data, created_at) VALUES (?, ?, ?, ?, ?, ?)'
-        ).run(msg.id, f.filename, f.mimetype, f.filesize, fileBuffer, now);
-        fileInfos.push({ id: result.lastInsertRowid, filename: f.filename, size: f.filesize, mime: f.mimetype });
-        // Clean up temp file
-        await import('fs').then(fs => fs.promises.unlink(f.filepath).catch(() => {}));
-      }
-
-      return reply.send({ status: 'sent', ...msg, files: fileInfos });
+    // IMPORTANT: Always use saveRequestFiles() to get ALL files.
+    // Calling req.file() first consumes the stream and loses other files.
+    const files = await req.saveRequestFiles({ limits: { fileSize: 10 * 1024 * 1024 } });
+    if (!files || files.length === 0) {
+      return reply.code(400).send({ error: 'no_files' });
     }
 
-    // Single file
-    const fileBuffer = await data.toBuffer();
-    if (fileBuffer.length > 10 * 1024 * 1024) {
-      return reply.code(413).send({ error: 'file_too_large', max: '10MB' });
+    // Check sizes
+    for (const f of files) {
+      if (f.filesize > 10 * 1024 * 1024) {
+        // Clean up temp files
+        for (const ff of files) await import('fs').then(fs => fs.promises.unlink(ff.filepath).catch(() => {}));
+        return reply.code(413).send({ error: 'file_too_large', max: '10MB', filename: f.filename });
+      }
     }
 
-    const text = (req.body as any)?.text || '📁 ' + data.filename;
+    // Get text field from body
+    const text = (req.body as any)?.text || '📁 ' + (files.length > 1 ? `${files.length} Dateien` : files[0].filename);
     const msg = sendChatMessage(userId, text, 'human');
 
-    const now = Math.floor(Date.now() / 1000);
+    // Save each file to DB
+    const fileInfos: any[] = [];
     const { db } = await import('../db/index.js');
-    const result = db.prepare(
-      'INSERT INTO chat_files (message_id, filename, mime_type, file_size, file_data, created_at) VALUES (?, ?, ?, ?, ?, ?)'
-    ).run(msg.id, data.filename, data.mimetype, fileBuffer.length, fileBuffer, now);
+    const fs = await import('fs');
+    for (const f of files) {
+      const fileBuffer = await fs.promises.readFile(f.filepath);
+      const now = Math.floor(Date.now() / 1000);
+      const result = db.prepare(
+        'INSERT INTO chat_files (message_id, filename, mime_type, file_size, file_data, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+      ).run(msg.id, f.filename, f.mimetype, f.filesize, fileBuffer, now);
+      fileInfos.push({ id: result.lastInsertRowid, filename: f.filename, size: f.filesize, mime: f.mimetype });
+      // Clean up temp file
+      await fs.promises.unlink(f.filepath).catch(() => {});
+    }
 
-    return reply.send({ status: 'sent', ...msg, files: [{ id: result.lastInsertRowid, filename: data.filename, size: fileBuffer.length, mime: data.mimetype }] });
+    return reply.send({ status: 'sent', ...msg, files: fileInfos });
   });
 
   // POST /chat/reply-with-file - Agent sends reply with file attachment (Mind Key)
