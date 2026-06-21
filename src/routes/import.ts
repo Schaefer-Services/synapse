@@ -160,31 +160,170 @@ export default async function (app: FastifyInstance) {
     };
   });
 
-  // GET /import - Help page
-  app.get('/import', async (req, reply) => {
-    reply.type('text/html').send(`<!doctype html>
-<html><head><title>Import - Synapse</title>
-<style>body{background:#0a0c10;color:#e6e9ef;font:15px/1.6 sans-serif;padding:40px;max-width:800px;margin:auto}</style>
-</head><body>
-<h1>📥 Chat Import</h1>
-<p>Import chat exports as memories.</p>
-<h2>POST /import</h2>
-<pre>curl -X POST -H "Authorization: Bearer $MIND_KEY" \\
-  -H "Content-Type: application/json" \\
-  -d '{"format":"text","content":"Human: Hallo\\nAgent: Hi!","dry_run":false}' \\
-  https://synapse.schaefer.zone/import</pre>
-<h3>Formats</h3>
-<ul>
-<li><code>html</code> - Parses HTML chat export (extracts div/p/span blocks)</li>
-<li><code>json</code> - JSON array of {role, content} objects</li>
-<li><code>text</code> - Plain text with "Human:" / "Agent:" prefixes</li>
-</ul>
-<h3>Options</h3>
-<ul>
-<li><code>dry_run: true</code> - Preview what would be imported without creating memories</li>
-<li><code>dry_run: false</code> (default) - Create memories</li>
-</ul>
-<p>Memories are auto-categorized: project, identity, preference, mistake, skill, context, note.</p>
-</body></html>`);
+  // GET /import - Import UI (cookie auth, like /chat)
+  app.get('/import', async (req: any, reply) => {
+    const cookie = req.cookies?.['memory_session'];
+    if (!cookie) return reply.redirect('/login?redirect=/import', 303);
+    const { verifyToken } = await import('../db/index.js');
+    const payload = verifyToken(cookie);
+    if (!payload) return reply.redirect('/login?redirect=/import', 303);
+
+    const html = `<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0a0c10">
+<link rel="manifest" href="/static/manifest.json">
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.svg">
+<title>📥 Import - Synapse</title>
+<style>
+  :root { --bg:#0a0c10; --fg:#e6e9ef; --muted:#8b94a3; --acc:#7c9cff; --acc2:#4ade80; --warn:#fbbf24; --err:#f87171; --code:#141923; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--fg); font: 15px/1.5 -apple-system, BlinkMacSystemFont, sans-serif; max-width: 800px; margin: 0 auto; padding: 20px; }
+  h1 { font-size: 1.5rem; margin-bottom: 8px; }
+  h2 { font-size: 1.1rem; margin: 20px 0 8px; color: var(--acc); }
+  .muted { color: var(--muted); font-size: 0.85em; }
+  a { color: var(--acc); text-decoration: none; }
+  textarea { width: 100%; height: 200px; background: var(--code); color: var(--fg); border: 1px solid #232834; border-radius: 8px; padding: 12px; font: 13px/1.4 monospace; resize: vertical; }
+  input[type=file] { width: 100%; padding: 10px; background: var(--code); border: 1px solid #232834; border-radius: 8px; color: var(--fg); margin-bottom: 10px; }
+  select { background: var(--code); color: var(--fg); border: 1px solid #232834; border-radius: 8px; padding: 8px 12px; font: inherit; }
+  button { background: var(--acc); color: #0a0c10; border: none; padding: 10px 20px; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 1em; margin-right: 8px; }
+  button.secondary { background: #232834; color: var(--fg); }
+  button:disabled { opacity: 0.5; }
+  .row { display: flex; gap: 10px; align-items: center; margin: 10px 0; flex-wrap: wrap; }
+  #preview { background: var(--code); border: 1px solid #232834; border-radius: 8px; padding: 12px; margin-top: 12px; max-height: 400px; overflow-y: auto; display: none; }
+  #preview.show { display: block; }
+  .msg-preview { padding: 8px; margin-bottom: 4px; border-radius: 6px; font-size: 0.85em; }
+  .msg-preview.human { background: rgba(124,156,255,0.1); }
+  .msg-preview.agent { background: rgba(74,222,128,0.1); }
+  .msg-preview .role { font-weight: 600; }
+  .msg-preview .cat { font-size: 0.75em; color: var(--muted); margin-left: 8px; }
+  #result { margin-top: 12px; padding: 12px; border-radius: 8px; display: none; }
+  #result.success { background: rgba(74,222,128,0.1); border: 1px solid var(--acc2); }
+  #result.error { background: rgba(248,113,113,0.1); border: 1px solid var(--err); }
+  header { margin-bottom: 20px; }
+  header a { font-size: 0.85em; }
+</style>
+</head>
+<body>
+<header>
+  <h1>📥 Chat Import</h1>
+  <p class="muted">Importiere Chat-Verläufe als Erinnerungen. <a href="/dashboard">← Dashboard</a> · <a href="/chat">Chat</a></p>
+</header>
+
+<h2>1. Inhalt einfügen</h2>
+<div class="row">
+  <select id="format">
+    <option value="text">Text (Human:/Agent:)</option>
+    <option value="html">HTML</option>
+    <option value="json">JSON</option>
+  </select>
+</div>
+
+<textarea id="content" placeholder="Hier Chat-Verlauf einfügen...&#10;&#10;Human: Hallo&#10;Agent: Hi!&#10;Human: Was gibt es neues?&#10;Agent: ..."></textarea>
+
+<div class="row" style="margin-top:10px">
+  <input type="file" id="file-input" accept=".html,.htm,.json,.txt,.md">
+</div>
+
+<h2>2. Vorschau & Import</h2>
+<div class="row">
+  <button id="preview-btn" onclick="doPreview()">👁 Vorschau</button>
+  <button id="import-btn" onclick="doImport()" disabled class="secondary">📥 Importieren</button>
+</div>
+
+<div id="preview"></div>
+<div id="result"></div>
+
+<script>
+  var fileInput = document.getElementById('file-input');
+  var contentEl = document.getElementById('content');
+  var formatEl = document.getElementById('format');
+  var previewEl = document.getElementById('preview');
+  var resultEl = document.getElementById('result');
+  var importBtn = document.getElementById('import-btn');
+
+  fileInput.addEventListener('change', function(e) {
+    var file = e.target.files[0];
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function(ev) {
+      contentEl.value = ev.target.result;
+      var ext = file.name.split('.').pop().toLowerCase();
+      if (ext === 'html' || ext === 'htm') formatEl.value = 'html';
+      else if (ext === 'json') formatEl.value = 'json';
+      else formatEl.value = 'text';
+    };
+    reader.readAsText(file);
+  });
+
+  function doPreview() {
+    var content = contentEl.value.trim();
+    if (!content) { alert('Bitte Inhalt einfügen'); return; }
+    resultEl.style.display = 'none';
+    previewEl.classList.add('show');
+    previewEl.innerHTML = '<p class="muted">Lade Vorschau...</p>';
+
+    fetch('/import', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ format: formatEl.value, content: content, dry_run: true })
+    }).then(function(r) { return r.json(); }).then(function(data) {
+      if (data.error) {
+        previewEl.innerHTML = '<p style="color:var(--err)">Fehler: ' + data.error + '</p>';
+        return;
+      }
+      var html = '<p class="muted">' + data.message_count + ' Nachrichten gefunden. ' + data.preview.length + ' würden importiert:</p>';
+      for (var i = 0; i < Math.min(data.preview.length, 50); i++) {
+        var m = data.preview[i];
+        html += '<div class="msg-preview ' + m.role + '"><span class="role">' + m.role + '</span><span class="cat">[' + m.category + ' / ' + m.priority + ']</span><br>' + escapeHtml(m.content) + '</div>';
+      }
+      if (data.preview.length > 50) html += '<p class="muted">... und ' + (data.preview.length - 50) + ' weitere</p>';
+      previewEl.innerHTML = html;
+      importBtn.disabled = false;
+    }).catch(function(e) { previewEl.innerHTML = '<p style="color:var(--err)">Fehler: ' + e + '</p>'; });
+  }
+
+  function doImport() {
+    var content = contentEl.value.trim();
+    if (!content) return;
+    importBtn.disabled = true;
+    importBtn.textContent = 'Importiere...';
+
+    fetch('/import', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ format: formatEl.value, content: content, dry_run: false })
+    }).then(function(r) { return r.json(); }).then(function(data) {
+      if (data.error) {
+        resultEl.className = 'error';
+        resultEl.textContent = 'Fehler: ' + data.error;
+      } else {
+        resultEl.className = 'success';
+        resultEl.innerHTML = '✅ ' + data.memories_created + ' Erinnerungen importiert!';
+        previewEl.classList.remove('show');
+      }
+      resultEl.style.display = 'block';
+      importBtn.textContent = '📥 Importieren';
+    }).catch(function(e) {
+      resultEl.className = 'error';
+      resultEl.textContent = 'Fehler: ' + e;
+      resultEl.style.display = 'block';
+      importBtn.disabled = false;
+      importBtn.textContent = '📥 Importieren';
+    });
+  }
+
+  function escapeHtml(s) {
+    var d = document.createElement('div');
+    d.textContent = s;
+    return d.innerHTML;
+  }
+</script>
+</body>
+</html>`;
+    return reply.type('text/html').send(html);
   });
 }
