@@ -167,6 +167,8 @@ const VALID_ENDPOINTS = {
       { method: 'GET', path: '/browser/new', description: 'Open tab via GET (?url=https://...)' },
       { method: 'GET', path: '/browser/:id/dom', description: 'Get tab DOM content' },
       { method: 'GET', path: '/browser/fetch', description: 'Fetch URL & extract text (?url=https://...)' },
+      { method: 'GET', path: '/browser/git/urls', description: 'List all raw URLs from a Git repo (?url=github/gitlab URL)' },
+      { method: 'GET', path: '/browser/git/all', description: 'Fetch entire repo source code (?url=...&ext=.ts,.js)' },
       { method: 'GET', path: '/browser/sessions', description: 'List open browser tabs' },
       { method: 'DELETE', path: '/browser/:id', description: 'Close browser tab' },
       { method: 'GET', path: '/browser/:id/close', description: 'Close browser tab via GET' },

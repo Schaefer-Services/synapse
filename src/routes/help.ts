@@ -184,6 +184,8 @@ curl -X POST -H "Authorization: Bearer $MIND_KEY" \\
   <tr><td><span class="method DELETE">DELETE</span></td><td><code>/browser/:id</code></td><td>Close tab</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/browser/:id/close</code></td><td>Close tab via GET</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/browser/fetch?url=...</code></td><td>Fetch URL + extract text (no tab needed)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/browser/git/urls?url=...</code></td><td>List all raw file URLs from a Git repo</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/browser/git/all?url=...</code></td><td>Fetch entire source code of a repo</td></tr>
 </table>
 
 <h2>User/Mind Management (JWT auth)</h2>
@@ -360,6 +362,8 @@ Agent Tasks:
 - DELETE /browser/:id - Close tab
 - GET /browser/:id/close - Close tab via GET
 - GET /browser/fetch?url=... - Fetch URL + extract text (lightweight)
+- GET /browser/git/urls?url=... - List raw URLs from GitHub/GitLab repo
+- GET /browser/git/all?url=... - Fetch entire repo source code
 
 ## User/Mind Management (JWT)
 - POST /register - Register user
@@ -509,7 +513,9 @@ const HELP_JSON = {
       { method: 'GET', path: '/browser/sessions', description: 'List open tabs' },
       { method: 'DELETE', path: '/browser/:id', description: 'Close tab' },
       { method: 'GET', path: '/browser/:id/close', description: 'Close tab via GET' },
-      { method: 'GET', path: '/browser/fetch?url=...', description: 'Fetch URL + extract text (no tab needed)' }
+      { method: 'GET', path: '/browser/fetch?url=...', description: 'Fetch URL + extract text (no tab needed)' },
+      { method: 'GET', path: '/browser/git/urls?url=...', description: 'List all raw file URLs from a Git repo' },
+      { method: 'GET', path: '/browser/git/all?url=...', description: 'Fetch entire source code of a repo' }
     ],
     user: [
       { method: 'POST', path: '/register', description: 'Register user -> JWT' },
