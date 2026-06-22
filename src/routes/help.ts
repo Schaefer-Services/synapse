@@ -168,6 +168,22 @@ curl -X POST -H "Authorization: Bearer $MIND_KEY" \\
   <tr><td><span class="method GET">GET</span></td><td><code>/ssh/:id/output</code></td><td>Poll output</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/ssh/sessions</code></td><td>List sessions</td></tr>
   <tr><td><span class="method DELETE">DELETE</span></td><td><code>/ssh/:id</code></td><td>Close session</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/ssh/:id/close</code></td><td>Close session via GET</td></tr>
+</table>
+
+<h2>Browser Proxy Gateway (Mind Key auth)</h2>
+<p>Web access for LLMs via <code>/browser/*</code> routes. See <a href="/help/browser">Browser Proxy Help</a> for details.</p>
+<table>
+  <tr><th>Method</th><th>Path</th><th>Description</th></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/browser/search</code></td><td>Search DuckDuckGo (JSON body: {query})</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/browser/search?q=...</code></td><td>Search via GET</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/browser/new</code></td><td>Open browser tab (JSON body: {url})</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/browser/new?url=...</code></td><td>Open tab via GET</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/browser/:id/dom</code></td><td>Get tab DOM</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/browser/sessions</code></td><td>List open tabs</td></tr>
+  <tr><td><span class="method DELETE">DELETE</span></td><td><code>/browser/:id</code></td><td>Close tab</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/browser/:id/close</code></td><td>Close tab via GET</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/browser/fetch?url=...</code></td><td>Fetch URL + extract text (no tab needed)</td></tr>
 </table>
 
 <h2>User/Mind Management (JWT auth)</h2>
@@ -332,6 +348,18 @@ Agent Tasks:
 - GET /ssh/:id/output - Poll output
 - GET /ssh/sessions - List
 - DELETE /ssh/:id - Close
+- GET /ssh/:id/close - Close via GET
+
+## Browser Proxy Gateway (Mind Key)
+- POST /browser/search - Search DuckDuckGo (JSON body: {query})
+- GET /browser/search?q=... - Search via GET
+- POST /browser/new - Open tab (JSON body: {url})
+- GET /browser/new?url=... - Open tab via GET
+- GET /browser/:id/dom - Get tab DOM
+- GET /browser/sessions - List tabs
+- DELETE /browser/:id - Close tab
+- GET /browser/:id/close - Close tab via GET
+- GET /browser/fetch?url=... - Fetch URL + extract text (lightweight)
 
 ## User/Mind Management (JWT)
 - POST /register - Register user
@@ -469,7 +497,19 @@ const HELP_JSON = {
       { method: 'POST', path: '/ssh/:id/exec', description: 'Execute command' },
       { method: 'GET', path: '/ssh/:id/output', description: 'Poll output' },
       { method: 'GET', path: '/ssh/sessions', description: 'List sessions' },
-      { method: 'DELETE', path: '/ssh/:id', description: 'Close session' }
+      { method: 'DELETE', path: '/ssh/:id', description: 'Close session' },
+      { method: 'GET', path: '/ssh/:id/close', description: 'Close session via GET' }
+    ],
+    browser_proxy: [
+      { method: 'POST', path: '/browser/search', description: 'Search DuckDuckGo (JSON body: {query})' },
+      { method: 'GET', path: '/browser/search?q=...', description: 'Search via GET' },
+      { method: 'POST', path: '/browser/new', description: 'Open browser tab (JSON body: {url})' },
+      { method: 'GET', path: '/browser/new?url=...', description: 'Open tab via GET' },
+      { method: 'GET', path: '/browser/:id/dom', description: 'Get tab DOM' },
+      { method: 'GET', path: '/browser/sessions', description: 'List open tabs' },
+      { method: 'DELETE', path: '/browser/:id', description: 'Close tab' },
+      { method: 'GET', path: '/browser/:id/close', description: 'Close tab via GET' },
+      { method: 'GET', path: '/browser/fetch?url=...', description: 'Fetch URL + extract text (no tab needed)' }
     ],
     user: [
       { method: 'POST', path: '/register', description: 'Register user -> JWT' },

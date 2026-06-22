@@ -8,7 +8,7 @@ import {
   createMind, listMinds, deleteMind,
   listMemories, searchMemories, deleteMemory, getStats, updateMemory,
   changePassword, createPasswordReset, verifyPasswordReset, usePasswordReset,
-  getUserById, listAllUsers,
+  getUserById, listAllUsers, db,
   CATEGORIES, PRIORITIES,
 } from '../db/index.js';
 import { sendPasswordResetEmail, isSmtpConfigured } from '../lib/smtp.js';
@@ -28,6 +28,7 @@ function shell(title: string, body: string, userId?: string): string {
       <a href="/dashboard">Dashboard</a>
       <a href="/memories">Memories</a>
       <a href="/admin/minds">Minds</a>
+      <a href="/tasks">📋 Tasks</a>
       <a href="/chat">💬 Chat</a>
       <a href="/settings">⚙️ Settings</a>
       <a href="/logout" style="color:var(--err)">Logout</a>
@@ -451,6 +452,237 @@ To search your memories:
       return reply.type('text/html').send(shell('Settings', '<div class="card err">Current password is incorrect.</div><a class="btn" href="/settings">Back</a>', userId));
     }
     return reply.type('text/html').send(shell('Settings', '<div class="card ok">✅ Password changed successfully.</div><a class="btn" href="/dashboard">Dashboard</a>', userId));
+  });
+
+  // ===== Agent Task Management =====
+
+  // Ensure agent_tasks table exists
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS agent_tasks (
+      id          TEXT PRIMARY KEY,
+      mind_id     TEXT NOT NULL,
+      title       TEXT NOT NULL,
+      description TEXT,
+      status      TEXT DEFAULT 'pending',
+      priority    TEXT DEFAULT 'normal',
+      due_at      INTEGER,
+      created_at  INTEGER NOT NULL,
+      updated_at  INTEGER NOT NULL,
+      completed_at INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS idx_tasks_mind ON agent_tasks(mind_id);
+    CREATE INDEX IF NOT EXISTS idx_tasks_status ON agent_tasks(mind_id, status);
+  `);
+
+  // GET /tasks – List all tasks for all minds
+  app.get('/tasks', async (req, reply) => {
+    const userId = (req as any).userId;
+    const minds = listMinds(userId);
+    const selectedMind = (req.query as any).mind || minds[0]?.id;
+    const mind = minds.find(m => m.id === selectedMind);
+
+    if (!mind && minds.length > 0) return reply.redirect('/tasks?mind=' + minds[0].id, 303);
+    if (minds.length === 0) return reply.redirect('/dashboard', 303);
+
+    const statusFilter = (req.query as any).status || '';
+    let sql = 'SELECT * FROM agent_tasks WHERE mind_id = ?';
+    const params: any[] = [mind.id];
+    if (statusFilter) { sql += ' AND status = ?'; params.push(statusFilter); }
+    sql += ' ORDER BY CASE priority WHEN \'critical\' THEN 0 WHEN \'high\' THEN 1 WHEN \'normal\' THEN 2 WHEN \'low\' THEN 3 END, created_at DESC';
+    const tasks = db.prepare(sql).all(...params) as any[];
+
+    const pending = tasks.filter(t => t.status === 'pending').length;
+    const inProgress = tasks.filter(t => t.status === 'in_progress').length;
+    const done = tasks.filter(t => t.status === 'done').length;
+
+    const mindSelect = minds.map((m: any) =>
+      `<option value="${m.id}" ${m.id === selectedMind ? 'selected' : ''}>${escapeHtml(m.name)}</option>`
+    ).join('');
+
+    const statusColors: Record<string, string> = {
+      pending: '#fbbf24', in_progress: '#7c9cff', done: '#4ade80', cancelled: '#8b94a3',
+    };
+    const statusLabels: Record<string, string> = {
+      pending: '⏳ Pending', in_progress: '🔄 In Progress', done: '✅ Done', cancelled: '❌ Cancelled',
+    };
+
+    const tasksHtml = tasks.length === 0
+      ? '<p class="muted" style="text-align:center;padding:40px">No tasks yet. Your AI can create tasks via <code>GET /mind/task?title=...</code> or you can add one below.</p>'
+      : tasks.map((t: any) => `
+        <div class="card" style="margin-bottom:8px;border-left:4px solid ${statusColors[t.status] || '#8b94a3'}">
+          <div style="display:flex;justify-content:space-between;align-items:start;gap:12px">
+            <div style="flex:1">
+              <div style="display:flex;gap:8px;align-items:center;margin-bottom:4px">
+                <span class="badge ${t.priority}">${t.priority}</span>
+                <span style="color:${statusColors[t.status]};font-size:0.85em;font-weight:600">${statusLabels[t.status] || t.status}</span>
+                ${t.due_at ? `<span class="muted" style="font-size:0.78em">Due: ${new Date(t.due_at * 1000).toISOString().slice(0,10)}</span>` : ''}
+              </div>
+              <strong>${escapeHtml(t.title)}</strong>
+              ${t.description ? `<p class="muted" style="margin:4px 0 0;font-size:0.9em">${escapeHtml(t.description)}</p>` : ''}
+              <div class="muted" style="font-size:0.78em;margin-top:4px">Created: ${new Date(t.created_at * 1000).toISOString().slice(0,16)}${t.completed_at ? ' · Completed: ' + new Date(t.completed_at * 1000).toISOString().slice(0,16) : ''}</div>
+            </div>
+            <div style="display:flex;gap:4px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end">
+              ${t.status === 'pending' ? `<form method="POST" action="/tasks/${t.id}/status?mind=${mind.id}" style="display:inline"><input type="hidden" name="status" value="in_progress"><button type="submit" class="btn secondary" style="font-size:0.75em;padding:3px 8px">Start</button></form>` : ''}
+              ${t.status === 'in_progress' ? `<form method="POST" action="/tasks/${t.id}/status?mind=${mind.id}" style="display:inline"><input type="hidden" name="status" value="done"><button type="submit" style="font-size:0.75em;padding:3px 8px;background:#4ade80;color:#000">Done</button></form>` : ''}
+              ${t.status !== 'done' && t.status !== 'cancelled' ? `<form method="POST" action="/tasks/${t.id}/status?mind=${mind.id}" style="display:inline"><input type="hidden" name="status" value="cancelled"><button type="submit" class="btn secondary" style="font-size:0.75em;padding:3px 8px">Cancel</button></form>` : ''}
+              ${t.status === 'done' || t.status === 'cancelled' ? `<form method="POST" action="/tasks/${t.id}/status?mind=${mind.id}" style="display:inline"><input type="hidden" name="status" value="pending"><button type="submit" class="btn secondary" style="font-size:0.75em;padding:3px 8px">Reopen</button></form>` : ''}
+              <a class="btn secondary" href="/tasks/${t.id}/edit?mind=${mind.id}" style="font-size:0.75em;padding:3px 8px">Edit</a>
+              <form method="POST" action="/tasks/${t.id}/delete?mind=${mind.id}" style="display:inline" onsubmit="return confirm('Delete this task?')">
+                <button type="submit" class="danger" style="font-size:0.75em;padding:3px 8px">Del</button>
+              </form>
+            </div>
+          </div>
+        </div>
+      `).join('');
+
+    return reply.type('text/html').send(shell('Agent Tasks', `
+      <h1>📋 Agent Tasks</h1>
+      <div class="grid2" style="grid-template-columns:1fr 1fr 1fr;margin-bottom:16px">
+        <div class="card" style="text-align:center"><strong style="color:#fbbf24">${pending}</strong><br><span class="muted" style="font-size:0.85em">Pending</span></div>
+        <div class="card" style="text-align:center"><strong style="color:#7c9cff">${inProgress}</strong><br><span class="muted" style="font-size:0.85em">In Progress</span></div>
+        <div class="card" style="text-align:center"><strong style="color:#4ade80">${done}</strong><br><span class="muted" style="font-size:0.85em">Done</span></div>
+      </div>
+      <form method="GET" action="/tasks" style="display:flex;gap:10px;margin-bottom:16px">
+        <select name="mind" style="width:auto">${mindSelect}</select>
+        <select name="status" style="width:auto">
+          <option value="" ${!statusFilter ? 'selected' : ''}>All statuses</option>
+          <option value="pending" ${statusFilter === 'pending' ? 'selected' : ''}>Pending</option>
+          <option value="in_progress" ${statusFilter === 'in_progress' ? 'selected' : ''}>In Progress</option>
+          <option value="done" ${statusFilter === 'done' ? 'selected' : ''}>Done</option>
+          <option value="cancelled" ${statusFilter === 'cancelled' ? 'selected' : ''}>Cancelled</option>
+        </select>
+        <button type="submit">Filter</button>
+      </form>
+      ${tasksHtml}
+      <h2>+ Add Task</h2>
+      <form method="POST" action="/tasks/new?mind=${mind.id}" style="max-width:600px">
+        <p><label>Title</label><input type="text" name="title" required></p>
+        <p><label>Description (optional)</label><textarea name="description" rows="2"></textarea></p>
+        <div style="display:flex;gap:12px">
+          <div style="flex:1"><label>Priority</label>
+            <select name="priority">
+              <option value="normal">Normal</option>
+              <option value="critical">Critical</option>
+              <option value="high">High</option>
+              <option value="low">Low</option>
+            </select>
+          </div>
+          <div style="flex:1"><label>Due Date (optional)</label><input type="date" name="due_date"></div>
+        </div>
+        <p style="margin-top:12px"><button type="submit">Create Task</button></p>
+      </form>
+    `, userId));
+  });
+
+  // POST /tasks/new – Create task via form
+  app.post('/tasks/new', async (req, reply) => {
+    const userId = (req as any).userId;
+    const minds = listMinds(userId);
+    const mindId = (req.query as any).mind;
+    const mind = minds.find(m => m.id === mindId);
+    if (!mind) return reply.redirect('/dashboard', 303);
+
+    const body = req.body as any;
+    if (!body?.title) return reply.redirect(`/tasks?mind=${mindId}`, 303);
+
+    const { randomUUID } = await import('node:crypto');
+    const id = randomUUID();
+    const now = Math.floor(Date.now() / 1000);
+    const dueAt = body.due_date ? Math.floor(new Date(body.due_date).getTime() / 1000) : null;
+
+    db.prepare('INSERT INTO agent_tasks (id, mind_id, title, description, status, priority, due_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(id, mind.id, body.title.trim(), body.description?.trim() || null, 'pending', body.priority || 'normal', dueAt, now, now);
+    return reply.redirect(`/tasks?mind=${mindId}`, 303);
+  });
+
+  // POST /tasks/:id/status – Change task status
+  app.post<{ Params: { id: string } }>('/tasks/:id/status', async (req, reply) => {
+    const userId = (req as any).userId;
+    const minds = listMinds(userId);
+    const mindId = (req.query as any).mind;
+    const mind = minds.find(m => m.id === mindId);
+    if (!mind) return reply.redirect('/dashboard', 303);
+
+    const body = req.body as any;
+    const newStatus = body?.status;
+    if (!['pending', 'in_progress', 'done', 'cancelled'].includes(newStatus)) {
+      return reply.redirect(`/tasks?mind=${mindId}`, 303);
+    }
+
+    const now = Math.floor(Date.now() / 1000);
+    const completedAt = newStatus === 'done' ? now : null;
+    db.prepare('UPDATE agent_tasks SET status = ?, updated_at = ?, completed_at = COALESCE(?, completed_at) WHERE id = ? AND mind_id = ?')
+      .run(newStatus, now, completedAt, req.params.id, mind.id);
+    return reply.redirect(`/tasks?mind=${mindId}`, 303);
+  });
+
+  // GET /tasks/:id/edit – Edit task form
+  app.get<{ Params: { id: string } }>('/tasks/:id/edit', async (req, reply) => {
+    const userId = (req as any).userId;
+    const minds = listMinds(userId);
+    const mindId = (req.query as any).mind;
+    const mind = minds.find(m => m.id === mindId);
+    if (!mind) return reply.redirect('/dashboard', 303);
+
+    const task = db.prepare('SELECT * FROM agent_tasks WHERE id = ? AND mind_id = ?').get(req.params.id, mind.id) as any;
+    if (!task) return reply.type('text/html').send(shell('Error', '<div class="card err">Task not found.</div>', userId));
+
+    const dueDate = task.due_at ? new Date(task.due_at * 1000).toISOString().slice(0, 10) : '';
+
+    return reply.type('text/html').send(shell('Edit Task', `
+      <h1>Edit Task</h1>
+      <form method="POST" action="/tasks/${task.id}/update?mind=${mind.id}" style="max-width:600px">
+        <p><label>Title</label><input type="text" name="title" value="${escapeHtml(task.title)}" required></p>
+        <p><label>Description</label><textarea name="description" rows="3">${escapeHtml(task.description || '')}</textarea></p>
+        <div style="display:flex;gap:12px">
+          <div style="flex:1"><label>Priority</label>
+            <select name="priority">
+              ${['critical','high','normal','low'].map(p => `<option value="${p}" ${task.priority === p ? 'selected' : ''}>${p}</option>`).join('')}
+            </select>
+          </div>
+          <div style="flex:1"><label>Status</label>
+            <select name="status">
+              ${['pending','in_progress','done','cancelled'].map(s => `<option value="${s}" ${task.status === s ? 'selected' : ''}>${s}</option>`).join('')}
+            </select>
+          </div>
+          <div style="flex:1"><label>Due Date</label><input type="date" name="due_date" value="${dueDate}"></div>
+        </div>
+        <p style="margin-top:12px">
+          <button type="submit">Update</button>
+          <a class="btn secondary" href="/tasks?mind=${mind.id}">Cancel</a>
+        </p>
+      </form>
+    `, userId));
+  });
+
+  // POST /tasks/:id/update – Save edited task
+  app.post<{ Params: { id: string } }>('/tasks/:id/update', async (req, reply) => {
+    const userId = (req as any).userId;
+    const minds = listMinds(userId);
+    const mindId = (req.query as any).mind;
+    const mind = minds.find(m => m.id === mindId);
+    if (!mind) return reply.redirect('/dashboard', 303);
+
+    const body = req.body as any;
+    const now = Math.floor(Date.now() / 1000);
+    const dueAt = body.due_date ? Math.floor(new Date(body.due_date).getTime() / 1000) : null;
+    const completedAt = body.status === 'done' ? now : null;
+
+    db.prepare('UPDATE agent_tasks SET title = ?, description = ?, priority = ?, status = ?, due_at = ?, updated_at = ?, completed_at = COALESCE(?, completed_at) WHERE id = ? AND mind_id = ?')
+      .run(body.title?.trim(), body.description?.trim() || null, body.priority || 'normal', body.status || 'pending', dueAt, now, completedAt, req.params.id, mind.id);
+    return reply.redirect(`/tasks?mind=${mindId}`, 303);
+  });
+
+  // POST /tasks/:id/delete – Delete task
+  app.post<{ Params: { id: string } }>('/tasks/:id/delete', async (req, reply) => {
+    const userId = (req as any).userId;
+    const minds = listMinds(userId);
+    const mindId = (req.query as any).mind;
+    const mind = minds.find(m => m.id === mindId);
+    if (!mind) return reply.redirect('/dashboard', 303);
+
+    db.prepare('DELETE FROM agent_tasks WHERE id = ? AND mind_id = ?').run(req.params.id, mind.id);
+    return reply.redirect(`/tasks?mind=${mindId}`, 303);
   });
 
   // ===== Forgot Password =====
