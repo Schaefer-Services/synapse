@@ -259,4 +259,119 @@ export default async function (app: FastifyInstance) {
     return reply.send({ status: 'deleted', key: req.params.key });
   });
 
+  // ===================================================================
+  // GET-based alternatives for LLMs without POST/DELETE capability
+  // (e.g. DeepSeek "open" tool — can only open URLs, no custom headers)
+  // These endpoints use ?key=MIND_KEY for auth and query params for data.
+  // All original POST/DELETE endpoints remain fully functional.
+  // ===================================================================
+
+  // GET /cron/create – Create cron via GET (alternative to POST /cron)
+  // Query params: ?key=MIND_KEY&name=task+name&schedule=60&endpoint=https://...
+  app.get('/cron/create', async (req, reply) => {
+    const ok = await requireMind(req, reply);
+    if (!ok) return;
+    const mind = (req as any).mind;
+
+    const query = req.query as any;
+    if (!query?.name || !query?.schedule || !query?.endpoint) {
+      return reply.code(400).send({
+        error: 'missing_params',
+        message: 'Use ?name=...&schedule=...&endpoint=... (required). Optional: &method=GET&headers_json={"Authorization":"Bearer ..."}&body=...',
+      });
+    }
+
+    const data: any = {
+      name: query.name,
+      schedule: query.schedule,
+      endpoint: query.endpoint,
+      method: query.method || 'GET',
+      headers: query.headers_json ? JSON.parse(query.headers_json) : {},
+      body: query.body || undefined,
+    };
+
+    const parsed = CronSchema.safeParse(data);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'invalid_params', details: parsed.error.flatten() });
+    }
+
+    const id = randomUUID();
+    const now = Math.floor(Date.now() / 1000);
+    const nextRun = parseSchedule(parsed.data.schedule, now);
+
+    db.prepare(`INSERT INTO cron_jobs (id, mind_id, name, schedule, endpoint, method, headers, body, next_run, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(id, mind.id, parsed.data.name, parsed.data.schedule, parsed.data.endpoint,
+           parsed.data.method || 'GET', JSON.stringify(parsed.data.headers || {}),
+           parsed.data.body || null, nextRun, now);
+
+    return reply.send({
+      status: 'created',
+      id,
+      name: parsed.data.name,
+      schedule: parsed.data.schedule,
+      next_run: nextRun,
+      hint: '🕐 Task scheduled. It will run automatically. Poll GET /cron to check status.',
+    });
+  });
+
+  // GET /cron/:id/delete – Delete cron via GET (alternative to DELETE /cron/:id)
+  app.get<{ Params: { id: string } }>('/cron/:id/delete', async (req, reply) => {
+    const ok = await requireMind(req, reply);
+    if (!ok) return;
+    const mind = (req as any).mind;
+
+    const result = db.prepare('DELETE FROM cron_jobs WHERE id = ? AND mind_id = ?').run(req.params.id, mind.id);
+    if (result.changes === 0) return reply.code(404).send({ error: 'not_found' });
+    return reply.send({ status: 'deleted', id: req.params.id });
+  });
+
+  // GET /cron/:id/toggle – Toggle cron via GET (alternative to POST /cron/:id/toggle)
+  app.get<{ Params: { id: string } }>('/cron/:id/toggle', async (req, reply) => {
+    const ok = await requireMind(req, reply);
+    if (!ok) return;
+    const mind = (req as any).mind;
+
+    const job = db.prepare('SELECT enabled FROM cron_jobs WHERE id = ? AND mind_id = ?').get(req.params.id, mind.id) as any;
+    if (!job) return reply.code(404).send({ error: 'not_found' });
+
+    const newEnabled = job.enabled ? 0 : 1;
+    db.prepare('UPDATE cron_jobs SET enabled = ? WHERE id = ?').run(newEnabled, req.params.id);
+    return reply.send({ status: 'toggled', id: req.params.id, enabled: !!newEnabled });
+  });
+
+  // GET /var/set – Set variable via GET (alternative to POST /var)
+  // Query params: ?key=MIND_KEY&var_key=my+key&value=my+value
+  app.get('/var/set', async (req, reply) => {
+    const ok = await requireMind(req, reply);
+    if (!ok) return;
+    const mind = (req as any).mind;
+
+    const query = req.query as any;
+    if (!query?.var_key) {
+      return reply.code(400).send({
+        error: 'missing_params',
+        message: 'Use ?var_key=my+key&value=my+value (var_key required, value optional)',
+      });
+    }
+
+    const now = Math.floor(Date.now() / 1000);
+    db.prepare(`INSERT INTO variables (mind_id, key, value, updated_at) VALUES (?, ?, ?, ?)
+                ON CONFLICT(mind_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`)
+      .run(mind.id, query.var_key, query.value ?? null, now);
+
+    return reply.send({ status: 'set', key: query.var_key });
+  });
+
+  // GET /var/:key/delete – Delete variable via GET (alternative to DELETE /var/:key)
+  app.get<{ Params: { key: string } }>('/var/:key/delete', async (req, reply) => {
+    const ok = await requireMind(req, reply);
+    if (!ok) return;
+    const mind = (req as any).mind;
+
+    const result = db.prepare('DELETE FROM variables WHERE mind_id = ? AND key = ?').run(mind.id, req.params.key);
+    if (result.changes === 0) return reply.code(404).send({ error: 'not_found' });
+    return reply.send({ status: 'deleted', key: req.params.key });
+  });
+
 }

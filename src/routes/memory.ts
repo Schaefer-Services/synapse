@@ -166,4 +166,87 @@ export default async function (app: FastifyInstance) {
     return reply.send({ status: 'deleted', id: req.params.id });
   });
 
+  // ===================================================================
+  // GET-based alternatives for LLMs without POST/PUT/DELETE capability
+  // (e.g. DeepSeek "open" tool — can only open URLs, no custom headers)
+  // These endpoints use ?key=MIND_KEY for auth and query params for data.
+  // All original POST/PUT/DELETE endpoints remain fully functional.
+  // ===================================================================
+
+  // GET /memory/store – Store memory via GET (alternative to POST /memory)
+  // Query params: ?key=MIND_KEY&category=fact&content=text&tags=tag1,tag2&priority=normal&memory_key=optional-upsert-key
+  app.get('/memory/store', async (req, reply) => {
+    const ok = await requireMind(req, reply);
+    if (!ok) return;
+    const mind = (req as any).mind;
+
+    const query = req.query as any;
+
+    // Remove auth param before processing
+    const content = (query.content || '').trim();
+    if (!content) {
+      return reply.code(400).send({
+        error: 'missing_content',
+        message: 'Use ?content=your+memory+text (required). Also: &category=fact&memory_key=optional&priority=normal&tags=tag1,tag2',
+      });
+    }
+
+    const data = {
+      category: query.category || 'note',
+      key: query.memory_key || undefined,  // 'key' is reserved for auth, use memory_key
+      content,
+      tags: query.tags ? query.tags.split(',').map((t: string) => t.trim()).filter(Boolean) : [],
+      priority: query.priority || 'normal',
+      expires_at: query.expires_at ? parseInt(query.expires_at) : undefined,
+    };
+
+    const parsed = StoreSchema.safeParse(data);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'invalid_params', details: parsed.error.flatten() });
+    }
+
+    try {
+      const result = storeMemory(mind.id, parsed.data);
+      return reply.send({ status: result.updated ? 'updated' : 'stored', id: result.id, _meta: META_HINT });
+    } catch (e: any) {
+      return reply.code(400).send({ error: 'store_failed', message: e.message });
+    }
+  });
+
+  // GET /memory/:id/update – Update memory via GET (alternative to PUT /memory/:id)
+  // Query params: ?key=MIND_KEY&content=new+text&category=fact&priority=high&tags=tag1,tag2
+  app.get<{ Params: { id: string } }>('/memory/:id/update', async (req, reply) => {
+    const ok = await requireMind(req, reply);
+    if (!ok) return;
+    const mind = (req as any).mind;
+
+    const query = req.query as any;
+    const data: any = {};
+    if (query.content) data.content = query.content;
+    if (query.category) data.category = query.category;
+    if (query.priority) data.priority = query.priority;
+    if (query.tags) data.tags = query.tags.split(',').map((t: string) => t.trim()).filter(Boolean);
+
+    const parsed = UpdateSchema.safeParse(data);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'invalid_params', details: parsed.error.flatten() });
+    }
+
+    const result = updateMemory(mind.id, req.params.id, parsed.data);
+    if (!result) return reply.code(404).send({ error: 'not_found' });
+    return reply.send({ status: 'updated', id: req.params.id, _meta: META_HINT });
+  });
+
+  // GET /memory/:id/delete – Delete memory via GET (alternative to DELETE /memory/:id)
+  // Query params: ?key=MIND_KEY
+  app.get<{ Params: { id: string } }>('/memory/:id/delete', async (req, reply) => {
+    const ok = await requireMind(req, reply);
+    if (!ok) return;
+    const mind = (req as any).mind;
+
+    const deleted = deleteMemory(mind.id, req.params.id);
+    if (!deleted) return reply.code(404).send({ error: 'not_found' });
+    return reply.send({ status: 'deleted', id: req.params.id });
+  });
+
 }

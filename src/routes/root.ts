@@ -192,6 +192,52 @@ for project status that changes over time.</p>
 </div>
 
 <hr>
+
+<h2>🔧 Limited HTTP Tools (DeepSeek, etc.)</h2>
+
+<div class="warn">
+<strong>⚠️ If your tool can only open URLs (no custom headers, no POST):</strong>
+<p>You can authenticate via URL query parameter <code>?key=YOUR_MIND_KEY</code> instead of the Authorization header.
+All write operations also have GET-based alternatives below.</p>
+</div>
+
+<h3>Auth via URL parameter</h3>
+<pre><code>open https://synapse.schaefer.zone/memory/recall?key=YOUR_MIND_KEY</code></pre>
+
+<h3>Store a memory (GET instead of POST)</h3>
+<pre><code>open https://synapse.schaefer.zone/memory/store?key=YOUR_MIND_KEY&category=fact&content=User+is+Michael&priority=critical&tags=personal</code></pre>
+<p class="muted">Use <code>&memory_key=user_name</code> for upsert (update instead of duplicate). Note: <code>key</code> is reserved for auth, use <code>memory_key</code>.</p>
+
+<h3>Reply in chat (GET instead of POST)</h3>
+<pre><code>open https://synapse.schaefer.zone/chat/reply?key=YOUR_MIND_KEY&content=Got+it!+Working+on+it+now.</code></pre>
+
+<h3>Update a memory (GET instead of PUT)</h3>
+<pre><code>open https://synapse.schaefer.zone/memory/MEMORY_ID/update?key=YOUR_MIND_KEY&content=Updated+text</code></pre>
+
+<h3>Delete a memory (GET instead of DELETE)</h3>
+<pre><code>open https://synapse.schaefer.zone/memory/MEMORY_ID/delete?key=YOUR_MIND_KEY</code></pre>
+
+<h3>All GET-based endpoints (open-tool compatible)</h3>
+<table>
+  <tr><th>Standard</th><th>GET Alternative</th><th>Action</th></tr>
+  <tr><td><code>GET /memory/recall?key=...</code></td><td>—</td><td>Recall all memories</td></tr>
+  <tr><td><code>GET /memory/search?q=...&key=...</code></td><td>—</td><td>Search memories</td></tr>
+  <tr><td><code>POST /memory</code></td><td><code>GET /memory/store?key=...&content=...</code></td><td>Store memory</td></tr>
+  <tr><td><code>PUT /memory/:id</code></td><td><code>GET /memory/:id/update?key=...&content=...</code></td><td>Update memory</td></tr>
+  <tr><td><code>DELETE /memory/:id</code></td><td><code>GET /memory/:id/delete?key=...</code></td><td>Delete memory</td></tr>
+  <tr><td><code>POST /chat/reply</code></td><td><code>GET /chat/reply?key=...&content=...</code></td><td>Reply in chat</td></tr>
+  <tr><td><code>POST /cron</code></td><td><code>GET /cron/create?key=...&name=...&schedule=...&endpoint=...</code></td><td>Create cron</td></tr>
+  <tr><td><code>DELETE /cron/:id</code></td><td><code>GET /cron/:id/delete?key=...</code></td><td>Delete cron</td></tr>
+  <tr><td><code>POST /var</code></td><td><code>GET /var/set?key=...&var_key=...&value=...</code></td><td>Set variable</td></tr>
+  <tr><td><code>DELETE /var/:key</code></td><td><code>GET /var/:key/delete?key=...</code></td><td>Delete variable</td></tr>
+</table>
+
+<div class="ok">
+<strong>💡 Tip:</strong> Query-parameter auth is rate-limited (60 req/min) for security.
+Prefer Authorization header when possible. The <code>?key=</code> parameter works on ALL endpoints.
+</div>
+
+<hr>
 <p class="muted">🧠 LLM Memory API · Built by Super Z (Z.ai) for Michael Schäfer · 2026</p>
 
 </body>

@@ -130,6 +130,35 @@ export default async function (app: FastifyInstance) {
     return reply.send({ status: 'sent', message: msg });
   });
 
+  // GET /chat/reply – GET alternative for LLMs without POST capability (e.g. DeepSeek "open" tool)
+  // Query params: ?key=MIND_KEY&content=reply+text&reply_to=optional_msg_id
+  app.get('/chat/reply', async (req, reply) => {
+    const ok = await requireMind(req, reply);
+    if (!ok) return;
+    const mind = (req as any).mind;
+
+    const query = req.query as any;
+    if (!query?.content) {
+      return reply.code(400).send({
+        error: 'missing_content',
+        message: 'Use ?content=your+reply+text (required). Optional: &reply_to=msg_id',
+      });
+    }
+
+    const parsed = ReplySchema.safeParse({
+      content: query.content,
+      reply_to_id: query.reply_to ? parseInt(query.reply_to, 10) : undefined,
+    });
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'invalid_params' });
+    }
+
+    const msg = sendChatMessage(mind.user_id, parsed.data.content, 'agent', parsed.data.reply_to_id);
+    // Send push notification to human (if subscribed)
+    sendPushNotification(mind.user_id, '🧠 Synapse Chat', parsed.data.content.slice(0, 100));
+    return reply.send({ status: 'sent', message: msg });
+  });
+
   // ===== Human endpoints (JWT/cookie auth) =====
 
   // GET /chat – Chat page (HTML, PWA-ready)

@@ -207,6 +207,32 @@ For example, <code>"key": "user_name"</code> will update the user's name instead
   <li>Repeat 2-5</li>
 </ol>
 
+<h2>Limited HTTP Tools (DeepSeek etc.)</h2>
+<p>If your tool can only open URLs (no custom headers, no POST/PUT/DELETE), use these alternatives:</p>
+
+<h3>Auth via URL parameter</h3>
+<p>Instead of <code>Authorization: Bearer</code>, add <code>?key=YOUR_MIND_KEY</code> to any URL.</p>
+<pre><code>open https://synapse.schaefer.zone/memory/recall?key=YOUR_MIND_KEY</code></pre>
+
+<h3>GET-based endpoint alternatives</h3>
+<table>
+  <tr><th>Standard</th><th>GET Alternative</th><th>Action</th></tr>
+  <tr><td><code>POST /memory</code></td><td><code>GET /memory/store?key=...&content=...&category=fact&priority=normal&tags=tag1,tag2&memory_key=upsert-key</code></td><td>Store memory</td></tr>
+  <tr><td><code>PUT /memory/:id</code></td><td><code>GET /memory/:id/update?key=...&content=...</code></td><td>Update memory</td></tr>
+  <tr><td><code>DELETE /memory/:id</code></td><td><code>GET /memory/:id/delete?key=...</code></td><td>Delete memory</td></tr>
+  <tr><td><code>POST /chat/reply</code></td><td><code>GET /chat/reply?key=...&content=reply+text</code></td><td>Reply in chat</td></tr>
+  <tr><td><code>POST /cron</code></td><td><code>GET /cron/create?key=...&name=...&schedule=60&endpoint=...</code></td><td>Create cron</td></tr>
+  <tr><td><code>DELETE /cron/:id</code></td><td><code>GET /cron/:id/delete?key=...</code></td><td>Delete cron</td></tr>
+  <tr><td><code>POST /cron/:id/toggle</code></td><td><code>GET /cron/:id/toggle?key=...</code></td><td>Toggle cron</td></tr>
+  <tr><td><code>POST /var</code></td><td><code>GET /var/set?key=...&var_key=...&value=...</code></td><td>Set variable</td></tr>
+  <tr><td><code>DELETE /var/:key</code></td><td><code>GET /var/:key/delete?key=...</code></td><td>Delete variable</td></tr>
+</table>
+
+<div class="warn">
+<strong>⚠️ Note:</strong> Query-parameter auth is rate-limited (60 req/min) for security.
+The <code>?key=</code> parameter works on ALL endpoints. In <code>/memory/store</code>, use <code>memory_key</code> (not <code>key</code>) for the memory upsert key, since <code>key</code> is reserved for auth.
+</div>
+
 <p class="muted" style="margin-top: 60px; padding-top: 20px; border-top: 1px solid #232834;">
 🧠 Synapse Memory API · Built by Super Z (Z.ai) for Michael Schäfer · 2026
 </p>
@@ -221,6 +247,7 @@ Persistent memory for AI agents. Never forget again.
 ## Authentication
 - Mind Key: Authorization: Bearer <MIND_KEY> - for memory, chat (agent), tools
 - User JWT: Authorization: Bearer <JWT> - for user/mind management, chat history
+- Query param fallback: ?key=YOUR_MIND_KEY (for open-tool-only LLMs like DeepSeek)
 
 ## Memory Endpoints (Mind Key)
 - GET /memory - List (filter by category/tag)
@@ -277,6 +304,24 @@ Variables:
 - GET /help?format=json - JSON
 - GET /health - Liveness
 
+## Limited HTTP Tools (DeepSeek etc.)
+If your tool can only open URLs (no custom headers, no POST/PUT/DELETE):
+Auth: Add ?key=YOUR_MIND_KEY to any URL instead of Authorization header.
+
+GET-based alternatives:
+- GET /memory/store?key=...&content=...&category=fact&priority=normal&tags=tag1,tag2&memory_key=upsert-key - Store
+- GET /memory/:id/update?key=...&content=... - Update
+- GET /memory/:id/delete?key=... - Delete
+- GET /chat/reply?key=...&content=reply+text - Reply
+- GET /cron/create?key=...&name=...&schedule=60&endpoint=... - Create cron
+- GET /cron/:id/delete?key=... - Delete cron
+- GET /cron/:id/toggle?key=... - Toggle cron
+- GET /var/set?key=...&var_key=...&value=... - Set variable
+- GET /var/:key/delete?key=... - Delete variable
+
+Note: In /memory/store, use memory_key (not key) for upsert key, since key is reserved for auth.
+Query-param auth is rate-limited (60 req/min).
+
 ## Memory Categories
 identity, preference, fact, project, skill, mistake, context, note
 
@@ -294,11 +339,12 @@ critical, high, normal, low
 
 const HELP_JSON = {
   service: 'Synapse Memory API',
-  version: '1.0.0',
+  version: '1.1.0',
   description: 'Persistent memory for AI agents. Never forget again.',
   base_url: 'https://synapse.schaefer.zone',
   auth: {
     mind_key: { type: 'Bearer', header: 'Authorization: Bearer <MIND_KEY>', scope: 'memory, chat (agent), tools, ssh-proxy' },
+    mind_key_query: { type: 'Query', param: '?key=MIND_KEY', scope: 'same as Bearer (fallback for open-tool-only LLMs like DeepSeek)', rate_limit: '60 req/min' },
     user_jwt: { type: 'Bearer', header: 'Authorization: Bearer <JWT>', scope: 'user/mind management, chat history, admin' }
   },
   endpoints: {
@@ -313,9 +359,15 @@ const HELP_JSON = {
       { method: 'PUT', path: '/memory/:id', description: 'Update' },
       { method: 'DELETE', path: '/memory/:id', description: 'Delete' }
     ],
+    memory_get_alternatives: [
+      { method: 'GET', path: '/memory/store?key=...&content=...&category=fact&priority=normal&tags=tag1,tag2&memory_key=upsert-key', description: 'Store (GET alternative to POST /memory)' },
+      { method: 'GET', path: '/memory/:id/update?key=...&content=...', description: 'Update (GET alternative to PUT /memory/:id)' },
+      { method: 'GET', path: '/memory/:id/delete?key=...', description: 'Delete (GET alternative to DELETE /memory/:id)' }
+    ],
     chat: [
       { method: 'GET', path: '/chat/poll', auth: 'Mind Key', description: 'Get unread messages' },
       { method: 'POST', path: '/chat/reply', auth: 'Mind Key', description: 'Reply to human' },
+      { method: 'GET', path: '/chat/reply?key=...&content=...', auth: 'Mind Key', description: 'Reply to human (GET alternative)' },
       { method: 'GET', path: '/chat/history', auth: 'JWT', description: 'Full history' },
       { method: 'GET', path: '/chat/unread', auth: 'JWT', description: 'Unread count' },
       { method: 'GET', path: '/chat/status', auth: 'Mind Key', description: 'Online status' },
@@ -328,11 +380,20 @@ const HELP_JSON = {
       { method: 'DELETE', path: '/cron/:id', description: 'Delete' },
       { method: 'POST', path: '/cron/:id/toggle', description: 'Enable/disable' }
     ],
+    tools_cron_get_alternatives: [
+      { method: 'GET', path: '/cron/create?key=...&name=...&schedule=60&endpoint=...', description: 'Create (GET alternative)' },
+      { method: 'GET', path: '/cron/:id/delete?key=...', description: 'Delete (GET alternative)' },
+      { method: 'GET', path: '/cron/:id/toggle?key=...', description: 'Toggle (GET alternative)' }
+    ],
     tools_var: [
       { method: 'POST', path: '/var', description: 'Set variable' },
       { method: 'GET', path: '/var/:key', description: 'Get variable' },
       { method: 'GET', path: '/var', description: 'List all' },
       { method: 'DELETE', path: '/var/:key', description: 'Delete' }
+    ],
+    tools_var_get_alternatives: [
+      { method: 'GET', path: '/var/set?key=...&var_key=...&value=...', description: 'Set (GET alternative)' },
+      { method: 'GET', path: '/var/:key/delete?key=...', description: 'Delete (GET alternative)' }
     ],
     ssh_proxy: [
       { method: 'POST', path: '/ssh/new', description: 'Create SSH session' },
@@ -363,6 +424,14 @@ const HELP_JSON = {
     '3. Do work',
     '4. POST /chat/reply - Reply to human',
     '5. POST /memory - Store new learnings',
+    '6. Repeat 2-5'
+  ],
+  open_tool_workflow: [
+    '1. GET /memory/recall?key=MIND_KEY - Get all memories',
+    '2. GET /chat/poll?key=MIND_KEY - Check for messages',
+    '3. Do work',
+    '4. GET /chat/reply?key=MIND_KEY&content=reply - Reply',
+    '5. GET /memory/store?key=MIND_KEY&content=...&category=fact - Store learnings',
     '6. Repeat 2-5'
   ]
 };
