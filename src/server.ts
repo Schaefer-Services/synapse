@@ -58,6 +58,11 @@ app.get('/health', async () => {
   };
 });
 
+// /status redirects to /health (conventional alias)
+app.get('/status', async (_req, reply) => {
+  return reply.redirect('/health', 307);
+});
+
 // User/auth routes (public: register, login; JWT-protected: minds)
 await app.register(userRoute);
 
