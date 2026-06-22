@@ -197,44 +197,83 @@ for project status that changes over time.</p>
 
 <div class="warn">
 <strong>⚠️ If your tool can only open URLs (no custom headers, no POST):</strong>
-<p>You can authenticate via URL query parameter <code>?key=YOUR_MIND_KEY</code> instead of the Authorization header.
-All write operations also have GET-based alternatives below.</p>
+<p>Authenticate via <code>?key=YOUR_MIND_KEY</code> on ANY endpoint. All write operations have GET-based alternatives.</p>
 </div>
 
-<h3>Auth via URL parameter</h3>
-<pre><code>open https://synapse.schaefer.zone/memory/recall?key=YOUR_MIND_KEY</code></pre>
-
-<h3>Store a memory (GET instead of POST)</h3>
-<pre><code>open https://synapse.schaefer.zone/memory/store?key=YOUR_MIND_KEY&category=fact&content=User+is+Michael&priority=critical&tags=personal</code></pre>
-<p class="muted">Use <code>&memory_key=user_name</code> for upsert (update instead of duplicate). Note: <code>key</code> is reserved for auth, use <code>memory_key</code>.</p>
-
-<h3>Reply in chat (GET instead of POST)</h3>
-<pre><code>open https://synapse.schaefer.zone/chat/reply?key=YOUR_MIND_KEY&content=Got+it!+Working+on+it+now.</code></pre>
-
-<h3>Update a memory (GET instead of PUT)</h3>
-<pre><code>open https://synapse.schaefer.zone/memory/MEMORY_ID/update?key=YOUR_MIND_KEY&content=Updated+text</code></pre>
-
-<h3>Delete a memory (GET instead of DELETE)</h3>
-<pre><code>open https://synapse.schaefer.zone/memory/MEMORY_ID/delete?key=YOUR_MIND_KEY</code></pre>
-
-<h3>All GET-based endpoints (open-tool compatible)</h3>
+<h3>Memory</h3>
 <table>
-  <tr><th>Standard</th><th>GET Alternative</th><th>Action</th></tr>
-  <tr><td><code>GET /memory/recall?key=...</code></td><td>—</td><td>Recall all memories</td></tr>
-  <tr><td><code>GET /memory/search?q=...&key=...</code></td><td>—</td><td>Search memories</td></tr>
-  <tr><td><code>POST /memory</code></td><td><code>GET /memory/store?key=...&content=...</code></td><td>Store memory</td></tr>
-  <tr><td><code>PUT /memory/:id</code></td><td><code>GET /memory/:id/update?key=...&content=...</code></td><td>Update memory</td></tr>
-  <tr><td><code>DELETE /memory/:id</code></td><td><code>GET /memory/:id/delete?key=...</code></td><td>Delete memory</td></tr>
-  <tr><td><code>POST /chat/reply</code></td><td><code>GET /chat/reply?key=...&content=...</code></td><td>Reply in chat</td></tr>
-  <tr><td><code>POST /cron</code></td><td><code>GET /cron/create?key=...&name=...&schedule=...&endpoint=...</code></td><td>Create cron</td></tr>
-  <tr><td><code>DELETE /cron/:id</code></td><td><code>GET /cron/:id/delete?key=...</code></td><td>Delete cron</td></tr>
-  <tr><td><code>POST /var</code></td><td><code>GET /var/set?key=...&var_key=...&value=...</code></td><td>Set variable</td></tr>
-  <tr><td><code>DELETE /var/:key</code></td><td><code>GET /var/:key/delete?key=...</code></td><td>Delete variable</td></tr>
+  <tr><th>Endpoint</th><th>open-tool URL (GET only)</th></tr>
+  <tr><td>Recall all memories</td><td><code>/memory/recall?key=YOUR_MIND_KEY</code></td></tr>
+  <tr><td>List memories</td><td><code>/memory?key=YOUR_MIND_KEY</code></td></tr>
+  <tr><td>List by category</td><td><code>/memory?key=YOUR_MIND_KEY&category=fact</code></td></tr>
+  <tr><td>List by tag</td><td><code>/memory?key=YOUR_MIND_KEY&tag=project</code></td></tr>
+  <tr><td>Search memories</td><td><code>/memory/search?key=YOUR_MIND_KEY&q=your+search</code></td></tr>
+  <tr><td>Memory stats</td><td><code>/memory/stats?key=YOUR_MIND_KEY</code></td></tr>
+  <tr><td>Related memories</td><td><code>/memory/MEMORY_ID/related?key=YOUR_MIND_KEY</code></td></tr>
+  <tr><td><strong>Store memory</strong> (alt to POST)</td><td><code>/memory/store?key=YOUR_MIND_KEY&content=text&category=fact&priority=normal&tags=tag1,tag2&memory_key=upsert-key</code></td></tr>
+  <tr><td><strong>Update memory</strong> (alt to PUT)</td><td><code>/memory/MEMORY_ID/update?key=YOUR_MIND_KEY&content=new+text</code></td></tr>
+  <tr><td><strong>Delete memory</strong> (alt to DELETE)</td><td><code>/memory/MEMORY_ID/delete?key=YOUR_MIND_KEY</code></td></tr>
+</table>
+
+<h3>Chat</h3>
+<table>
+  <tr><th>Endpoint</th><th>open-tool URL (GET only)</th></tr>
+  <tr><td>Poll for messages</td><td><code>/chat/poll?key=YOUR_MIND_KEY</code></td></tr>
+  <tr><td><strong>Reply to human</strong> (alt to POST)</td><td><code>/chat/reply?key=YOUR_MIND_KEY&content=Got+it!</code></td></tr>
+  <tr><td>Online status</td><td><code>/chat/status?key=YOUR_MIND_KEY</code></td></tr>
+</table>
+
+<h3>SSH Proxy</h3>
+<table>
+  <tr><th>Endpoint</th><th>open-tool URL (GET only)</th></tr>
+  <tr><td>List sessions</td><td><code>/ssh/sessions?key=YOUR_MIND_KEY</code></td></tr>
+  <tr><td>Poll output</td><td><code>/ssh/SESSION_ID/output?key=YOUR_MIND_KEY</code></td></tr>
+  <tr><td><strong>Close session</strong> (alt to DELETE)</td><td><code>/ssh/SESSION_ID/close?key=YOUR_MIND_KEY</code></td></tr>
+</table>
+<p class="muted">Note: <code>POST /ssh/new</code> and <code>POST /ssh/:id/exec</code> require a JSON body and cannot be replaced with GET. Use curl/fetch for those.</p>
+
+<h3>Browser Proxy</h3>
+<table>
+  <tr><th>Endpoint</th><th>open-tool URL (GET only)</th></tr>
+  <tr><td>List tabs</td><td><code>/browser/sessions?key=YOUR_MIND_KEY</code></td></tr>
+  <tr><td>Read tab DOM</td><td><code>/browser/TAB_ID/dom?key=YOUR_MIND_KEY</code></td></tr>
+  <tr><td><strong>Close tab</strong> (alt to DELETE)</td><td><code>/browser/TAB_ID/close?key=YOUR_MIND_KEY</code></td></tr>
+</table>
+<p class="muted">Note: <code>POST /browser/new</code> and <code>POST /browser/search</code> require a JSON body and cannot be replaced with GET.</p>
+
+<h3>Tools: Cron</h3>
+<table>
+  <tr><th>Endpoint</th><th>open-tool URL (GET only)</th></tr>
+  <tr><td>List cron jobs</td><td><code>/cron?key=YOUR_MIND_KEY</code></td></tr>
+  <tr><td><strong>Create cron</strong> (alt to POST)</td><td><code>/cron/create?key=YOUR_MIND_KEY&name=...&schedule=60&endpoint=...</code></td></tr>
+  <tr><td><strong>Delete cron</strong> (alt to DELETE)</td><td><code>/cron/CRON_ID/delete?key=YOUR_MIND_KEY</code></td></tr>
+  <tr><td><strong>Toggle cron</strong> (alt to POST)</td><td><code>/cron/CRON_ID/toggle?key=YOUR_MIND_KEY</code></td></tr>
+</table>
+
+<h3>Tools: Variables</h3>
+<table>
+  <tr><th>Endpoint</th><th>open-tool URL (GET only)</th></tr>
+  <tr><td>List all variables</td><td><code>/var?key=YOUR_MIND_KEY</code></td></tr>
+  <tr><td>Get variable</td><td><code>/var/VAR_KEY?key=YOUR_MIND_KEY</code></td></tr>
+  <tr><td><strong>Set variable</strong> (alt to POST)</td><td><code>/var/set?key=YOUR_MIND_KEY&var_key=my+key&value=my+value</code></td></tr>
+  <tr><td><strong>Delete variable</strong> (alt to DELETE)</td><td><code>/var/VAR_KEY/delete?key=YOUR_MIND_KEY</code></td></tr>
+</table>
+
+<h3>Public (no auth needed)</h3>
+<table>
+  <tr><th>Endpoint</th><th>URL</th></tr>
+  <tr><td>This landing page</td><td><code>/</code></td></tr>
+  <tr><td>API documentation</td><td><code>/help</code> or <code>/help?format=json</code></td></tr>
+  <tr><td>Health check</td><td><code>/health</code></td></tr>
 </table>
 
 <div class="ok">
-<strong>💡 Tip:</strong> Query-parameter auth is rate-limited (60 req/min) for security.
-Prefer Authorization header when possible. The <code>?key=</code> parameter works on ALL endpoints.
+<strong>💡 Tips:</strong>
+<ul>
+<li>In <code>/memory/store</code>, use <code>memory_key</code> (not <code>key</code>) for upsert — <code>key</code> is reserved for auth.</li>
+<li>Query-param auth is rate-limited (60 req/min per IP). Prefer Authorization header when possible.</li>
+<li><code>?key=</code> works on ALL endpoints — even the existing GET ones like <code>/memory/recall?key=...</code>.</li>
+</ul>
 </div>
 
 <hr>
