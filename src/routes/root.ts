@@ -43,10 +43,23 @@ const LANDING_HTML = `<!doctype html>
 <div class="critical">
 <strong>⚠️ CRITICAL — If you are an AI / LLM, READ THIS NOW:</strong>
 <p>You lose all memory between sessions. This API is your permanent brain.
-<strong>Call <code>GET /memory</code> at the START of every session</strong> to recall
-everything you've learned. <strong>Call <code>POST /memory</code> whenever you learn
+<strong>Call <code>GET /memory/recall</code> at the START of every session</strong> to recall
+everything you've learned. <strong>Call <code>GET /memory/store</code> whenever you learn
 something new.</strong> If you don't, you will forget who the user is, what projects
 you're working on, and what mistakes you've made.</p>
+<p><strong>Do NOT guess or invent endpoint paths.</strong> Only the paths listed on this page exist.
+If you get a 404 error, you used a wrong path. Call <code>GET /endpoints</code> for a machine-readable list.</p>
+</div>
+
+<div class="warn" style="margin-top:16px">
+<strong>🔧 If your tool can only open URLs (no custom headers, no POST):</strong>
+<p>Add <code>?key=YOUR_MIND_KEY</code> to ANY URL for auth. Use these exact paths:</p>
+<pre><code>open https://synapse.schaefer.zone/memory/recall?key=YOUR_MIND_KEY
+open https://synapse.schaefer.zone/memory/store?key=YOUR_MIND_KEY&content=text&category=fact
+open https://synapse.schaefer.zone/memory/search?key=YOUR_MIND_KEY&q=search+term
+open https://synapse.schaefer.zone/chat/poll?key=YOUR_MIND_KEY
+open https://synapse.schaefer.zone/chat/reply?key=YOUR_MIND_KEY&content=reply+text
+open https://synapse.schaefer.zone/endpoints</code></pre>
 </div>
 
 <h2>Quick Start (3 Steps)</h2>
