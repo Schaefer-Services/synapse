@@ -59,6 +59,9 @@ Poll <code>GET /chat/poll</code> every 10-30 seconds to receive messages from yo
   <tr><td><span class="method GET">GET</span></td><td><code>/memory/search?q=...</code></td><td>Full-text search (FTS5)</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/memory/stats</code></td><td>Statistics (counts by category/priority)</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/memory/:id/related</code></td><td>Related memories (by tag association)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/memory/by-tag?tag=...</code></td><td>Filter memories by tag (explicit alias)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/memory/diff?since=epoch</code></td><td>Incremental sync (only changes since timestamp)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/memory/bulk-delete</code></td><td>Bulk delete (?tag=, ?category=, ?older_than=)</td></tr>
   <tr><td><span class="method POST">POST</span></td><td><code>/memory</code></td><td>Store new memory (or update if key exists)</td></tr>
   <tr><td><span class="method POST">POST</span></td><td><code>/memory/sync</code></td><td>Bulk sync (send all, get diff)</td></tr>
   <tr><td><span class="method PUT">PUT</span></td><td><code>/memory/:id</code></td><td>Update specific memory</td></tr>
@@ -99,7 +102,7 @@ curl -H "Authorization: Bearer $MIND_KEY" \\
   <tr><th>Method</th><th>Path</th><th>Auth</th><th>Description</th></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/chat/poll</code></td><td>Mind Key</td><td><strong>Get unread messages</strong> (auto-marks as read)</td></tr>
   <tr><td><span class="method POST">POST</span></td><td><code>/chat/reply</code></td><td>Mind Key</td><td>Reply to human</td></tr>
-  <tr><td><span class="method GET">GET</span></td><td><code>/chat/history?limit=N</code></td><td>JWT</td><td>Full chat history</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/chat/history?limit=N</code></td><td>Mind Key or JWT</td><td>Full chat history</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/chat/unread</code></td><td>JWT</td><td>Unread count</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/chat/status</code></td><td>Mind Key</td><td>Online status</td></tr>
   <tr><td><span class="method POST">POST</span></td><td><code>/chat/send</code></td><td>JWT</td><td>Human sends message</td></tr>
@@ -117,8 +120,8 @@ curl -X POST -H "Authorization: Bearer $MIND_KEY" \\
   -d '{"content":"Got it! Working on it now."}' \\
   https://synapse.schaefer.zone/chat/reply</code></pre>
 
-<h2>Tools: Cron + Variables (Mind Key auth)</h2>
-<p>Scheduler for autonomous tasks + persistent variables.</p>
+<h2>Tools: Cron + Variables + Utility (Mind Key auth)</h2>
+<p>Scheduler for autonomous tasks + persistent variables + utility tools.</p>
 <table>
   <tr><th>Method</th><th>Path</th><th>Description</th></tr>
   <tr><td><span class="method POST">POST</span></td><td><code>/cron</code></td><td>Create scheduled task</td></tr>
@@ -129,6 +132,24 @@ curl -X POST -H "Authorization: Bearer $MIND_KEY" \\
   <tr><td><span class="method GET">GET</span></td><td><code>/var/:key</code></td><td>Get variable</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/var</code></td><td>List all variables</td></tr>
   <tr><td><span class="method DELETE">DELETE</span></td><td><code>/var/:key</code></td><td>Delete variable</td></tr>
+</table>
+
+<h3>Utility Tools (no auth required)</h3>
+<table>
+  <tr><th>Method</th><th>Path</th><th>Description</th></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/tools/time</code></td><td>Server time, timezone, UTC offset</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/tools/calc?expr=(10+5)*3</code></td><td>Safe calculator</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/tools/random?type=uuid</code></td><td>Random UUID/int/float/hex/alpha</td></tr>
+</table>
+
+<h3>Agent Tasks (Mind Key auth)</h3>
+<table>
+  <tr><th>Method</th><th>Path</th><th>Description</th></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/mind/tasks</code></td><td>List all tasks (?status=pending|done)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/mind/task?title=...</code></td><td>Create task via GET</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/mind/task</code></td><td>Create task via POST (JSON body)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/mind/task/:id/complete</code></td><td>Mark task as done</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/mind/task/:id/delete</code></td><td>Delete a task</td></tr>
 </table>
 
 <h3>Cron Example</h3>
@@ -168,6 +189,7 @@ curl -X POST -H "Authorization: Bearer $MIND_KEY" \\
   <tr><td><span class="method GET">GET</span></td><td><code>/help?format=text</code></td><td>Plain text version</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/help?format=json</code></td><td>JSON version</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/health</code></td><td>Liveness check</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/openapi.json</code></td><td>OpenAPI 3.0 specification</td></tr>
 </table>
 
 <h2>Memory Categories</h2>
@@ -220,12 +242,19 @@ For example, <code>"key": "user_name"</code> will update the user's name instead
   <tr><td><code>POST /memory</code></td><td><code>GET /memory/store?key=...&content=...&category=fact&priority=normal&tags=tag1,tag2&memory_key=upsert-key</code></td><td>Store memory</td></tr>
   <tr><td><code>PUT /memory/:id</code></td><td><code>GET /memory/:id/update?key=...&content=...</code></td><td>Update memory</td></tr>
   <tr><td><code>DELETE /memory/:id</code></td><td><code>GET /memory/:id/delete?key=...</code></td><td>Delete memory</td></tr>
+  <tr><td>—</td><td><code>GET /memory/bulk-delete?key=...&tag=...</code></td><td>Bulk delete memories</td></tr>
+  <tr><td>—</td><td><code>GET /memory/by-tag?key=...&tag=...</code></td><td>Filter by tag</td></tr>
+  <tr><td>—</td><td><code>GET /memory/diff?key=...&since=epoch</code></td><td>Incremental sync</td></tr>
   <tr><td><code>POST /chat/reply</code></td><td><code>GET /chat/reply?key=...&content=reply+text</code></td><td>Reply in chat</td></tr>
+  <tr><td>—</td><td><code>GET /chat/history?key=...</code></td><td>Chat history</td></tr>
   <tr><td><code>POST /cron</code></td><td><code>GET /cron/create?key=...&name=...&schedule=60&endpoint=...</code></td><td>Create cron</td></tr>
   <tr><td><code>DELETE /cron/:id</code></td><td><code>GET /cron/:id/delete?key=...</code></td><td>Delete cron</td></tr>
   <tr><td><code>POST /cron/:id/toggle</code></td><td><code>GET /cron/:id/toggle?key=...</code></td><td>Toggle cron</td></tr>
   <tr><td><code>POST /var</code></td><td><code>GET /var/set?key=...&var_key=...&value=...</code></td><td>Set variable</td></tr>
   <tr><td><code>DELETE /var/:key</code></td><td><code>GET /var/:key/delete?key=...</code></td><td>Delete variable</td></tr>
+  <tr><td>—</td><td><code>GET /mind/task?key=...&title=...</code></td><td>Create task</td></tr>
+  <tr><td>—</td><td><code>GET /mind/task/:id/complete?key=...</code></td><td>Complete task</td></tr>
+  <tr><td>—</td><td><code>GET /mind/task/:id/delete?key=...</code></td><td>Delete task</td></tr>
 </table>
 
 <div class="warn">
@@ -255,6 +284,9 @@ Persistent memory for AI agents. Never forget again.
 - GET /memory/search?q=... - Full-text search (FTS5)
 - GET /memory/stats - Statistics
 - GET /memory/:id/related - Related memories
+- GET /memory/by-tag?tag=... - Filter by tag (explicit alias)
+- GET /memory/diff?since=epoch - Incremental sync (changes since timestamp)
+- GET /memory/bulk-delete - Bulk delete (?tag=, ?category=, ?older_than=)
 - POST /memory - Store new (or update if key exists)
 - POST /memory/sync - Bulk sync
 - PUT /memory/:id - Update
@@ -263,7 +295,7 @@ Persistent memory for AI agents. Never forget again.
 ## Chat Endpoints
 - GET /chat/poll (Mind Key) - Get unread messages
 - POST /chat/reply (Mind Key) - Reply to human
-- GET /chat/history?limit=N (JWT) - Full history
+- GET /chat/history?limit=N (Mind Key or JWT) - Full history
 - GET /chat/unread (JWT) - Unread count
 - GET /chat/status (Mind Key) - Online status
 - POST /chat/send (JWT) - Human sends
@@ -281,6 +313,18 @@ Variables:
 - GET /var/:key - Get
 - GET /var - List
 - DELETE /var/:key - Delete
+
+Utility (no auth):
+- GET /tools/time - Server time + timezone
+- GET /tools/calc?expr=... - Safe calculator
+- GET /tools/random?type=uuid - Random values
+
+Agent Tasks:
+- GET /mind/tasks - List all tasks
+- GET /mind/task?title=... - Create task via GET
+- POST /mind/task - Create task via POST
+- GET /mind/task/:id/complete - Mark task done
+- GET /mind/task/:id/delete - Delete task
 
 ## SSH Proxy Gateway (Mind Key)
 - POST /ssh/new - Create session
@@ -303,6 +347,7 @@ Variables:
 - GET /help?format=text - Plain text
 - GET /help?format=json - JSON
 - GET /health - Liveness
+- GET /openapi.json - OpenAPI 3.0 specification
 
 ## Limited HTTP Tools (DeepSeek etc.)
 If your tool can only open URLs (no custom headers, no POST/PUT/DELETE):
@@ -312,12 +357,18 @@ GET-based alternatives:
 - GET /memory/store?key=...&content=...&category=fact&priority=normal&tags=tag1,tag2&memory_key=upsert-key - Store
 - GET /memory/:id/update?key=...&content=... - Update
 - GET /memory/:id/delete?key=... - Delete
+- GET /memory/bulk-delete?key=...&tag=... - Bulk delete
+- GET /memory/by-tag?key=...&tag=... - Filter by tag
+- GET /memory/diff?key=...&since=epoch - Incremental sync
 - GET /chat/reply?key=...&content=reply+text - Reply
 - GET /cron/create?key=...&name=...&schedule=60&endpoint=... - Create cron
 - GET /cron/:id/delete?key=... - Delete cron
 - GET /cron/:id/toggle?key=... - Toggle cron
 - GET /var/set?key=...&var_key=...&value=... - Set variable
 - GET /var/:key/delete?key=... - Delete variable
+- GET /mind/task?key=...&title=... - Create task
+- GET /mind/task/:id/complete?key=... - Complete task
+- GET /mind/task/:id/delete?key=... - Delete task
 
 Note: In /memory/store, use memory_key (not key) for upsert key, since key is reserved for auth.
 Query-param auth is rate-limited (60 req/min).
@@ -339,7 +390,7 @@ critical, high, normal, low
 
 const HELP_JSON = {
   service: 'Synapse Memory API',
-  version: '1.1.0',
+  version: '1.2.0',
   description: 'Persistent memory for AI agents. Never forget again.',
   base_url: 'https://synapse.schaefer.zone',
   auth: {
@@ -354,6 +405,9 @@ const HELP_JSON = {
       { method: 'GET', path: '/memory/search?q=...', description: 'Full-text search' },
       { method: 'GET', path: '/memory/stats', description: 'Statistics' },
       { method: 'GET', path: '/memory/:id/related', description: 'Related by tags' },
+      { method: 'GET', path: '/memory/by-tag?tag=...', description: 'Filter by tag (explicit alias)' },
+      { method: 'GET', path: '/memory/diff?since=epoch', description: 'Incremental sync (changes since timestamp)' },
+      { method: 'GET', path: '/memory/bulk-delete', description: 'Bulk delete (?tag=, ?category=, ?older_than=)' },
       { method: 'POST', path: '/memory', description: 'Store new (or update if key exists)' },
       { method: 'POST', path: '/memory/sync', description: 'Bulk sync' },
       { method: 'PUT', path: '/memory/:id', description: 'Update' },
@@ -362,17 +416,32 @@ const HELP_JSON = {
     memory_get_alternatives: [
       { method: 'GET', path: '/memory/store?key=...&content=...&category=fact&priority=normal&tags=tag1,tag2&memory_key=upsert-key', description: 'Store (GET alternative to POST /memory)' },
       { method: 'GET', path: '/memory/:id/update?key=...&content=...', description: 'Update (GET alternative to PUT /memory/:id)' },
-      { method: 'GET', path: '/memory/:id/delete?key=...', description: 'Delete (GET alternative to DELETE /memory/:id)' }
+      { method: 'GET', path: '/memory/:id/delete?key=...', description: 'Delete (GET alternative to DELETE /memory/:id)' },
+      { method: 'GET', path: '/memory/bulk-delete?key=...&tag=...', description: 'Bulk delete by tag/category/age' },
+      { method: 'GET', path: '/memory/by-tag?key=...&tag=...', description: 'Filter by tag (explicit alias)' },
+      { method: 'GET', path: '/memory/diff?key=...&since=epoch', description: 'Incremental sync' }
     ],
     chat: [
       { method: 'GET', path: '/chat/poll', auth: 'Mind Key', description: 'Get unread messages' },
       { method: 'POST', path: '/chat/reply', auth: 'Mind Key', description: 'Reply to human' },
       { method: 'GET', path: '/chat/reply?key=...&content=...', auth: 'Mind Key', description: 'Reply to human (GET alternative)' },
-      { method: 'GET', path: '/chat/history', auth: 'JWT', description: 'Full history' },
+      { method: 'GET', path: '/chat/history', auth: 'Mind Key or JWT', description: 'Full history' },
       { method: 'GET', path: '/chat/unread', auth: 'JWT', description: 'Unread count' },
       { method: 'GET', path: '/chat/status', auth: 'Mind Key', description: 'Online status' },
       { method: 'POST', path: '/chat/send', auth: 'JWT', description: 'Human sends' },
       { method: 'GET', path: '/chat', auth: 'JWT', description: 'Chat web UI' }
+    ],
+    tools_utility: [
+      { method: 'GET', path: '/tools/time', description: 'Server time + timezone (no auth)' },
+      { method: 'GET', path: '/tools/calc?expr=...', description: 'Safe calculator (no auth)' },
+      { method: 'GET', path: '/tools/random?type=uuid', description: 'Random values (no auth)' },
+    ],
+    mind_tasks: [
+      { method: 'GET', path: '/mind/tasks', description: 'List all tasks (?status=)' },
+      { method: 'GET', path: '/mind/task?title=...', description: 'Create task via GET' },
+      { method: 'POST', path: '/mind/task', description: 'Create task via POST' },
+      { method: 'GET', path: '/mind/task/:id/complete', description: 'Mark task done' },
+      { method: 'GET', path: '/mind/task/:id/delete', description: 'Delete task' },
     ],
     tools_cron: [
       { method: 'POST', path: '/cron', description: 'Create task' },
@@ -413,7 +482,8 @@ const HELP_JSON = {
     public: [
       { method: 'GET', path: '/', description: 'Landing page' },
       { method: 'GET', path: '/help', description: 'This documentation' },
-      { method: 'GET', path: '/health', description: 'Liveness check' }
+      { method: 'GET', path: '/health', description: 'Liveness check' },
+      { method: 'GET', path: '/openapi.json', description: 'OpenAPI 3.0 specification' }
     ]
   },
   memory_categories: ['identity', 'preference', 'fact', 'project', 'skill', 'mistake', 'context', 'note'],
@@ -432,7 +502,8 @@ const HELP_JSON = {
     '3. Do work',
     '4. GET /chat/reply?key=MIND_KEY&content=reply - Reply',
     '5. GET /memory/store?key=MIND_KEY&content=...&category=fact - Store learnings',
-    '6. Repeat 2-5'
+    '6. GET /mind/task?key=MIND_KEY&title=... - Create tasks',
+    '7. Repeat 2-6'
   ]
 };
 

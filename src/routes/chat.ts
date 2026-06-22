@@ -671,10 +671,11 @@ export default async function (app: FastifyInstance) {
   });
 
   // GET /chat/history?since=ID&limit=N&q=searchterm
+  // Dual-auth: accepts Mind Key OR JWT (for both LLMs and human users)
   app.get('/chat/history', async (req, reply) => {
-    const ok = await requireUser(req, reply);
-    if (!ok) return;
-    const userId = (req as any).userId;
+    const result = await requireMindOrUser(req, reply);
+    if (!result) return;
+    const userId = result.userId;
     const q = (req.query as any).q;
     if (q) {
       const messages = searchChatMessages(userId, q, 100);
@@ -696,7 +697,7 @@ export default async function (app: FastifyInstance) {
       return { messages, count: messages.length, query: q };
     }
     const sinceId = parseInt((req.query as any).since || '0', 10);
-    const limit = parseInt((req.query as any).limit || '100', 10);
+    const limit = Math.min(parseInt((req.query as any).limit || '50', 10), 200);
     const messages = getChatHistory(userId, limit, sinceId);
     // Attach files
     const { db } = await import('../db/index.js');

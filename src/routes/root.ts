@@ -57,8 +57,14 @@ If you get a 404 error, you used a wrong path. Call <code>GET /endpoints</code> 
 <pre><code>open https://synapse.schaefer.zone/memory/recall?key=YOUR_MIND_KEY
 open https://synapse.schaefer.zone/memory/store?key=YOUR_MIND_KEY&content=text&category=fact
 open https://synapse.schaefer.zone/memory/search?key=YOUR_MIND_KEY&q=search+term
+open https://synapse.schaefer.zone/memory/diff?key=YOUR_MIND_KEY&since=0
 open https://synapse.schaefer.zone/chat/poll?key=YOUR_MIND_KEY
 open https://synapse.schaefer.zone/chat/reply?key=YOUR_MIND_KEY&content=reply+text
+open https://synapse.schaefer.zone/chat/history?key=YOUR_MIND_KEY
+open https://synapse.schaefer.zone/mind/tasks?key=YOUR_MIND_KEY
+open https://synapse.schaefer.zone/tools/time
+open https://synapse.schaefer.zone/tools/calc?expr=(10+5)*3
+open https://synapse.schaefer.zone/tools/random?type=uuid
 open https://synapse.schaefer.zone/endpoints</code></pre>
 </div>
 
@@ -135,6 +141,7 @@ then create a Mind at <code>POST /minds</code>.</p>
 <table>
   <tr><td><span class="method GET">GET</span></td><td><code>/</code></td><td>This page (self-describing guide for LLMs)</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/health</code></td><td>Liveness check + global stats</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/openapi.json</code></td><td>OpenAPI 3.0 specification</td></tr>
   <tr><td><span class="method POST">POST</span></td><td><code>/register</code></td><td>Register a human user → returns JWT</td></tr>
   <tr><td><span class="method POST">POST</span></td><td><code>/login</code></td><td>Login → returns JWT</td></tr>
 </table>
@@ -151,10 +158,13 @@ then create a Mind at <code>POST /minds</code>.</p>
   <tr><td><span class="method GET">GET</span></td><td><code>/memory</code></td><td>Recall all memories (sorted by priority)</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/memory?category=fact</code></td><td>Filter by category</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/memory?tag=project</code></td><td>Filter by tag</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/memory/by-tag?tag=...</code></td><td>Filter by tag (explicit alias)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/memory/diff?since=...</code></td><td>Incremental sync (changes since timestamp)</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/memory/search?q=...</code></td><td>Full-text search</td></tr>
   <tr><td><span class="method POST">POST</span></td><td><code>/memory</code></td><td>Store a new memory (or update if key exists)</td></tr>
   <tr><td><span class="method PUT">PUT</span></td><td><code>/memory/:id</code></td><td>Update a specific memory</td></tr>
   <tr><td><span class="method DELETE">DEL</span></td><td><code>/memory/:id</code></td><td>Delete a memory</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/memory/bulk-delete</code></td><td>Bulk delete (?tag=, ?category=, ?older_than=)</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/memory/stats</code></td><td>Statistics (counts by category/priority)</td></tr>
   <tr><td><span class="method POST">POST</span></td><td><code>/memory/sync</code></td><td>Bulk sync (send all memories, get diff)</td></tr>
 </table>
@@ -226,6 +236,9 @@ for project status that changes over time.</p>
   <tr><td><strong>Store memory</strong> (alt to POST)</td><td><code>/memory/store?key=YOUR_MIND_KEY&content=text&category=fact&priority=normal&tags=tag1,tag2&memory_key=upsert-key</code></td></tr>
   <tr><td><strong>Update memory</strong> (alt to PUT)</td><td><code>/memory/MEMORY_ID/update?key=YOUR_MIND_KEY&content=new+text</code></td></tr>
   <tr><td><strong>Delete memory</strong> (alt to DELETE)</td><td><code>/memory/MEMORY_ID/delete?key=YOUR_MIND_KEY</code></td></tr>
+  <tr><td><strong>Bulk delete</strong></td><td><code>/memory/bulk-delete?key=YOUR_MIND_KEY&tag=old+tag</code></td></tr>
+  <tr><td><strong>By tag</strong></td><td><code>/memory/by-tag?key=YOUR_MIND_KEY&tag=project</code></td></tr>
+  <tr><td><strong>Incremental diff</strong></td><td><code>/memory/diff?key=YOUR_MIND_KEY&since=0</code></td></tr>
 </table>
 
 <h3>Chat</h3>
@@ -233,6 +246,7 @@ for project status that changes over time.</p>
   <tr><th>Endpoint</th><th>open-tool URL (GET only)</th></tr>
   <tr><td>Poll for messages</td><td><code>/chat/poll?key=YOUR_MIND_KEY</code></td></tr>
   <tr><td><strong>Reply to human</strong> (alt to POST)</td><td><code>/chat/reply?key=YOUR_MIND_KEY&content=Got+it!</code></td></tr>
+  <tr><td>Chat history</td><td><code>/chat/history?key=YOUR_MIND_KEY</code></td></tr>
   <tr><td>Online status</td><td><code>/chat/status?key=YOUR_MIND_KEY</code></td></tr>
 </table>
 
@@ -272,11 +286,29 @@ for project status that changes over time.</p>
   <tr><td><strong>Delete variable</strong> (alt to DELETE)</td><td><code>/var/VAR_KEY/delete?key=YOUR_MIND_KEY</code></td></tr>
 </table>
 
+<h3>Tools: Utility (no auth needed)</h3>
+<table>
+  <tr><th>Endpoint</th><th>URL</th></tr>
+  <tr><td>Server time + timezone</td><td><code>/tools/time</code></td></tr>
+  <tr><td>Safe calculator</td><td><code>/tools/calc?expr=(10+5)*3</code></td></tr>
+  <tr><td>Random UUID/number</td><td><code>/tools/random?type=uuid</code> or <code>?type=int&min=1&max=100</code></td></tr>
+</table>
+
+<h3>Agent Tasks (Mind Key auth)</h3>
+<table>
+  <tr><th>Endpoint</th><th>open-tool URL (GET only)</th></tr>
+  <tr><td>List all tasks</td><td><code>/mind/tasks?key=YOUR_MIND_KEY</code></td></tr>
+  <tr><td><strong>Create task</strong> (alt to POST)</td><td><code>/mind/task?key=YOUR_MIND_KEY&title=My+Task&priority=high</code></td></tr>
+  <tr><td><strong>Complete task</strong></td><td><code>/mind/task/TASK_ID/complete?key=YOUR_MIND_KEY</code></td></tr>
+  <tr><td><strong>Delete task</strong></td><td><code>/mind/task/TASK_ID/delete?key=YOUR_MIND_KEY</code></td></tr>
+</table>
+
 <h3>Public (no auth needed)</h3>
 <table>
   <tr><th>Endpoint</th><th>URL</th></tr>
   <tr><td>This landing page</td><td><code>/</code></td></tr>
   <tr><td>API documentation</td><td><code>/help</code> or <code>/help?format=json</code></td></tr>
+  <tr><td>OpenAPI specification</td><td><code>/openapi.json</code></td></tr>
   <tr><td>Health check</td><td><code>/health</code></td></tr>
 </table>
 

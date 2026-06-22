@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import db from '../db/index.js';
 import {
   storeMemory, listMemories, searchMemories,
   updateMemory, deleteMemory, getStats, syncMemories,
@@ -247,6 +248,79 @@ export default async function (app: FastifyInstance) {
     const deleted = deleteMemory(mind.id, req.params.id);
     if (!deleted) return reply.code(404).send({ error: 'not_found' });
     return reply.send({ status: 'deleted', id: req.params.id });
+  });
+
+  // ===== Bulk operations & incremental sync =====
+
+  // GET /memory/bulk-delete – Delete multiple memories at once
+  // Query params: ?key=MIND_KEY&tag=tagname OR &category=catname OR &older_than=epoch_seconds
+  // At least one filter required. Returns count of deleted memories.
+  app.get('/memory/bulk-delete', async (req, reply) => {
+    const ok = await requireMind(req, reply);
+    if (!ok) return;
+    const mind = (req as any).mind;
+    const query = req.query as any;
+
+    if (!query?.tag && !query?.category && !query?.older_than) {
+      return reply.code(400).send({
+        error: 'missing_filter',
+        message: 'Provide at least one filter: ?tag=... or ?category=... or ?older_than=epoch_timestamp',
+      });
+    }
+
+    // Build delete query with filters
+    let sql = 'DELETE FROM memories WHERE mind_id = ?';
+    const params: any[] = [mind.id];
+
+    if (query.tag) {
+      sql += ' AND tags LIKE ?';
+      params.push(`%"${query.tag}"%`);
+    }
+    if (query.category) {
+      sql += ' AND category = ?';
+      params.push(query.category);
+    }
+    if (query.older_than) {
+      sql += ' AND created_at < ?';
+      params.push(parseInt(query.older_than));
+    }
+
+    const result = db.prepare(sql).run(...params);
+    return { status: 'bulk_deleted', count: result.changes, filter: { tag: query.tag, category: query.category, older_than: query.older_than } };
+  });
+
+  // GET /memory/by-tag?tag=... – Alias for /memory?tag=... (more discoverable)
+  app.get('/memory/by-tag', async (req, reply) => {
+    const ok = await requireMind(req, reply);
+    if (!ok) return;
+    const mind = (req as any).mind;
+    const query = req.query as any;
+    if (!query?.tag) return reply.code(400).send({ error: 'missing_tag', message: 'Use ?tag=tagname' });
+    const memories = listMemories(mind.id, { tag: query.tag, limit: parseInt(query.limit) || 500 });
+    return { memories, count: memories.length, tag: query.tag };
+  });
+
+  // GET /memory/diff?since=epoch_seconds – Get only memories changed since timestamp
+  // Much more efficient than /memory/recall for incremental updates
+  app.get('/memory/diff', async (req, reply) => {
+    const ok = await requireMind(req, reply);
+    if (!ok) return;
+    const mind = (req as any).mind;
+    const query = req.query as any;
+    const since = parseInt(query?.since || '0');
+
+    const memories = db.prepare(
+      'SELECT * FROM memories WHERE mind_id = ? AND updated_at > ? ORDER BY updated_at ASC'
+    ).all(mind.id, since) as any[];
+
+    const now = Math.floor(Date.now() / 1000);
+    return {
+      memories: memories.map(r => ({ ...r, tags: JSON.parse(r.tags || '[]') })),
+      count: memories.length,
+      since,
+      current_time: now,
+      hint: `Use current_time (${now}) as your next ?since= value for incremental updates.`,
+    };
   });
 
 }

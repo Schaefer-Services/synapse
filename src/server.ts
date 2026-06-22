@@ -83,7 +83,7 @@ await app.register(adminRoute);
 // Machine-readable list of ALL valid endpoints for LLMs that guess paths
 const VALID_ENDPOINTS = {
   service: 'Synapse Memory API',
-  version: '1.1.0',
+  version: '1.2.0',
   base_url: 'https://synapse.schaefer.zone',
   auth_method: 'Authorization: Bearer YOUR_MIND_KEY OR ?key=YOUR_MIND_KEY',
   warning: 'ONLY the endpoints listed below exist. All other paths return 404. Do NOT guess or invent paths.',
@@ -95,6 +95,7 @@ const VALID_ENDPOINTS = {
       { method: 'GET', path: '/help?format=json', description: 'API docs as JSON' },
       { method: 'GET', path: '/help?format=text', description: 'API docs as plain text' },
       { method: 'GET', path: '/health', description: 'Liveness check' },
+      { method: 'GET', path: '/openapi.json', description: 'OpenAPI 3.0 specification' },
       { method: 'POST', path: '/register', description: 'Register user' },
       { method: 'POST', path: '/login', description: 'Login' },
     ],
@@ -104,6 +105,9 @@ const VALID_ENDPOINTS = {
       { method: 'GET', path: '/memory/search', description: 'Search memories (?q=search+term)' },
       { method: 'GET', path: '/memory/stats', description: 'Memory statistics' },
       { method: 'GET', path: '/memory/:id/related', description: 'Related memories by tags' },
+      { method: 'GET', path: '/memory/by-tag', description: 'Filter memories by tag (?tag=tagname)' },
+      { method: 'GET', path: '/memory/diff', description: 'Incremental sync (?since=epoch_seconds)' },
+      { method: 'GET', path: '/memory/bulk-delete', description: 'Bulk delete (?tag= or ?category= or ?older_than=)' },
       { method: 'POST', path: '/memory', description: 'Store new memory (JSON body)' },
       { method: 'GET', path: '/memory/store', description: 'Store memory via GET (?content=&category=&tags=&priority=&memory_key=)' },
       { method: 'POST', path: '/memory/sync', description: 'Bulk sync (JSON body)' },
@@ -116,6 +120,7 @@ const VALID_ENDPOINTS = {
       { method: 'GET', path: '/chat/poll', description: 'Poll for human messages (auto-marks read)' },
       { method: 'POST', path: '/chat/reply', description: 'Reply to human (JSON body: {content})' },
       { method: 'GET', path: '/chat/reply', description: 'Reply via GET (?content=reply+text)' },
+      { method: 'GET', path: '/chat/history', description: 'Chat history (Mind Key or JWT auth, ?limit=&since=)' },
       { method: 'GET', path: '/chat/status', description: 'Agent online status' },
     ],
     tools_cron: [
@@ -135,6 +140,18 @@ const VALID_ENDPOINTS = {
       { method: 'DELETE', path: '/var/:key', description: 'Delete variable' },
       { method: 'GET', path: '/var/:key/delete', description: 'Delete variable via GET' },
     ],
+    tools_utility: [
+      { method: 'GET', path: '/tools/time', description: 'Server time + timezone (no auth)' },
+      { method: 'GET', path: '/tools/calc', description: 'Safe calculator (?expr=(10+5)*3, no auth)' },
+      { method: 'GET', path: '/tools/random', description: 'Random values (?type=uuid|int|float|hex|alpha, no auth)' },
+    ],
+    mind_tasks: [
+      { method: 'GET', path: '/mind/tasks', description: 'List all tasks (?status=pending|done)' },
+      { method: 'GET', path: '/mind/task', description: 'Create task via GET (?title=&description=&priority=)' },
+      { method: 'POST', path: '/mind/task', description: 'Create task via POST (JSON body)' },
+      { method: 'GET', path: '/mind/task/:id/complete', description: 'Mark task as done' },
+      { method: 'GET', path: '/mind/task/:id/delete', description: 'Delete a task' },
+    ],
     ssh_proxy: [
       { method: 'POST', path: '/ssh/new', description: 'Create SSH session (JSON body: {host, username, privateKey})' },
       { method: 'POST', path: '/ssh/:id/exec', description: 'Execute command (JSON body: {command})' },
@@ -149,6 +166,7 @@ const VALID_ENDPOINTS = {
       { method: 'POST', path: '/browser/new', description: 'Open browser tab (JSON body: {url})' },
       { method: 'GET', path: '/browser/new', description: 'Open tab via GET (?url=https://...)' },
       { method: 'GET', path: '/browser/:id/dom', description: 'Get tab DOM content' },
+      { method: 'GET', path: '/browser/fetch', description: 'Fetch URL & extract text (?url=https://...)' },
       { method: 'GET', path: '/browser/sessions', description: 'List open browser tabs' },
       { method: 'DELETE', path: '/browser/:id', description: 'Close browser tab' },
       { method: 'GET', path: '/browser/:id/close', description: 'Close browser tab via GET' },
@@ -186,6 +204,165 @@ app.get('/endpoints', async (req, reply) => {
     return reply.type('text/plain').send(lines.join('\n'));
   }
   return reply.send(VALID_ENDPOINTS);
+});
+
+// ===== OpenAPI 3.0 Specification =====
+app.get('/openapi.json', async () => {
+  return {
+    openapi: '3.0.3',
+    info: {
+      title: 'Synapse Memory API',
+      version: '1.2.0',
+      description: 'Persistent memory for AI agents. Never forget again. Provides memory storage, chat, scheduled tasks, variables, and proxy services for SSH and web browsing.',
+      contact: { name: 'Synapse API Support' },
+    },
+    servers: [{ url: 'https://synapse.schaefer.zone', description: 'Production' }],
+    components: {
+      securitySchemes: {
+        Bearer: { type: 'http', scheme: 'bearer', description: 'Mind Key or JWT token' },
+        QueryKey: { type: 'apiKey', in: 'query', name: 'key', description: 'Mind Key as query param (rate-limited)' },
+      },
+      schemas: {
+        Error: { type: 'object', properties: { error: { type: 'string' }, message: { type: 'string' } }, required: ['error'] },
+        Memory: {
+          type: 'object',
+          properties: {
+            id: { type: 'string', format: 'uuid' },
+            category: { type: 'string', enum: ['identity', 'preference', 'fact', 'project', 'skill', 'mistake', 'context', 'note'] },
+            key: { type: 'string', nullable: true, description: 'Optional unique key for upsert' },
+            content: { type: 'string', maxLength: 50000 },
+            tags: { type: 'array', items: { type: 'string' }, maxItems: 20 },
+            priority: { type: 'string', enum: ['critical', 'high', 'normal', 'low'], default: 'normal' },
+            created_at: { type: 'integer', description: 'Unix epoch seconds' },
+            updated_at: { type: 'integer', description: 'Unix epoch seconds' },
+            expires_at: { type: 'integer', nullable: true, description: 'Unix epoch seconds, null = never' },
+          },
+        },
+        MemoryStore: {
+          type: 'object',
+          required: ['category', 'content'],
+          properties: {
+            category: { type: 'string', enum: ['identity', 'preference', 'fact', 'project', 'skill', 'mistake', 'context', 'note'] },
+            key: { type: 'string', maxLength: 200 },
+            content: { type: 'string', minLength: 1, maxLength: 50000 },
+            tags: { type: 'array', items: { type: 'string', maxLength: 100 }, maxItems: 20 },
+            priority: { type: 'string', enum: ['critical', 'high', 'normal', 'low'] },
+            expires_at: { type: 'integer', nullable: true },
+          },
+        },
+        ChatMessage: {
+          type: 'object',
+          properties: {
+            id: { type: 'integer' },
+            role: { type: 'string', enum: ['human', 'agent'] },
+            content: { type: 'string' },
+            created_at: { type: 'integer' },
+            read_at: { type: 'integer', nullable: true },
+            reply_to_id: { type: 'integer', nullable: true },
+          },
+        },
+        CronJob: {
+          type: 'object',
+          properties: {
+            id: { type: 'string', format: 'uuid' },
+            name: { type: 'string' },
+            schedule: { type: 'string', description: 'Cron syntax or interval seconds' },
+            endpoint: { type: 'string', format: 'uri' },
+            method: { type: 'string', enum: ['GET', 'POST', 'PUT', 'DELETE'] },
+            enabled: { type: 'boolean' },
+            last_run: { type: 'integer', nullable: true },
+            next_run: { type: 'integer' },
+            run_count: { type: 'integer' },
+          },
+        },
+        Variable: {
+          type: 'object',
+          properties: { key: { type: 'string' }, value: { type: 'string', nullable: true }, updated_at: { type: 'integer' } },
+        },
+        AgentTask: {
+          type: 'object',
+          properties: {
+            id: { type: 'string', format: 'uuid' },
+            title: { type: 'string' },
+            description: { type: 'string', nullable: true },
+            status: { type: 'string', enum: ['pending', 'in_progress', 'done', 'cancelled'] },
+            priority: { type: 'string', enum: ['critical', 'high', 'normal', 'low'] },
+            due_at: { type: 'integer', nullable: true },
+            created_at: { type: 'integer' },
+            updated_at: { type: 'integer' },
+            completed_at: { type: 'integer', nullable: true },
+          },
+        },
+      },
+    },
+    paths: {
+      '/': { get: { summary: 'Landing page', description: 'Self-describing guide for LLMs', responses: { '200': { description: 'HTML landing page' } } } },
+      '/health': { get: { summary: 'Liveness check', tags: ['public'], responses: { '200': { description: 'OK with stats' } } } },
+      '/endpoints': { get: { summary: 'Endpoint discovery', tags: ['public'], parameters: [{ name: 'format', in: 'query', schema: { type: 'string', enum: ['json', 'text'] } }], responses: { '200': { description: 'List of valid endpoints' } } } },
+      '/help': { get: { summary: 'API documentation', tags: ['public'], parameters: [{ name: 'format', in: 'query', schema: { type: 'string', enum: ['html', 'json', 'text'] } }], responses: { '200': { description: 'API documentation' } } } },
+      '/openapi.json': { get: { summary: 'OpenAPI 3.0 specification', tags: ['public'], responses: { '200': { description: 'OpenAPI JSON' } } } },
+      '/register': { post: { summary: 'Register user', tags: ['auth'], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['email', 'password'], properties: { email: { type: 'string', format: 'email' }, password: { type: 'string', minLength: 6 }, display_name: { type: 'string' } } } } } }, responses: { '200': { description: 'User created + JWT' }, '400': { description: 'Validation error' } } } },
+      '/login': { post: { summary: 'Login', tags: ['auth'], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['email', 'password'], properties: { email: { type: 'string' }, password: { type: 'string' } } } } } }, responses: { '200': { description: 'JWT token' }, '401': { description: 'Invalid credentials' } } } },
+      '/memory': {
+        get: { summary: 'List memories', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['memory'], parameters: [{ name: 'category', in: 'query', schema: { type: 'string' } }, { name: 'tag', in: 'query', schema: { type: 'string' } }, { name: 'limit', in: 'query', schema: { type: 'integer', default: 500 } }, { name: 'offset', in: 'query', schema: { type: 'integer', default: 0 } }], responses: { '200': { description: 'List of memories' } } },
+        post: { summary: 'Store memory', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['memory'], requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/MemoryStore' } } } }, responses: { '200': { description: 'Memory stored' }, '400': { description: 'Validation error' } } },
+      },
+      '/memory/recall': { get: { summary: 'Get ALL memories as LLM prompt', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['memory'], responses: { '200': { description: 'Plain text memory prompt' } } } },
+      '/memory/search': { get: { summary: 'Search memories', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['memory'], parameters: [{ name: 'q', in: 'query', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Search results' } } } },
+      '/memory/stats': { get: { summary: 'Memory statistics', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['memory'], responses: { '200': { description: 'Stats by category and priority' } } } },
+      '/memory/by-tag': { get: { summary: 'Filter memories by tag', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['memory'], parameters: [{ name: 'tag', in: 'query', required: true, schema: { type: 'string' } }, { name: 'limit', in: 'query', schema: { type: 'integer' } }], responses: { '200': { description: 'Filtered memories' } } } },
+      '/memory/diff': { get: { summary: 'Incremental sync', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['memory'], parameters: [{ name: 'since', in: 'query', schema: { type: 'integer', description: 'Unix epoch seconds' } }], responses: { '200': { description: 'Changed memories since timestamp' } } } },
+      '/memory/bulk-delete': { get: { summary: 'Bulk delete memories', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['memory'], parameters: [{ name: 'tag', in: 'query', schema: { type: 'string' } }, { name: 'category', in: 'query', schema: { type: 'string' } }, { name: 'older_than', in: 'query', schema: { type: 'integer', description: 'Unix epoch seconds' } }], responses: { '200': { description: 'Count of deleted memories' } } } },
+      '/memory/store': { get: { summary: 'Store memory via GET', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['memory'], parameters: [{ name: 'content', in: 'query', required: true, schema: { type: 'string' } }, { name: 'category', in: 'query', schema: { type: 'string' } }, { name: 'tags', in: 'query', schema: { type: 'string', description: 'Comma-separated' } }, { name: 'priority', in: 'query', schema: { type: 'string' } }, { name: 'memory_key', in: 'query', schema: { type: 'string' } }], responses: { '200': { description: 'Memory stored' } } } },
+      '/memory/sync': { post: { summary: 'Bulk sync memories', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['memory'], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['memories'], properties: { memories: { type: 'array', items: { $ref: '#/components/schemas/MemoryStore' }, maxItems: 1000 } } } } } }, responses: { '200': { description: 'Sync result' } } } },
+      '/memory/{id}': { put: { summary: 'Update memory', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['memory'], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], requestBody: { content: { 'application/json': { schema: { $ref: '#/components/schemas/MemoryStore' } } } }, responses: { '200': { description: 'Updated' }, '404': { description: 'Not found' } } }, delete: { summary: 'Delete memory', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['memory'], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Deleted' }, '404': { description: 'Not found' } } } },
+      '/memory/{id}/related': { get: { summary: 'Related memories', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['memory'], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Related memories by tag' } } } },
+      '/memory/{id}/update': { get: { summary: 'Update memory via GET', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['memory'], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { name: 'content', in: 'query', schema: { type: 'string' } }, { name: 'category', in: 'query', schema: { type: 'string' } }, { name: 'priority', in: 'query', schema: { type: 'string' } }, { name: 'tags', in: 'query', schema: { type: 'string' } }], responses: { '200': { description: 'Updated' } } } },
+      '/memory/{id}/delete': { get: { summary: 'Delete memory via GET', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['memory'], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Deleted' } } } },
+      '/chat/poll': { get: { summary: 'Poll for human messages', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['chat'], parameters: [{ name: 'since', in: 'query', schema: { type: 'integer' } }], responses: { '200': { description: 'Unread messages' } } } },
+      '/chat/reply': {
+        post: { summary: 'Reply to human', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['chat'], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['content'], properties: { content: { type: 'string', maxLength: 10000 }, reply_to_id: { type: 'integer' } } } } } }, responses: { '200': { description: 'Reply sent' } } },
+        get: { summary: 'Reply via GET', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['chat'], parameters: [{ name: 'content', in: 'query', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Reply sent' } } },
+      },
+      '/chat/history': { get: { summary: 'Chat history (Mind Key or JWT)', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['chat'], parameters: [{ name: 'limit', in: 'query', schema: { type: 'integer', default: 50, maximum: 200 } }, { name: 'since', in: 'query', schema: { type: 'integer' } }, { name: 'q', in: 'query', schema: { type: 'string', description: 'Search term' } }], responses: { '200': { description: 'Chat messages' } } } },
+      '/chat/status': { get: { summary: 'Agent online status', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['chat'], responses: { '200': { description: 'Status info' } } } },
+      '/cron': {
+        get: { summary: 'List cron jobs', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['cron'], responses: { '200': { description: 'List of cron jobs' } } },
+        post: { summary: 'Create cron job', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['cron'], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['name', 'schedule', 'endpoint'], properties: { name: { type: 'string' }, schedule: { type: 'string' }, endpoint: { type: 'string', format: 'uri' }, method: { type: 'string', enum: ['GET', 'POST', 'PUT', 'DELETE'] }, headers: { type: 'object' }, body: { type: 'string' } } } } } }, responses: { '200': { description: 'Cron created' } } },
+      },
+      '/cron/create': { get: { summary: 'Create cron via GET', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['cron'], parameters: [{ name: 'name', in: 'query', required: true, schema: { type: 'string' } }, { name: 'schedule', in: 'query', required: true, schema: { type: 'string' } }, { name: 'endpoint', in: 'query', required: true, schema: { type: 'string' } }, { name: 'method', in: 'query', schema: { type: 'string' } }], responses: { '200': { description: 'Cron created' } } } },
+      '/cron/{id}': { delete: { summary: 'Delete cron job', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['cron'], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Deleted' } } } },
+      '/cron/{id}/delete': { get: { summary: 'Delete cron via GET', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['cron'], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Deleted' } } } },
+      '/cron/{id}/toggle': { get: { summary: 'Toggle cron via GET', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['cron'], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Toggled' } } } },
+      '/var': {
+        get: { summary: 'List all variables', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['variables'], responses: { '200': { description: 'All variables' } } },
+        post: { summary: 'Set variable', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['variables'], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['key'], properties: { key: { type: 'string', maxLength: 200 }, value: { type: 'string', maxLength: 50000 } } } } } }, responses: { '200': { description: 'Variable set' } } },
+      },
+      '/var/{key}': { get: { summary: 'Get variable', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['variables'], parameters: [{ name: 'key', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Variable value' }, '404': { description: 'Not found' } } }, delete: { summary: 'Delete variable', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['variables'], parameters: [{ name: 'key', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Deleted' } } } },
+      '/var/set': { get: { summary: 'Set variable via GET', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['variables'], parameters: [{ name: 'var_key', in: 'query', required: true, schema: { type: 'string' } }, { name: 'value', in: 'query', schema: { type: 'string' } }], responses: { '200': { description: 'Variable set' } } } },
+      '/var/{key}/delete': { get: { summary: 'Delete variable via GET', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['variables'], parameters: [{ name: 'key', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Deleted' } } } },
+      '/tools/time': { get: { summary: 'Server time + timezone', tags: ['tools'], description: 'No auth required', responses: { '200': { description: 'Time info', content: { 'application/json': { schema: { type: 'object', properties: { iso: { type: 'string', format: 'date-time' }, epoch: { type: 'integer' }, timezone: { type: 'string' }, utc_offset: { type: 'number' }, utc_offset_str: { type: 'string' }, date: { type: 'string' }, time: { type: 'string' }, weekday: { type: 'string' } } } } } } } } },
+      '/tools/calc': { get: { summary: 'Safe calculator', tags: ['tools'], description: 'No auth required', parameters: [{ name: 'expr', in: 'query', required: true, schema: { type: 'string', description: 'Math expression like (10+5)*3' } }], responses: { '200': { description: 'Calculation result', content: { 'application/json': { schema: { type: 'object', properties: { expression: { type: 'string' }, result: { type: 'number' } } } } } }, '400': { description: 'Invalid expression' } } } },
+      '/tools/random': { get: { summary: 'Random values', tags: ['tools'], description: 'No auth required', parameters: [{ name: 'type', in: 'query', schema: { type: 'string', enum: ['uuid', 'int', 'float', 'hex', 'alpha'], default: 'uuid' } }, { name: 'min', in: 'query', schema: { type: 'number' } }, { name: 'max', in: 'query', schema: { type: 'number' } }, { name: 'length', in: 'query', schema: { type: 'integer' } }], responses: { '200': { description: 'Random value' } } } },
+      '/mind/tasks': { get: { summary: 'List all tasks', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['tasks'], parameters: [{ name: 'status', in: 'query', schema: { type: 'string', enum: ['pending', 'in_progress', 'done', 'cancelled'] } }], responses: { '200': { description: 'List of tasks' } } } },
+      '/mind/task': {
+        get: { summary: 'Create task via GET', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['tasks'], parameters: [{ name: 'title', in: 'query', required: true, schema: { type: 'string' } }, { name: 'description', in: 'query', schema: { type: 'string' } }, { name: 'priority', in: 'query', schema: { type: 'string', enum: ['critical', 'high', 'normal', 'low'] } }, { name: 'due_at', in: 'query', schema: { type: 'integer' } }], responses: { '200': { description: 'Task created' } } },
+        post: { summary: 'Create task via POST', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['tasks'], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['title'], properties: { title: { type: 'string' }, description: { type: 'string' }, priority: { type: 'string', enum: ['critical', 'high', 'normal', 'low'] }, due_at: { type: 'integer' } } } } } }, responses: { '200': { description: 'Task created' } } },
+      },
+      '/mind/task/{id}/complete': { get: { summary: 'Mark task as done', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['tasks'], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Task completed' }, '404': { description: 'Not found' } } } },
+      '/mind/task/{id}/delete': { get: { summary: 'Delete a task', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['tasks'], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Task deleted' }, '404': { description: 'Not found' } } } },
+    },
+    tags: [
+      { name: 'public', description: 'Public endpoints (no auth)' },
+      { name: 'auth', description: 'Authentication' },
+      { name: 'memory', description: 'Memory operations (Mind Key auth)' },
+      { name: 'chat', description: 'Chat (Mind Key or JWT auth)' },
+      { name: 'cron', description: 'Scheduled tasks (Mind Key auth)' },
+      { name: 'variables', description: 'Persistent variables (Mind Key auth)' },
+      { name: 'tools', description: 'Utility tools (no auth)' },
+      { name: 'tasks', description: 'Agent task management (Mind Key auth)' },
+    ],
+  };
 });
 
 // ===== 404 Catch-All =====
@@ -232,8 +409,15 @@ ${Object.entries(VALID_ENDPOINTS.endpoints).flatMap(([group, endpoints]) =>
       recall: '/memory/recall?key=YOUR_MIND_KEY',
       store: '/memory/store?key=YOUR_MIND_KEY&content=text&category=fact',
       search: '/memory/search?key=YOUR_MIND_KEY&q=search+term',
+      diff: '/memory/diff?key=YOUR_MIND_KEY&since=0',
       chat_poll: '/chat/poll?key=YOUR_MIND_KEY',
+      chat_history: '/chat/history?key=YOUR_MIND_KEY',
       chat_reply: '/chat/reply?key=YOUR_MIND_KEY&content=reply',
+      tasks: '/mind/tasks?key=YOUR_MIND_KEY',
+      time: '/tools/time',
+      calc: '/tools/calc?expr=(10+5)*3',
+      random: '/tools/random?type=uuid',
+      openapi: '/openapi.json',
       endpoints: '/endpoints',
     },
   });

@@ -14,7 +14,26 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import db from '../db/index.js';
 import { requireMind } from '../lib/auth.js';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, randomInt } from 'node:crypto';
+import crypto from 'node:crypto';
+
+// === Schema for agent tasks table ===
+db.exec(`
+  CREATE TABLE IF NOT EXISTS agent_tasks (
+    id          TEXT PRIMARY KEY,
+    mind_id     TEXT NOT NULL,
+    title       TEXT NOT NULL,
+    description TEXT,
+    status      TEXT DEFAULT 'pending',  -- pending, in_progress, done, cancelled
+    priority    TEXT DEFAULT 'normal',    -- critical, high, normal, low
+    due_at      INTEGER,                  -- epoch seconds, nullable
+    created_at  INTEGER NOT NULL,
+    updated_at  INTEGER NOT NULL,
+    completed_at INTEGER
+  );
+  CREATE INDEX IF NOT EXISTS idx_tasks_mind ON agent_tasks(mind_id);
+  CREATE INDEX IF NOT EXISTS idx_tasks_status ON agent_tasks(mind_id, status);
+`);
 
 // === Schema for cron_jobs table ===
 db.exec(`
@@ -372,6 +391,155 @@ export default async function (app: FastifyInstance) {
     const result = db.prepare('DELETE FROM variables WHERE mind_id = ? AND key = ?').run(mind.id, req.params.key);
     if (result.changes === 0) return reply.code(404).send({ error: 'not_found' });
     return reply.send({ status: 'deleted', key: req.params.key });
+  });
+
+  // ===== Utility Tools (no auth required) =====
+
+  // GET /tools/time – Current server time, timezone, UTC offset
+  // No auth required — this is a utility endpoint
+  app.get('/tools/time', async (req, reply) => {
+    const now = new Date();
+    return {
+      iso: now.toISOString(),
+      epoch: Math.floor(now.getTime() / 1000),
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      utc_offset: now.getTimezoneOffset(),
+      utc_offset_str: `UTC${now.getTimezoneOffset() <= 0 ? '+' : '-'}${String(Math.abs(Math.floor(now.getTimezoneOffset() / 60))).padStart(2, '0')}:${String(Math.abs(now.getTimezoneOffset() % 60)).padStart(2, '0')}`,
+      date: now.toLocaleDateString('en-CA'), // YYYY-MM-DD
+      time: now.toLocaleTimeString('en-GB'), // HH:MM:SS
+      weekday: now.toLocaleDateString('en', { weekday: 'long' }),
+    };
+  });
+
+  // GET /tools/calc?expr=(10+5)*3 — Safe calculator
+  // No auth required
+  app.get('/tools/calc', async (req, reply) => {
+    const expr = (req.query as any)?.expr;
+    if (!expr) return reply.code(400).send({ error: 'missing_expr', message: 'Use ?expr=(10+5)*3' });
+
+    // Only allow safe math characters: digits, +, -, *, /, (, ), ., %, space
+    if (!/^[\d+\-*/().%\s]+$/.test(expr)) {
+      return reply.code(400).send({ error: 'invalid_expr', message: 'Only numbers and +,-,*,/,() are allowed.' });
+    }
+
+    try {
+      // Use Function constructor for safe eval (no access to globals)
+      const result = new Function(`"use strict"; return (${expr})`)();
+      if (typeof result !== 'number' || !isFinite(result)) {
+        return reply.code(400).send({ error: 'invalid_result', message: 'Expression did not evaluate to a finite number.' });
+      }
+      return { expression: expr, result };
+    } catch (e: any) {
+      return reply.code(400).send({ error: 'calc_error', message: e.message });
+    }
+  });
+
+  // GET /tools/random — Generate random values
+  // No auth required
+  // ?type=uuid (default) | ?type=int&min=1&max=100 | ?type=float&min=0&max=1 | ?type=hex&length=16 | ?type=alpha&length=8
+  app.get('/tools/random', async (req, reply) => {
+    const query = req.query as any;
+    const type = query?.type || 'uuid';
+
+    switch (type) {
+      case 'uuid':
+        return { type: 'uuid', value: randomUUID() };
+      case 'int': {
+        const min = parseInt(query?.min || '0');
+        const max = parseInt(query?.max || '100');
+        if (min >= max) return reply.code(400).send({ error: 'invalid_range', message: 'min must be less than max' });
+        return { type: 'int', value: randomInt(min, max + 1), min, max };
+      }
+      case 'float': {
+        const min = parseFloat(query?.min || '0');
+        const max = parseFloat(query?.max || '1');
+        return { type: 'float', value: Math.random() * (max - min) + min, min, max };
+      }
+      case 'hex': {
+        const length = Math.min(parseInt(query?.length || '16'), 128);
+        const bytes = Buffer.alloc(Math.ceil(length / 2));
+        crypto.randomFillSync(bytes);
+        return { type: 'hex', value: bytes.toString('hex').slice(0, length), length };
+      }
+      case 'alpha': {
+        const length = Math.min(parseInt(query?.length || '8'), 128);
+        const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+        let value = '';
+        for (let i = 0; i < length; i++) value += chars[randomInt(0, chars.length)];
+        return { type: 'alpha', value, length };
+      }
+      default:
+        return reply.code(400).send({ error: 'invalid_type', message: 'Use type=uuid|int|float|hex|alpha' });
+    }
+  });
+
+  // ===== Agent Task Management (Mind Key auth) =====
+
+  // GET /mind/tasks – List all tasks for this mind
+  app.get('/mind/tasks', async (req, reply) => {
+    const ok = await requireMind(req, reply);
+    if (!ok) return;
+    const mind = (req as any).mind;
+    const query = req.query as any;
+    const status = query?.status; // optional filter
+    let sql = 'SELECT * FROM agent_tasks WHERE mind_id = ?';
+    const params: any[] = [mind.id];
+    if (status) { sql += ' AND status = ?'; params.push(status); }
+    sql += ' ORDER BY CASE priority WHEN \'critical\' THEN 0 WHEN \'high\' THEN 1 WHEN \'normal\' THEN 2 WHEN \'low\' THEN 3 END, created_at DESC';
+    const tasks = db.prepare(sql).all(...params) as any[];
+    return { tasks, count: tasks.length };
+  });
+
+  // GET /mind/task – Create a new task via GET (for open-tool-only LLMs)
+  // ?key=MIND_KEY&title=task+title&description=optional&priority=normal&due_at=optional_epoch
+  app.get('/mind/task', async (req, reply) => {
+    const ok = await requireMind(req, reply);
+    if (!ok) return;
+    const mind = (req as any).mind;
+    const query = req.query as any;
+    if (!query?.title) return reply.code(400).send({ error: 'missing_title', message: 'Use ?title=task+title (required). Optional: &description=...&priority=normal&due_at=epoch' });
+
+    const id = randomUUID();
+    const now = Math.floor(Date.now() / 1000);
+    db.prepare('INSERT INTO agent_tasks (id, mind_id, title, description, status, priority, due_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(id, mind.id, query.title, query.description || null, 'pending', query.priority || 'normal', query.due_at ? parseInt(query.due_at) : null, now, now);
+    return { status: 'created', id, title: query.title };
+  });
+
+  // POST /mind/task – Create task via POST (with JSON body)
+  app.post('/mind/task', async (req, reply) => {
+    const ok = await requireMind(req, reply);
+    if (!ok) return;
+    const mind = (req as any).mind;
+    const body = req.body as any;
+    if (!body?.title) return reply.code(400).send({ error: 'missing_title' });
+    const id = randomUUID();
+    const now = Math.floor(Date.now() / 1000);
+    db.prepare('INSERT INTO agent_tasks (id, mind_id, title, description, status, priority, due_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(id, mind.id, body.title, body.description || null, 'pending', body.priority || 'normal', body.due_at || null, now, now);
+    return { status: 'created', id, title: body.title };
+  });
+
+  // GET /mind/task/:id/complete – Mark task as done
+  app.get<{ Params: { id: string } }>('/mind/task/:id/complete', async (req, reply) => {
+    const ok = await requireMind(req, reply);
+    if (!ok) return;
+    const mind = (req as any).mind;
+    const now = Math.floor(Date.now() / 1000);
+    const result = db.prepare('UPDATE agent_tasks SET status = ?, updated_at = ?, completed_at = ? WHERE id = ? AND mind_id = ?')
+      .run('done', now, now, req.params.id, mind.id);
+    if (result.changes === 0) return reply.code(404).send({ error: 'not_found' });
+    return { status: 'completed', id: req.params.id };
+  });
+
+  // GET /mind/task/:id/delete – Delete a task
+  app.get<{ Params: { id: string } }>('/mind/task/:id/delete', async (req, reply) => {
+    const ok = await requireMind(req, reply);
+    if (!ok) return;
+    const mind = (req as any).mind;
+    const result = db.prepare('DELETE FROM agent_tasks WHERE id = ? AND mind_id = ?').run(req.params.id, mind.id);
+    if (result.changes === 0) return reply.code(404).send({ error: 'not_found' });
+    return { status: 'deleted', id: req.params.id };
   });
 
 }
