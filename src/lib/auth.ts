@@ -49,6 +49,71 @@ export async function requireUser(req: FastifyRequest, reply: FastifyReply): Pro
   return true;
 }
 
+// Dual auth: accepts Mind Key OR JWT token (for endpoints that serve both LLMs and humans)
+// Tries Mind Key first, then JWT. Only sends 401 if both fail.
+// Does NOT send a premature response — safe to call and then try another auth method.
+export async function requireMindOrUser(
+  req: FastifyRequest,
+  reply: FastifyReply
+): Promise<{ type: 'mind' | 'user'; userId: string } | null> {
+  // 1. Extract potential key from header or query param (without sending any response)
+  let rawKey: string | null = null;
+  const auth = req.headers.authorization || '';
+  const m = auth.match(/^Bearer\s+(.+)$/i);
+  if (m) rawKey = m[1];
+
+  if (!rawKey) {
+    const query = req.query as any;
+    if (query?.key) {
+      const ip = req.ip || 'unknown';
+      if (!checkQpRateLimit(ip)) {
+        reply.code(429).send({ error: 'rate_limited', message: 'Too many requests with query-param auth.' });
+        return null;
+      }
+      rawKey = query.key;
+    }
+  }
+
+  // 2. Try cookie (JWT) — human users from admin UI
+  const cookie = (req as any).cookies?.['memory_session'];
+  if (cookie) {
+    const payload = verifyToken(cookie);
+    if (payload) {
+      (req as any).userId = payload.userId;
+      return { type: 'user', userId: payload.userId };
+    }
+  }
+
+  if (!rawKey) {
+    reply.code(401).send({
+      error: 'unauthorized',
+      message: 'Use ?key=MIND_KEY, Authorization header, or log in via /login.',
+    });
+    return null;
+  }
+
+  // 3. Try as Mind Key
+  const mind = getMindByKey(rawKey);
+  if (mind) {
+    (req as any).mind = mind;
+    return { type: 'mind', userId: mind.user_id };
+  }
+
+  // 4. Try as JWT token
+  const payload = verifyToken(rawKey);
+  if (payload) {
+    (req as any).userId = payload.userId;
+    return { type: 'user', userId: payload.userId };
+  }
+
+  // 5. Neither worked
+  reply.code(401).send({
+    error: 'unauthorized',
+    message: 'Invalid Mind Key or token. Use ?key=MIND_KEY, Authorization header, or log in via /login.',
+  });
+  return null;
+}
+
 // Auth via Mind Key (for LLMs)
 // Supports: Authorization header (Bearer token) OR query parameter (?key=MIND_KEY)
 // Query parameter auth is a fallback for AI tools like DeepSeek that can only

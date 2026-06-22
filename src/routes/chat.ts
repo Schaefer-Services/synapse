@@ -19,7 +19,7 @@ import {
   searchChatMessages,
 } from '../db/index.js';
 import { sendPushNotification } from './push.js';
-import { requireMind, requireUser } from '../lib/auth.js';
+import { requireMind, requireUser, requireMindOrUser } from '../lib/auth.js';
 
 // In-memory heartbeat tracker (last poll time per mind)
 const heartbeats = new Map<string, number>(); // mind_id → epoch seconds
@@ -81,12 +81,14 @@ export default async function (app: FastifyInstance) {
     };
   });
 
-  // GET /chat/status – Human checks if agent is online (based on heartbeat)
+  // GET /chat/status – Check if agent is online (based on heartbeat)
   // Returns: online (green < 60s), idle (yellow < 180s), offline (red > 180s)
+  // Accepts BOTH Mind Key (?key= or Authorization header) AND JWT (cookie or header)
   app.get('/chat/status', async (req, reply) => {
-    const ok = await requireUser(req, reply);
-    if (!ok) return;
-    const userId = (req as any).userId;
+    const result = await requireMindOrUser(req, reply);
+    if (!result) return; // requireMindOrUser already sent 401/429
+
+    const userId = result.userId;
 
     // Find minds for this user and check their heartbeats
     const { listMinds } = await import('../db/index.js');
