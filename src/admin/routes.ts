@@ -604,7 +604,7 @@ To search your memories:
     if (!mind) return reply.redirect('/dashboard', 303);
 
     const body = req.body as any;
-    if (!body?.title) return reply.redirect(`/tasks?mind=${mindId}`, 303);
+    if (!body?.title) return reply.redirect(`/tasks`, 303);
 
     const { randomUUID } = await import('node:crypto');
     const id = randomUUID();
@@ -613,7 +613,7 @@ To search your memories:
 
     db.prepare('INSERT INTO agent_tasks (id, mind_id, title, description, status, priority, due_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
       .run(id, mind.id, body.title.trim(), body.description?.trim() || null, 'pending', body.priority || 'normal', dueAt, now, now);
-    return reply.redirect(`/tasks?mind=${mindId}`, 303);
+    return reply.redirect(`/tasks`, 303);
   });
 
   // POST /tasks/:id/status – Change task status
@@ -627,14 +627,14 @@ To search your memories:
     const body = req.body as any;
     const newStatus = body?.status;
     if (!['pending', 'in_progress', 'done', 'cancelled'].includes(newStatus)) {
-      return reply.redirect(`/tasks?mind=${mindId}`, 303);
+      return reply.redirect(`/tasks`, 303);
     }
 
     const now = Math.floor(Date.now() / 1000);
     const completedAt = newStatus === 'done' ? now : null;
     db.prepare('UPDATE agent_tasks SET status = ?, updated_at = ?, completed_at = COALESCE(?, completed_at) WHERE id = ? AND mind_id = ?')
       .run(newStatus, now, completedAt, req.params.id, mind.id);
-    return reply.redirect(`/tasks?mind=${mindId}`, 303);
+    return reply.redirect(`/tasks`, 303);
   });
 
   // GET /tasks/:id/edit – Edit task form
@@ -691,7 +691,7 @@ To search your memories:
 
     db.prepare('UPDATE agent_tasks SET title = ?, description = ?, priority = ?, status = ?, due_at = ?, updated_at = ?, completed_at = COALESCE(?, completed_at) WHERE id = ? AND mind_id = ?')
       .run(body.title?.trim(), body.description?.trim() || null, body.priority || 'normal', body.status || 'pending', dueAt, now, completedAt, req.params.id, mind.id);
-    return reply.redirect(`/tasks?mind=${mindId}`, 303);
+    return reply.redirect(`/tasks`, 303);
   });
 
   // POST /tasks/:id/delete – Delete task
@@ -703,7 +703,7 @@ To search your memories:
     if (!mind) return reply.redirect('/dashboard', 303);
 
     db.prepare('DELETE FROM agent_tasks WHERE id = ? AND mind_id = ?').run(req.params.id, mind.id);
-    return reply.redirect(`/tasks?mind=${mindId}`, 303);
+    return reply.redirect(`/tasks`, 303);
   });
 
   // ===== Forgot Password =====
