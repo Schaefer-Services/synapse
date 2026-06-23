@@ -152,6 +152,28 @@ curl -X POST -H "Authorization: Bearer $MIND_KEY" \\
   <tr><td><span class="method GET">GET</span></td><td><code>/mind/task/:id/delete</code></td><td>Delete a task</td></tr>
 </table>
 
+<h3>Script Store (curl | bash ready)</h3>
+<table>
+  <tr><th>Method</th><th>Path</th><th>Description</th></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/script</code></td><td>Store/update script {name, content, description?, language?}</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/script/:name</code></td><td>Fetch script content as text/plain (curl | bash ready)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/script/:name/info</code></td><td>Script metadata (without content)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/scripts</code></td><td>List all scripts (JSON)</td></tr>
+  <tr><td><span class="method DELETE">DELETE</span></td><td><code>/script/:name</code></td><td>Delete a script</td></tr>
+</table>
+
+<h4>Script Store Example</h4>
+<pre><code># Store a script
+curl -X POST -H "Authorization: Bearer $MIND_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"hello.sh","content":"#!/bin/bash\necho hi","language":"bash"}' \
+  https://synapse.schaefer.zone/script
+
+# Fetch and execute (curl | bash)
+curl -s -H "Authorization: Bearer $MIND_KEY" \
+  https://synapse.schaefer.zone/script/hello.sh | bash
+</code></pre>
+
 <h3>Cron Example</h3>
 <pre><code># Schedule a task (every 60 seconds)
 curl -X POST -H "Authorization: Bearer $MIND_KEY" \\
@@ -273,6 +295,10 @@ For example, <code>"key": "user_name"</code> will update the user's name instead
   <tr><td>—</td><td><code>GET /mind/task?key=...&title=...</code></td><td>Create task</td></tr>
   <tr><td>—</td><td><code>GET /mind/task/:id/complete?key=...</code></td><td>Complete task</td></tr>
   <tr><td>—</td><td><code>GET /mind/task/:id/delete?key=...</code></td><td>Delete task</td></tr>
+  <tr><td><code>POST /script</code></td><td>—</td><td>Store script (POST only)</td></tr>
+  <tr><td><code>GET /script/:name</code></td><td><code>GET /script/:name?key=...</code></td><td>Fetch script (curl | bash ready)</td></tr>
+  <tr><td><code>GET /scripts</code></td><td><code>GET /scripts?key=...</code></td><td>List all scripts</td></tr>
+  <tr><td><code>DELETE /script/:name</code></td><td>—</td><td>Delete script (DELETE only)</td></tr>
 </table>
 
 <div class="warn">
@@ -343,6 +369,13 @@ Agent Tasks:
 - POST /mind/task - Create task via POST
 - GET /mind/task/:id/complete - Mark task done
 - GET /mind/task/:id/delete - Delete task
+
+Script Store (curl | bash ready, Mind Key or JWT):
+- POST /script - Store/update script {name, content, description?, language?}
+- GET /script/:name - Fetch script content as text/plain
+- GET /script/:name/info - Script metadata without content
+- GET /scripts - List all scripts (JSON)
+- DELETE /script/:name - Delete a script
 
 ## SSH Proxy Gateway (Mind Key)
 - POST /ssh/new - Create session
@@ -474,6 +507,13 @@ const HELP_JSON = {
       { method: 'POST', path: '/mind/task', description: 'Create task via POST' },
       { method: 'GET', path: '/mind/task/:id/complete', description: 'Mark task done' },
       { method: 'GET', path: '/mind/task/:id/delete', description: 'Delete task' },
+    ],
+    scripts: [
+      { method: 'POST', path: '/script', description: 'Store/update script {name, content, description?, language?}' },
+      { method: 'GET', path: '/script/:name', description: 'Fetch script content (text/plain, curl | bash ready)' },
+      { method: 'GET', path: '/script/:name/info', description: 'Script metadata without content' },
+      { method: 'GET', path: '/scripts', description: 'List all scripts (JSON)' },
+      { method: 'DELETE', path: '/script/:name', description: 'Delete a script' },
     ],
     tools_cron: [
       { method: 'POST', path: '/cron', description: 'Create task' },

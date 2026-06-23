@@ -1,30 +1,36 @@
 /**
- * Agent Script Storage — persistent script store for LLM agents.
+ * Agent Script Storage — persistent script store, shared across all minds of a user.
  *
  * Agents can store scripts here that survive container resets (e.g. the Z.ai
  * agent container gets recycled every ~24h, losing /tmp and /home/z contents).
  *
- * Usage:
- *   POST   /mind/script            — store/update a script {name, content, description?, language?}
- *   GET    /mind/script/:name      — fetch script content as text/plain (curl | bash ready)
- *   GET    /mind/scripts           — list all scripts (JSON)
- *   DELETE /mind/script/:name      — delete a script
+ * Scripts are stored per USER (not per mind), so all minds of a user share
+ * the same script library. This allows different LLM agents (super-z, claude,
+ * chatgpt) to benefit from each other's scripts.
  *
- * Auth: Mind Key (Bearer token or ?key=)
+ * Usage:
+ *   POST   /script             — store/update a script {name, content, description?, language?}
+ *   GET    /script/:name       — fetch script content as text/plain (curl | bash ready)
+ *   GET    /script/:name/info  — script metadata (without content)
+ *   GET    /scripts            — list all scripts (JSON)
+ *   DELETE /script/:name       — delete a script
+ *
+ * Auth: Mind Key (Bearer token or ?key=) OR JWT cookie (admin UI).
+ *       Both resolve to a user_id, scripts are stored per user.
  */
 import type { FastifyInstance } from 'fastify';
-import { requireMind } from '../lib/auth.js';
+import { requireMindOrUser } from '../lib/auth.js';
 import db from '../db/index.js';
 
 const MAX_SCRIPT_SIZE = 1024 * 1024; // 1 MB
 const VALID_LANGUAGES = new Set(['bash', 'python', 'text']);
 
 export default async function scriptRoutes(app: FastifyInstance) {
-  // POST /mind/script — store or update a script (upsert by name)
-  app.post('/mind/script', async (req, reply) => {
-    const ok = await requireMind(req, reply);
-    if (!ok) return;
-    const mind = (req as any).mind;
+  // POST /script — store or update a script (upsert by name)
+  app.post('/script', async (req, reply) => {
+    const auth = await requireMindOrUser(req, reply);
+    if (!auth) return;
+    const userId = auth.userId;
     const body = req.body as any;
 
     if (!body?.name || typeof body.name !== 'string') {
@@ -47,8 +53,8 @@ export default async function scriptRoutes(app: FastifyInstance) {
     const description = body.description ? String(body.description).slice(0, 1024) : null;
     const now = Math.floor(Date.now() / 1000);
 
-    // Upsert (INSERT OR REPLACE keeps the id but resets created_at; we want to preserve it)
-    const existing = db.prepare('SELECT id FROM agent_scripts WHERE mind_id = ? AND name = ?').get(mind.id, name) as any;
+    // Upsert (preserve created_at on update)
+    const existing = db.prepare('SELECT id FROM agent_scripts WHERE user_id = ? AND name = ?').get(userId, name) as any;
     if (existing) {
       db.prepare(
         'UPDATE agent_scripts SET content = ?, description = ?, language = ?, updated_at = ? WHERE id = ?'
@@ -56,23 +62,23 @@ export default async function scriptRoutes(app: FastifyInstance) {
       return { status: 'updated', name, language, size: body.content.length };
     } else {
       db.prepare(
-        'INSERT INTO agent_scripts (mind_id, name, content, description, language, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
-      ).run(mind.id, name, body.content, description, language, now, now);
+        'INSERT INTO agent_scripts (user_id, name, content, description, language, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+      ).run(userId, name, body.content, description, language, now, now);
       return { status: 'created', name, language, size: body.content.length };
     }
   });
 
-  // GET /mind/script/:name — fetch script content as text/plain
-  // Designed for `curl -s .../mind/script/worker.sh | bash`
-  app.get<{ Params: { name: string } }>('/mind/script/:name', async (req, reply) => {
-    const ok = await requireMind(req, reply);
-    if (!ok) return;
-    const mind = (req as any).mind;
+  // GET /script/:name — fetch script content as text/plain
+  // Designed for `curl -s .../script/worker.sh | bash`
+  app.get<{ Params: { name: string } }>('/script/:name', async (req, reply) => {
+    const auth = await requireMindOrUser(req, reply);
+    if (!auth) return;
+    const userId = auth.userId;
     const name = req.params.name;
 
     const script = db.prepare(
-      'SELECT content, language, updated_at FROM agent_scripts WHERE mind_id = ? AND name = ?'
-    ).get(mind.id, name) as any;
+      'SELECT content, language, updated_at FROM agent_scripts WHERE user_id = ? AND name = ?'
+    ).get(userId, name) as any;
 
     if (!script) {
       return reply.code(404).send({ error: 'not_found', message: `No script named '${name}'` });
@@ -88,32 +94,32 @@ export default async function scriptRoutes(app: FastifyInstance) {
     return reply.send(script.content);
   });
 
-  // GET /mind/scripts — list all scripts (JSON)
-  app.get('/mind/scripts', async (req, reply) => {
-    const ok = await requireMind(req, reply);
-    if (!ok) return;
-    const mind = (req as any).mind;
+  // GET /scripts — list all scripts (JSON)
+  app.get('/scripts', async (req, reply) => {
+    const auth = await requireMindOrUser(req, reply);
+    if (!auth) return;
+    const userId = auth.userId;
 
     const scripts = db.prepare(
       `SELECT name, description, language, length(content) as size,
               created_at, updated_at
-       FROM agent_scripts WHERE mind_id = ?
+       FROM agent_scripts WHERE user_id = ?
        ORDER BY name`
-    ).all(mind.id);
+    ).all(userId);
 
     return { scripts, count: scripts.length };
   });
 
-  // DELETE /mind/script/:name — delete a script
-  app.delete<{ Params: { name: string } }>('/mind/script/:name', async (req, reply) => {
-    const ok = await requireMind(req, reply);
-    if (!ok) return;
-    const mind = (req as any).mind;
+  // DELETE /script/:name — delete a script
+  app.delete<{ Params: { name: string } }>('/script/:name', async (req, reply) => {
+    const auth = await requireMindOrUser(req, reply);
+    if (!auth) return;
+    const userId = auth.userId;
     const name = req.params.name;
 
     const result = db.prepare(
-      'DELETE FROM agent_scripts WHERE mind_id = ? AND name = ?'
-    ).run(mind.id, name);
+      'DELETE FROM agent_scripts WHERE user_id = ? AND name = ?'
+    ).run(userId, name);
 
     if (result.changes === 0) {
       return reply.code(404).send({ error: 'not_found', message: `No script named '${name}'` });
@@ -121,18 +127,18 @@ export default async function scriptRoutes(app: FastifyInstance) {
     return { status: 'deleted', name };
   });
 
-  // GET /mind/script/:name/info — script metadata (without content)
-  app.get<{ Params: { name: string } }>('/mind/script/:name/info', async (req, reply) => {
-    const ok = await requireMind(req, reply);
-    if (!ok) return;
-    const mind = (req as any).mind;
+  // GET /script/:name/info — script metadata (without content)
+  app.get<{ Params: { name: string } }>('/script/:name/info', async (req, reply) => {
+    const auth = await requireMindOrUser(req, reply);
+    if (!auth) return;
+    const userId = auth.userId;
     const name = req.params.name;
 
     const script = db.prepare(
       `SELECT name, description, language, length(content) as size,
               created_at, updated_at
-       FROM agent_scripts WHERE mind_id = ? AND name = ?`
-    ).get(mind.id, name) as any;
+       FROM agent_scripts WHERE user_id = ? AND name = ?`
+    ).get(userId, name) as any;
 
     if (!script) {
       return reply.code(404).send({ error: 'not_found', message: `No script named '${name}'` });

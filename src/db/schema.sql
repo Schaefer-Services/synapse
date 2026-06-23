@@ -114,17 +114,17 @@ CREATE TABLE IF NOT EXISTS password_resets (
 );
 CREATE INDEX IF NOT EXISTS idx_reset_token ON password_resets(token);
 
--- Agent Scripts (persistent storage for LLM agents, survives container resets)
+-- Agent Scripts (persistent storage, shared across all minds of a user)
 CREATE TABLE IF NOT EXISTS agent_scripts (
   id           INTEGER PRIMARY KEY AUTOINCREMENT,
-  mind_id      TEXT    NOT NULL REFERENCES minds(id) ON DELETE CASCADE,
+  user_id      TEXT    NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   name         TEXT    NOT NULL,
   content      TEXT    NOT NULL,
   description  TEXT,
   language     TEXT    DEFAULT 'bash',  -- bash | python | text
   created_at   INTEGER NOT NULL DEFAULT (unixepoch()),
   updated_at   INTEGER NOT NULL DEFAULT (unixepoch()),
-  UNIQUE(mind_id, name)
+  UNIQUE(user_id, name)
 );
-CREATE INDEX IF NOT EXISTS idx_scripts_mind ON agent_scripts(mind_id);
+CREATE INDEX IF NOT EXISTS idx_scripts_user ON agent_scripts(user_id);
 CREATE INDEX IF NOT EXISTS idx_scripts_name ON agent_scripts(name);

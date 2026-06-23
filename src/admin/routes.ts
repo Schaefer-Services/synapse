@@ -29,6 +29,7 @@ function shell(title: string, body: string, userId?: string): string {
       <a href="/memories">Memories</a>
       <a href="/admin/minds">Minds</a>
       <a href="/tasks">📋 Tasks</a>
+      <a href="/scripts">📜 Scripts</a>
       <a href="/chat">💬 Chat</a>
       <a href="/settings">⚙️ Settings</a>
       <a href="/logout" style="color:var(--err)">Logout</a>
@@ -790,6 +791,243 @@ To search your memories:
         ${usersHtml}
       </table>
     `, userId));
+  });
+
+  // ===== Script Management (User-level, shared across all minds) =====
+
+  // GET /scripts — list all scripts for the logged-in user
+  app.get('/scripts', async (req, reply) => {
+    const userId = (req as any).userId;
+    const scripts = db.prepare(
+      `SELECT name, description, language, length(content) as size,
+              created_at, updated_at
+       FROM agent_scripts WHERE user_id = ?
+       ORDER BY name`
+    ).all(userId) as any[];
+
+    const scriptsHtml = scripts.length === 0
+      ? '<p class="muted" style="text-align:center;padding:40px">No scripts yet. Scripts stored here survive container resets and can be fetched via <code>curl -s -H "Authorization: Bearer $MIND_KEY" https://synapse.schaefer.zone/script/NAME | bash</code></p>'
+      : scripts.map((s: any) => `
+        <div class="card" style="margin-bottom:8px">
+          <div style="display:flex;justify-content:space-between;align-items:start;gap:12px">
+            <div style="flex:1">
+              <div style="display:flex;gap:8px;align-items:center;margin-bottom:4px;flex-wrap:wrap">
+                <span class="badge cat">${s.language}</span>
+                <strong style="font-family:monospace">${escapeHtml(s.name)}</strong>
+                <span class="muted" style="font-size:0.78em">${s.size} bytes</span>
+              </div>
+              ${s.description ? `<p class="muted" style="margin:4px 0 0;font-size:0.9em">${escapeHtml(s.description)}</p>` : ''}
+              <div class="muted" style="font-size:0.78em;margin-top:4px">Created: ${new Date(s.created_at * 1000).toISOString().slice(0,16)} · Updated: ${new Date(s.updated_at * 1000).toISOString().slice(0,16)}</div>
+            </div>
+            <div style="display:flex;gap:4px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end">
+              <a class="btn secondary" href="/scripts/${encodeURIComponent(s.name)}/edit" style="font-size:0.75em;padding:3px 8px">Edit</a>
+              <a class="btn secondary" href="/scripts/${encodeURIComponent(s.name)}/view" style="font-size:0.75em;padding:3px 8px">View</a>
+              <form method="POST" action="/scripts/${encodeURIComponent(s.name)}/delete" style="display:inline" onsubmit="return confirm('Delete this script?')">
+                <button type="submit" class="danger" style="font-size:0.75em;padding:3px 8px">Del</button>
+              </form>
+            </div>
+          </div>
+        </div>
+      `).join('');
+
+    return reply.type('text/html').send(shell('Scripts', `
+      <h1>📜 Script Store</h1>
+      <p class="muted">Persistent scripts shared across all your minds. Survive container resets. Fetch via <code>curl -s -H "Authorization: Bearer $MIND_KEY" https://synapse.schaefer.zone/script/NAME | bash</code></p>
+      <div style="margin:12px 0">
+        <a class="btn" href="/scripts/new">+ New Script</a>
+        <a class="btn secondary" href="/scripts/import">📥 Import from URL/file</a>
+      </div>
+      ${scriptsHtml}
+    `, userId));
+  });
+
+  // GET /scripts/new — form to create a new script
+  app.get('/scripts/new', async (req, reply) => {
+    const userId = (req as any).userId;
+    return reply.type('text/html').send(shell('New Script', `
+      <h1>+ New Script</h1>
+      <form method="POST" action="/scripts/new" style="max-width:800px">
+        <p><label>Name <span class="muted">(a-z, 0-9, ., _, -)</span></label><input type="text" name="name" required pattern="[a-zA-Z0-9._-]+" maxlength="128" placeholder="worker.sh" style="width:300px"></p>
+        <p><label>Description (optional)</label><input type="text" name="description" maxlength="1024" placeholder="What does this script do?"></p>
+        <p><label>Language</label>
+          <select name="language" style="width:auto">
+            <option value="bash">bash</option>
+            <option value="python">python</option>
+            <option value="text">text</option>
+          </select>
+        </p>
+        <p><label>Content</label><textarea name="content" rows="20" required style="font-family:monospace;font-size:0.9em" placeholder="#!/bin/bash&#10;echo hello"></textarea></p>
+        <p><button type="submit">💾 Save Script</button> <a class="btn secondary" href="/scripts">Cancel</a></p>
+      </form>
+    `, userId));
+  });
+
+  // POST /scripts/new — save new script
+  app.post('/scripts/new', async (req, reply) => {
+    const userId = (req as any).userId;
+    const body = req.body as any;
+    if (!body?.name || !body?.content) return reply.redirect('/scripts', 303);
+    const name = String(body.name).trim();
+    if (!/^[a-zA-Z0-9._-]+$/.test(name)) return reply.redirect('/scripts', 303);
+    const language = ['bash', 'python', 'text'].includes(body.language) ? body.language : 'bash';
+    const description = body.description ? String(body.description).slice(0, 1024) : null;
+    const now = Math.floor(Date.now() / 1000);
+    try {
+      db.prepare('INSERT INTO agent_scripts (user_id, name, content, description, language, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(userId, name, String(body.content), description, language, now, now);
+    } catch (e: any) {
+      return reply.type('text/html').send(shell('Error', `<div class="card err">Failed to save: ${escapeHtml(e.message)}</div><p><a class="btn" href="/scripts">Back</a></p>`, userId));
+    }
+    return reply.redirect('/scripts', 303);
+  });
+
+  // GET /scripts/:name/edit — edit a script
+  app.get<{ Params: { name: string } }>('/scripts/:name/edit', async (req, reply) => {
+    const userId = (req as any).userId;
+    const script = db.prepare('SELECT * FROM agent_scripts WHERE user_id = ? AND name = ?').get(userId, req.params.name) as any;
+    if (!script) return reply.type('text/html').send(shell('Error', '<div class="card err">Script not found.</div>', userId));
+    return reply.type('text/html').send(shell('Edit Script', `
+      <h1>Edit Script: ${escapeHtml(script.name)}</h1>
+      <form method="POST" action="/scripts/${encodeURIComponent(script.name)}/edit" style="max-width:800px">
+        <p><label>Name</label><input type="text" value="${escapeHtml(script.name)}" disabled style="width:300px;background:#1a1f2a"></p>
+        <p><label>Description</label><input type="text" name="description" value="${escapeHtml(script.description || '')}" maxlength="1024"></p>
+        <p><label>Language</label>
+          <select name="language" style="width:auto">
+            ${['bash', 'python', 'text'].map(l => `<option value="${l}" ${script.language === l ? 'selected' : ''}>${l}</option>`).join('')}
+          </select>
+        </p>
+        <p><label>Content</label><textarea name="content" rows="20" required style="font-family:monospace;font-size:0.9em">${escapeHtml(script.content)}</textarea></p>
+        <p><button type="submit">💾 Save</button> <a class="btn secondary" href="/scripts">Cancel</a></p>
+      </form>
+    `, userId));
+  });
+
+  // POST /scripts/:name/edit — save edited script
+  app.post<{ Params: { name: string } }>('/scripts/:name/edit', async (req, reply) => {
+    const userId = (req as any).userId;
+    const body = req.body as any;
+    if (!body?.content) return reply.redirect('/scripts', 303);
+    const language = ['bash', 'python', 'text'].includes(body.language) ? body.language : 'bash';
+    const description = body.description ? String(body.description).slice(0, 1024) : null;
+    const now = Math.floor(Date.now() / 1000);
+    db.prepare('UPDATE agent_scripts SET content = ?, description = ?, language = ?, updated_at = ? WHERE user_id = ? AND name = ?')
+      .run(String(body.content), description, language, now, userId, req.params.name);
+    return reply.redirect('/scripts', 303);
+  });
+
+  // GET /scripts/:name/view — view script content (read-only)
+  app.get<{ Params: { name: string } }>('/scripts/:name/view', async (req, reply) => {
+    const userId = (req as any).userId;
+    const script = db.prepare('SELECT * FROM agent_scripts WHERE user_id = ? AND name = ?').get(userId, req.params.name) as any;
+    if (!script) return reply.type('text/html').send(shell('Error', '<div class="card err">Script not found.</div>', userId));
+    return reply.type('text/html').send(shell(`View: ${script.name}`, `
+      <h1>📜 ${escapeHtml(script.name)}</h1>
+      <p class="muted">${escapeHtml(script.description || '')} · ${script.language} · ${script.content.length} bytes</p>
+      <p>
+        <a class="btn secondary" href="/scripts/${encodeURIComponent(script.name)}/edit">✏️ Edit</a>
+        <a class="btn secondary" href="/scripts">← Back</a>
+      </p>
+      <pre style="background:#0a0c10;padding:16px;border-radius:8px;overflow:auto;font-size:0.85em;line-height:1.4">${escapeHtml(script.content)}</pre>
+    `, userId));
+  });
+
+  // POST /scripts/:name/delete — delete a script
+  app.post<{ Params: { name: string } }>('/scripts/:name/delete', async (req, reply) => {
+    const userId = (req as any).userId;
+    db.prepare('DELETE FROM agent_scripts WHERE user_id = ? AND name = ?').run(userId, req.params.name);
+    return reply.redirect('/scripts', 303);
+  });
+
+  // GET /scripts/import — import a script from URL or file upload
+  app.get('/scripts/import', async (req, reply) => {
+    const userId = (req as any).userId;
+    return reply.type('text/html').send(shell('Import Script', `
+      <h1>📥 Import Script</h1>
+      <h2>From URL</h2>
+      <form method="POST" action="/scripts/import/url" style="max-width:800px">
+        <p><label>URL (raw text, e.g. GitHub raw URL)</label><input type="url" name="url" required placeholder="https://raw.githubusercontent.com/.../script.sh" style="width:100%"></p>
+        <p><label>Save as name</label><input type="text" name="name" required pattern="[a-zA-Z0-9._-]+" maxlength="128" placeholder="imported.sh" style="width:300px"></p>
+        <p><label>Language</label>
+          <select name="language" style="width:auto">
+            <option value="bash">bash</option>
+            <option value="python">python</option>
+            <option value="text">text</option>
+          </select>
+        </p>
+        <p><button type="submit">📥 Import from URL</button> <a class="btn secondary" href="/scripts">Cancel</a></p>
+      </form>
+      <h2>From File Upload</h2>
+      <form method="POST" action="/scripts/import/upload" enctype="multipart/form-data" style="max-width:800px">
+        <p><label>File</label><input type="file" name="file" required></p>
+        <p><label>Save as name (optional — uses filename if empty)</label><input type="text" name="name" pattern="[a-zA-Z0-9._-]+" maxlength="128" placeholder="imported.sh" style="width:300px"></p>
+        <p><label>Language</label>
+          <select name="language" style="width:auto">
+            <option value="bash">bash</option>
+            <option value="python">python</option>
+            <option value="text">text</option>
+          </select>
+        </p>
+        <p><button type="submit">📥 Upload</button> <a class="btn secondary" href="/scripts">Cancel</a></p>
+      </form>
+    `, userId));
+  });
+
+  // POST /scripts/import/url — fetch from URL and store
+  app.post('/scripts/import/url', async (req, reply) => {
+    const userId = (req as any).userId;
+    const body = req.body as any;
+    if (!body?.url || !body?.name) return reply.redirect('/scripts/import', 303);
+    const name = String(body.name).trim();
+    if (!/^[a-zA-Z0-9._-]+$/.test(name)) return reply.redirect('/scripts/import', 303);
+    const language = ['bash', 'python', 'text'].includes(body.language) ? body.language : 'bash';
+
+    try {
+      const resp = await fetch(body.url);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const content = await resp.text();
+      if (content.length > 1024 * 1024) throw new Error('Script too large (max 1MB)');
+      const now = Math.floor(Date.now() / 1000);
+      // Upsert
+      const existing = db.prepare('SELECT id FROM agent_scripts WHERE user_id = ? AND name = ?').get(userId, name);
+      if (existing) {
+        db.prepare('UPDATE agent_scripts SET content = ?, language = ?, updated_at = ? WHERE id = ?').run(content, language, now, (existing as any).id);
+      } else {
+        db.prepare('INSERT INTO agent_scripts (user_id, name, content, description, language, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(userId, name, content, `Imported from ${body.url}`, language, now, now);
+      }
+      return reply.redirect('/scripts', 303);
+    } catch (e: any) {
+      return reply.type('text/html').send(shell('Import Error', `<div class="card err">Failed to import: ${escapeHtml(e.message)}</div><p><a class="btn" href="/scripts/import">Try again</a> <a class="btn secondary" href="/scripts">Back</a></p>`, userId));
+    }
+  });
+
+  // POST /scripts/import/upload — handle file upload
+  app.post('/scripts/import/upload', async (req, reply) => {
+    const userId = (req as any).userId;
+    try {
+      const file = await req.file();
+      if (!file) return reply.redirect('/scripts/import', 303);
+      const buffer = await file.toBuffer();
+      const content = buffer.toString('utf-8');
+      if (content.length > 1024 * 1024) throw new Error('Script too large (max 1MB)');
+
+      // Get name from form field or filename
+      const fields = req.body as any;
+      let name = fields?.name ? String(fields.name).trim() : file.filename || 'uploaded.sh';
+      name = name.replace(/[^a-zA-Z0-9._-]/g, '_');
+      if (!/^[a-zA-Z0-9._-]+$/.test(name)) name = 'uploaded_' + Date.now();
+
+      const language = ['bash', 'python', 'text'].includes(fields?.language) ? fields.language : 'bash';
+      const now = Math.floor(Date.now() / 1000);
+      const existing = db.prepare('SELECT id FROM agent_scripts WHERE user_id = ? AND name = ?').get(userId, name);
+      if (existing) {
+        db.prepare('UPDATE agent_scripts SET content = ?, language = ?, updated_at = ? WHERE id = ?').run(content, language, now, (existing as any).id);
+      } else {
+        db.prepare('INSERT INTO agent_scripts (user_id, name, content, description, language, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(userId, name, content, `Uploaded from ${file.filename}`, language, now, now);
+      }
+      return reply.redirect('/scripts', 303);
+    } catch (e: any) {
+      return reply.type('text/html').send(shell('Upload Error', `<div class="card err">Failed to upload: ${escapeHtml(e.message)}</div><p><a class="btn" href="/scripts/import">Try again</a></p>`, userId));
+    }
   });
 
 };

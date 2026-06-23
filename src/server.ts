@@ -167,12 +167,12 @@ const VALID_ENDPOINTS = {
       { method: 'GET', path: '/mind/task/:id/complete', description: 'Mark task as done' },
       { method: 'GET', path: '/mind/task/:id/delete', description: 'Delete a task' },
     ],
-    mind_scripts: [
-      { method: 'POST', path: '/mind/script', description: 'Store/update script {name, content, description?, language?}' },
-      { method: 'GET', path: '/mind/script/:name', description: 'Fetch script content as text/plain (curl | bash ready)' },
-      { method: 'GET', path: '/mind/script/:name/info', description: 'Script metadata (without content)' },
-      { method: 'GET', path: '/mind/scripts', description: 'List all scripts (JSON)' },
-      { method: 'DELETE', path: '/mind/script/:name', description: 'Delete a script' },
+    scripts: [
+      { method: 'POST', path: '/script', description: 'Store/update script {name, content, description?, language?} (Mind Key or JWT)' },
+      { method: 'GET', path: '/script/:name', description: 'Fetch script content as text/plain (curl | bash ready, Mind Key or JWT)' },
+      { method: 'GET', path: '/script/:name/info', description: 'Script metadata without content (Mind Key or JWT)' },
+      { method: 'GET', path: '/scripts', description: 'List all scripts (JSON, Mind Key or JWT)' },
+      { method: 'DELETE', path: '/script/:name', description: 'Delete a script (Mind Key or JWT)' },
     ],
     ssh_proxy: [
       { method: 'POST', path: '/ssh/new', description: 'Create SSH session (JSON body: {host, username, privateKey})' },
@@ -376,6 +376,10 @@ app.get('/openapi.json', async () => {
       '/mind/task/{id}/complete': { get: { summary: 'Mark task as done', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['tasks'], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Task completed' }, '404': { description: 'Not found' } } } },
       '/mind/task/{id}': { put: { summary: 'Update task', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['tasks'], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', properties: { title: { type: 'string' }, description: { type: 'string', nullable: true }, priority: { type: 'string', enum: ['critical', 'high', 'normal', 'low'] }, status: { type: 'string', enum: ['pending', 'in_progress', 'done', 'cancelled'] }, due_at: { type: 'integer', nullable: true } } } } } }, responses: { '200': { description: 'Task updated' }, '404': { description: 'Not found' } } } },
       '/mind/task/{id}/delete': { get: { summary: 'Delete a task', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['tasks'], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Task deleted' }, '404': { description: 'Not found' } } } },
+      '/script': { post: { summary: 'Store/update a script', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['scripts'], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['name', 'content'], properties: { name: { type: 'string', pattern: '^[a-zA-Z0-9._-]+$', maxLength: 128 }, content: { type: 'string', maxLength: 1048576 }, description: { type: 'string', maxLength: 1024 }, language: { type: 'string', enum: ['bash', 'python', 'text'] } } } } } }, responses: { '200': { description: 'Script stored' }, '400': { description: 'Invalid input' }, '413': { description: 'Script too large' } } } },
+      '/scripts': { get: { summary: 'List all scripts', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['scripts'], responses: { '200': { description: 'List of scripts' } } } },
+      '/script/{name}': { get: { summary: 'Fetch script content as text/plain (curl | bash ready)', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['scripts'], parameters: [{ name: 'name', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Script content', content: { 'text/x-shellscript': { schema: { type: 'string' } } } }, '404': { description: 'Not found' } } }, delete: { summary: 'Delete a script', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['scripts'], parameters: [{ name: 'name', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Script deleted' }, '404': { description: 'Not found' } } } },
+      '/script/{name}/info': { get: { summary: 'Script metadata without content', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['scripts'], parameters: [{ name: 'name', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Script metadata' }, '404': { description: 'Not found' } } } },
     },
     tags: [
       { name: 'public', description: 'Public endpoints (no auth)' },
@@ -386,6 +390,7 @@ app.get('/openapi.json', async () => {
       { name: 'variables', description: 'Persistent variables (Mind Key auth)' },
       { name: 'tools', description: 'Utility tools (no auth)' },
       { name: 'tasks', description: 'Agent task management (Mind Key auth)' },
+      { name: 'scripts', description: 'Persistent script store (Mind Key or JWT auth)' },
     ],
   };
 });
