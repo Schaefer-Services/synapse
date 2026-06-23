@@ -18,6 +18,7 @@ import chatRoute from './routes/chat.js';
 import toolsRoute from './routes/tools.js';
 import pushRoute from './routes/push.js';
 import importRoute from './routes/import.js';
+import scriptRoute from './routes/scripts.js';
 import adminRoute from './admin/routes.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -85,6 +86,9 @@ await app.register(pushRoute);
 
 // Import routes (Mind Key auth) - Chat parser for memory import
 await app.register(importRoute);
+
+// Script routes (Mind Key auth) - Persistent script store for LLM agents
+await app.register(scriptRoute);
 
 // Admin UI (cookie auth)
 await app.register(adminRoute);
@@ -162,6 +166,13 @@ const VALID_ENDPOINTS = {
       { method: 'PUT', path: '/mind/task/:id', description: 'Update task (title/description/priority/status/due_at)' },
       { method: 'GET', path: '/mind/task/:id/complete', description: 'Mark task as done' },
       { method: 'GET', path: '/mind/task/:id/delete', description: 'Delete a task' },
+    ],
+    mind_scripts: [
+      { method: 'POST', path: '/mind/script', description: 'Store/update script {name, content, description?, language?}' },
+      { method: 'GET', path: '/mind/script/:name', description: 'Fetch script content as text/plain (curl | bash ready)' },
+      { method: 'GET', path: '/mind/script/:name/info', description: 'Script metadata (without content)' },
+      { method: 'GET', path: '/mind/scripts', description: 'List all scripts (JSON)' },
+      { method: 'DELETE', path: '/mind/script/:name', description: 'Delete a script' },
     ],
     ssh_proxy: [
       { method: 'POST', path: '/ssh/new', description: 'Create SSH session (JSON body: {host, username, privateKey})' },
