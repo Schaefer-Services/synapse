@@ -29,7 +29,7 @@ function shell(title: string, body: string, userId?: string): string {
       <a href="/memories">Memories</a>
       <a href="/admin/minds">Minds</a>
       <a href="/tasks">📋 Tasks</a>
-      <a href="/scripts">📜 Scripts</a>
+      <a href="/admin/scripts">📜 Scripts</a>
       <a href="/chat">💬 Chat</a>
       <a href="/settings">⚙️ Settings</a>
       <a href="/logout" style="color:var(--err)">Logout</a>
@@ -796,7 +796,7 @@ To search your memories:
   // ===== Script Management (User-level, shared across all minds) =====
 
   // GET /scripts — list all scripts for the logged-in user
-  app.get('/scripts', async (req, reply) => {
+  app.get('/admin/scripts', async (req, reply) => {
     const userId = (req as any).userId;
     const scripts = db.prepare(
       `SELECT name, description, language, length(content) as size,
@@ -820,9 +820,9 @@ To search your memories:
               <div class="muted" style="font-size:0.78em;margin-top:4px">Created: ${new Date(s.created_at * 1000).toISOString().slice(0,16)} · Updated: ${new Date(s.updated_at * 1000).toISOString().slice(0,16)}</div>
             </div>
             <div style="display:flex;gap:4px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end">
-              <a class="btn secondary" href="/scripts/${encodeURIComponent(s.name)}/edit" style="font-size:0.75em;padding:3px 8px">Edit</a>
-              <a class="btn secondary" href="/scripts/${encodeURIComponent(s.name)}/view" style="font-size:0.75em;padding:3px 8px">View</a>
-              <form method="POST" action="/scripts/${encodeURIComponent(s.name)}/delete" style="display:inline" onsubmit="return confirm('Delete this script?')">
+              <a class="btn secondary" href="/admin/scripts/${encodeURIComponent(s.name)}/edit" style="font-size:0.75em;padding:3px 8px">Edit</a>
+              <a class="btn secondary" href="/admin/scripts/${encodeURIComponent(s.name)}/view" style="font-size:0.75em;padding:3px 8px">View</a>
+              <form method="POST" action="/admin/scripts/${encodeURIComponent(s.name)}/delete" style="display:inline" onsubmit="return confirm('Delete this script?')">
                 <button type="submit" class="danger" style="font-size:0.75em;padding:3px 8px">Del</button>
               </form>
             </div>
@@ -834,19 +834,19 @@ To search your memories:
       <h1>📜 Script Store</h1>
       <p class="muted">Persistent scripts shared across all your minds. Survive container resets. Fetch via <code>curl -s -H "Authorization: Bearer $MIND_KEY" https://synapse.schaefer.zone/script/NAME | bash</code></p>
       <div style="margin:12px 0">
-        <a class="btn" href="/scripts/new">+ New Script</a>
-        <a class="btn secondary" href="/scripts/import">📥 Import from URL/file</a>
+        <a class="btn" href="/admin/scripts/new">+ New Script</a>
+        <a class="btn secondary" href="/admin/scripts/import">📥 Import from URL/file</a>
       </div>
       ${scriptsHtml}
     `, userId));
   });
 
   // GET /scripts/new — form to create a new script
-  app.get('/scripts/new', async (req, reply) => {
+  app.get('/admin/scripts/new', async (req, reply) => {
     const userId = (req as any).userId;
     return reply.type('text/html').send(shell('New Script', `
       <h1>+ New Script</h1>
-      <form method="POST" action="/scripts/new" style="max-width:800px">
+      <form method="POST" action="/admin/scripts/new" style="max-width:800px">
         <p><label>Name <span class="muted">(a-z, 0-9, ., _, -)</span></label><input type="text" name="name" required pattern="[a-zA-Z0-9._-]+" maxlength="128" placeholder="worker.sh" style="width:300px"></p>
         <p><label>Description (optional)</label><input type="text" name="description" maxlength="1024" placeholder="What does this script do?"></p>
         <p><label>Language</label>
@@ -857,13 +857,13 @@ To search your memories:
           </select>
         </p>
         <p><label>Content</label><textarea name="content" rows="20" required style="font-family:monospace;font-size:0.9em" placeholder="#!/bin/bash&#10;echo hello"></textarea></p>
-        <p><button type="submit">💾 Save Script</button> <a class="btn secondary" href="/scripts">Cancel</a></p>
+        <p><button type="submit">💾 Save Script</button> <a class="btn secondary" href="/admin/scripts">Cancel</a></p>
       </form>
     `, userId));
   });
 
   // POST /scripts/new — save new script
-  app.post('/scripts/new', async (req, reply) => {
+  app.post('/admin/scripts/new', async (req, reply) => {
     const userId = (req as any).userId;
     const body = req.body as any;
     if (!body?.name || !body?.content) return reply.redirect('/scripts', 303);
@@ -876,19 +876,19 @@ To search your memories:
       db.prepare('INSERT INTO agent_scripts (user_id, name, content, description, language, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
         .run(userId, name, String(body.content), description, language, now, now);
     } catch (e: any) {
-      return reply.type('text/html').send(shell('Error', `<div class="card err">Failed to save: ${escapeHtml(e.message)}</div><p><a class="btn" href="/scripts">Back</a></p>`, userId));
+      return reply.type('text/html').send(shell('Error', `<div class="card err">Failed to save: ${escapeHtml(e.message)}</div><p><a class="btn" href="/admin/scripts">Back</a></p>`, userId));
     }
     return reply.redirect('/scripts', 303);
   });
 
   // GET /scripts/:name/edit — edit a script
-  app.get<{ Params: { name: string } }>('/scripts/:name/edit', async (req, reply) => {
+  app.get<{ Params: { name: string } }>('/admin/scripts/:name/edit', async (req, reply) => {
     const userId = (req as any).userId;
     const script = db.prepare('SELECT * FROM agent_scripts WHERE user_id = ? AND name = ?').get(userId, req.params.name) as any;
     if (!script) return reply.type('text/html').send(shell('Error', '<div class="card err">Script not found.</div>', userId));
     return reply.type('text/html').send(shell('Edit Script', `
       <h1>Edit Script: ${escapeHtml(script.name)}</h1>
-      <form method="POST" action="/scripts/${encodeURIComponent(script.name)}/edit" style="max-width:800px">
+      <form method="POST" action="/admin/scripts/${encodeURIComponent(script.name)}/edit" style="max-width:800px">
         <p><label>Name</label><input type="text" value="${escapeHtml(script.name)}" disabled style="width:300px;background:#1a1f2a"></p>
         <p><label>Description</label><input type="text" name="description" value="${escapeHtml(script.description || '')}" maxlength="1024"></p>
         <p><label>Language</label>
@@ -897,13 +897,13 @@ To search your memories:
           </select>
         </p>
         <p><label>Content</label><textarea name="content" rows="20" required style="font-family:monospace;font-size:0.9em">${escapeHtml(script.content)}</textarea></p>
-        <p><button type="submit">💾 Save</button> <a class="btn secondary" href="/scripts">Cancel</a></p>
+        <p><button type="submit">💾 Save</button> <a class="btn secondary" href="/admin/scripts">Cancel</a></p>
       </form>
     `, userId));
   });
 
   // POST /scripts/:name/edit — save edited script
-  app.post<{ Params: { name: string } }>('/scripts/:name/edit', async (req, reply) => {
+  app.post<{ Params: { name: string } }>('/admin/scripts/:name/edit', async (req, reply) => {
     const userId = (req as any).userId;
     const body = req.body as any;
     if (!body?.content) return reply.redirect('/scripts', 303);
@@ -916,7 +916,7 @@ To search your memories:
   });
 
   // GET /scripts/:name/view — view script content (read-only)
-  app.get<{ Params: { name: string } }>('/scripts/:name/view', async (req, reply) => {
+  app.get<{ Params: { name: string } }>('/admin/scripts/:name/view', async (req, reply) => {
     const userId = (req as any).userId;
     const script = db.prepare('SELECT * FROM agent_scripts WHERE user_id = ? AND name = ?').get(userId, req.params.name) as any;
     if (!script) return reply.type('text/html').send(shell('Error', '<div class="card err">Script not found.</div>', userId));
@@ -924,27 +924,27 @@ To search your memories:
       <h1>📜 ${escapeHtml(script.name)}</h1>
       <p class="muted">${escapeHtml(script.description || '')} · ${script.language} · ${script.content.length} bytes</p>
       <p>
-        <a class="btn secondary" href="/scripts/${encodeURIComponent(script.name)}/edit">✏️ Edit</a>
-        <a class="btn secondary" href="/scripts">← Back</a>
+        <a class="btn secondary" href="/admin/scripts/${encodeURIComponent(script.name)}/edit">✏️ Edit</a>
+        <a class="btn secondary" href="/admin/scripts">← Back</a>
       </p>
       <pre style="background:#0a0c10;padding:16px;border-radius:8px;overflow:auto;font-size:0.85em;line-height:1.4">${escapeHtml(script.content)}</pre>
     `, userId));
   });
 
   // POST /scripts/:name/delete — delete a script
-  app.post<{ Params: { name: string } }>('/scripts/:name/delete', async (req, reply) => {
+  app.post<{ Params: { name: string } }>('/admin/scripts/:name/delete', async (req, reply) => {
     const userId = (req as any).userId;
     db.prepare('DELETE FROM agent_scripts WHERE user_id = ? AND name = ?').run(userId, req.params.name);
     return reply.redirect('/scripts', 303);
   });
 
   // GET /scripts/import — import a script from URL or file upload
-  app.get('/scripts/import', async (req, reply) => {
+  app.get('/admin/scripts/import', async (req, reply) => {
     const userId = (req as any).userId;
     return reply.type('text/html').send(shell('Import Script', `
       <h1>📥 Import Script</h1>
       <h2>From URL</h2>
-      <form method="POST" action="/scripts/import/url" style="max-width:800px">
+      <form method="POST" action="/admin/scripts/import/url" style="max-width:800px">
         <p><label>URL (raw text, e.g. GitHub raw URL)</label><input type="url" name="url" required placeholder="https://raw.githubusercontent.com/.../script.sh" style="width:100%"></p>
         <p><label>Save as name</label><input type="text" name="name" required pattern="[a-zA-Z0-9._-]+" maxlength="128" placeholder="imported.sh" style="width:300px"></p>
         <p><label>Language</label>
@@ -954,10 +954,10 @@ To search your memories:
             <option value="text">text</option>
           </select>
         </p>
-        <p><button type="submit">📥 Import from URL</button> <a class="btn secondary" href="/scripts">Cancel</a></p>
+        <p><button type="submit">📥 Import from URL</button> <a class="btn secondary" href="/admin/scripts">Cancel</a></p>
       </form>
       <h2>From File Upload</h2>
-      <form method="POST" action="/scripts/import/upload" enctype="multipart/form-data" style="max-width:800px">
+      <form method="POST" action="/admin/scripts/import/upload" enctype="multipart/form-data" style="max-width:800px">
         <p><label>File</label><input type="file" name="file" required></p>
         <p><label>Save as name (optional — uses filename if empty)</label><input type="text" name="name" pattern="[a-zA-Z0-9._-]+" maxlength="128" placeholder="imported.sh" style="width:300px"></p>
         <p><label>Language</label>
@@ -967,13 +967,13 @@ To search your memories:
             <option value="text">text</option>
           </select>
         </p>
-        <p><button type="submit">📥 Upload</button> <a class="btn secondary" href="/scripts">Cancel</a></p>
+        <p><button type="submit">📥 Upload</button> <a class="btn secondary" href="/admin/scripts">Cancel</a></p>
       </form>
     `, userId));
   });
 
   // POST /scripts/import/url — fetch from URL and store
-  app.post('/scripts/import/url', async (req, reply) => {
+  app.post('/admin/scripts/import/url', async (req, reply) => {
     const userId = (req as any).userId;
     const body = req.body as any;
     if (!body?.url || !body?.name) return reply.redirect('/scripts/import', 303);
@@ -996,12 +996,12 @@ To search your memories:
       }
       return reply.redirect('/scripts', 303);
     } catch (e: any) {
-      return reply.type('text/html').send(shell('Import Error', `<div class="card err">Failed to import: ${escapeHtml(e.message)}</div><p><a class="btn" href="/scripts/import">Try again</a> <a class="btn secondary" href="/scripts">Back</a></p>`, userId));
+      return reply.type('text/html').send(shell('Import Error', `<div class="card err">Failed to import: ${escapeHtml(e.message)}</div><p><a class="btn" href="/admin/scripts/import">Try again</a> <a class="btn secondary" href="/admin/scripts">Back</a></p>`, userId));
     }
   });
 
   // POST /scripts/import/upload — handle file upload
-  app.post('/scripts/import/upload', async (req, reply) => {
+  app.post('/admin/scripts/import/upload', async (req, reply) => {
     const userId = (req as any).userId;
     try {
       const file = await req.file();
@@ -1026,7 +1026,7 @@ To search your memories:
       }
       return reply.redirect('/scripts', 303);
     } catch (e: any) {
-      return reply.type('text/html').send(shell('Upload Error', `<div class="card err">Failed to upload: ${escapeHtml(e.message)}</div><p><a class="btn" href="/scripts/import">Try again</a></p>`, userId));
+      return reply.type('text/html').send(shell('Upload Error', `<div class="card err">Failed to upload: ${escapeHtml(e.message)}</div><p><a class="btn" href="/admin/scripts/import">Try again</a></p>`, userId));
     }
   });
 
