@@ -474,30 +474,43 @@ To search your memories:
     CREATE INDEX IF NOT EXISTS idx_tasks_status ON agent_tasks(mind_id, status);
   `);
 
-  // GET /tasks – List all tasks for all minds
+  // GET /tasks – List all tasks for all minds (or filter by mind)
   app.get('/tasks', async (req, reply) => {
     const userId = (req as any).userId;
     const minds = listMinds(userId);
-    const selectedMind = (req.query as any).mind || minds[0]?.id;
-    const mind = minds.find(m => m.id === selectedMind);
 
-    if (!mind && minds.length > 0) return reply.redirect('/tasks?mind=' + minds[0].id, 303);
     if (minds.length === 0) return reply.redirect('/dashboard', 303);
 
+    const selectedMind = (req.query as any).mind || 'all'; // default: show all
     const statusFilter = (req.query as any).status || '';
-    let sql = 'SELECT * FROM agent_tasks WHERE mind_id = ?';
-    const params: any[] = [mind.id];
+
+    // Build query: either all minds of this user, or a specific one
+    const mindIds = minds.map((m: any) => m.id);
+    let sql: string;
+    const params: any[] = [];
+    if (selectedMind === 'all') {
+      const placeholders = mindIds.map(() => '?').join(',');
+      sql = `SELECT * FROM agent_tasks WHERE mind_id IN (${placeholders})`;
+      params.push(...mindIds);
+    } else {
+      sql = 'SELECT * FROM agent_tasks WHERE mind_id = ?';
+      params.push(selectedMind);
+    }
     if (statusFilter) { sql += ' AND status = ?'; params.push(statusFilter); }
-    sql += ' ORDER BY CASE priority WHEN \'critical\' THEN 0 WHEN \'high\' THEN 1 WHEN \'normal\' THEN 2 WHEN \'low\' THEN 3 END, created_at DESC';
+    sql += ' ORDER BY CASE priority WHEN \'critical\' THEN 0 WHEN \'high\' THEN 1 WHEN \'normal\' THEN 2 WHEN \'low\' THEN 3 ELSE 2 END, created_at DESC';
     const tasks = db.prepare(sql).all(...params) as any[];
+
+    // Index minds for quick lookup
+    const mindById = new Map(minds.map((m: any) => [m.id, m]));
 
     const pending = tasks.filter(t => t.status === 'pending').length;
     const inProgress = tasks.filter(t => t.status === 'in_progress').length;
     const done = tasks.filter(t => t.status === 'done').length;
 
-    const mindSelect = minds.map((m: any) =>
-      `<option value="${m.id}" ${m.id === selectedMind ? 'selected' : ''}>${escapeHtml(m.name)}</option>`
-    ).join('');
+    const mindSelect = `<option value="all" ${selectedMind === 'all' ? 'selected' : ''}>All Minds (${mindIds.length})</option>`
+      + minds.map((m: any) =>
+        `<option value="${m.id}" ${m.id === selectedMind ? 'selected' : ''}>${escapeHtml(m.name)}</option>`
+      ).join('');
 
     const statusColors: Record<string, string> = {
       pending: '#fbbf24', in_progress: '#7c9cff', done: '#4ade80', cancelled: '#8b94a3',
@@ -508,32 +521,39 @@ To search your memories:
 
     const tasksHtml = tasks.length === 0
       ? '<p class="muted" style="text-align:center;padding:40px">No tasks yet. Your AI can create tasks via <code>GET /mind/task?title=...</code> or you can add one below.</p>'
-      : tasks.map((t: any) => `
+      : tasks.map((t: any) => {
+        const tm = mindById.get(t.mind_id);
+        return `
         <div class="card" style="margin-bottom:8px;border-left:4px solid ${statusColors[t.status] || '#8b94a3'}">
           <div style="display:flex;justify-content:space-between;align-items:start;gap:12px">
             <div style="flex:1">
-              <div style="display:flex;gap:8px;align-items:center;margin-bottom:4px">
+              <div style="display:flex;gap:8px;align-items:center;margin-bottom:4px;flex-wrap:wrap">
                 <span class="badge ${t.priority}">${t.priority}</span>
                 <span style="color:${statusColors[t.status]};font-size:0.85em;font-weight:600">${statusLabels[t.status] || t.status}</span>
+                ${tm ? `<span class="badge cat" title="Mind">🧠 ${escapeHtml(tm.name)}</span>` : ''}
                 ${t.due_at ? `<span class="muted" style="font-size:0.78em">Due: ${new Date(t.due_at * 1000).toISOString().slice(0,10)}</span>` : ''}
               </div>
               <strong>${escapeHtml(t.title)}</strong>
-              ${t.description ? `<p class="muted" style="margin:4px 0 0;font-size:0.9em">${escapeHtml(t.description)}</p>` : ''}
+              ${t.description ? `<p class="muted" style="margin:4px 0 0;font-size:0.9em;white-space:pre-wrap">${escapeHtml(t.description)}</p>` : ''}
               <div class="muted" style="font-size:0.78em;margin-top:4px">Created: ${new Date(t.created_at * 1000).toISOString().slice(0,16)}${t.completed_at ? ' · Completed: ' + new Date(t.completed_at * 1000).toISOString().slice(0,16) : ''}</div>
             </div>
             <div style="display:flex;gap:4px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end">
-              ${t.status === 'pending' ? `<form method="POST" action="/tasks/${t.id}/status?mind=${mind.id}" style="display:inline"><input type="hidden" name="status" value="in_progress"><button type="submit" class="btn secondary" style="font-size:0.75em;padding:3px 8px">Start</button></form>` : ''}
-              ${t.status === 'in_progress' ? `<form method="POST" action="/tasks/${t.id}/status?mind=${mind.id}" style="display:inline"><input type="hidden" name="status" value="done"><button type="submit" style="font-size:0.75em;padding:3px 8px;background:#4ade80;color:#000">Done</button></form>` : ''}
-              ${t.status !== 'done' && t.status !== 'cancelled' ? `<form method="POST" action="/tasks/${t.id}/status?mind=${mind.id}" style="display:inline"><input type="hidden" name="status" value="cancelled"><button type="submit" class="btn secondary" style="font-size:0.75em;padding:3px 8px">Cancel</button></form>` : ''}
-              ${t.status === 'done' || t.status === 'cancelled' ? `<form method="POST" action="/tasks/${t.id}/status?mind=${mind.id}" style="display:inline"><input type="hidden" name="status" value="pending"><button type="submit" class="btn secondary" style="font-size:0.75em;padding:3px 8px">Reopen</button></form>` : ''}
-              <a class="btn secondary" href="/tasks/${t.id}/edit?mind=${mind.id}" style="font-size:0.75em;padding:3px 8px">Edit</a>
-              <form method="POST" action="/tasks/${t.id}/delete?mind=${mind.id}" style="display:inline" onsubmit="return confirm('Delete this task?')">
+              ${t.status === 'pending' ? `<form method="POST" action="/tasks/${t.id}/status?mind=${t.mind_id}" style="display:inline"><input type="hidden" name="status" value="in_progress"><button type="submit" class="btn secondary" style="font-size:0.75em;padding:3px 8px">Start</button></form>` : ''}
+              ${t.status === 'in_progress' ? `<form method="POST" action="/tasks/${t.id}/status?mind=${t.mind_id}" style="display:inline"><input type="hidden" name="status" value="done"><button type="submit" style="font-size:0.75em;padding:3px 8px;background:#4ade80;color:#000">Done</button></form>` : ''}
+              ${t.status !== 'done' && t.status !== 'cancelled' ? `<form method="POST" action="/tasks/${t.id}/status?mind=${t.mind_id}" style="display:inline"><input type="hidden" name="status" value="cancelled"><button type="submit" class="btn secondary" style="font-size:0.75em;padding:3px 8px">Cancel</button></form>` : ''}
+              ${t.status === 'done' || t.status === 'cancelled' ? `<form method="POST" action="/tasks/${t.id}/status?mind=${t.mind_id}" style="display:inline"><input type="hidden" name="status" value="pending"><button type="submit" class="btn secondary" style="font-size:0.75em;padding:3px 8px">Reopen</button></form>` : ''}
+              <a class="btn secondary" href="/tasks/${t.id}/edit?mind=${t.mind_id}" style="font-size:0.75em;padding:3px 8px">Edit</a>
+              <form method="POST" action="/tasks/${t.id}/delete?mind=${t.mind_id}" style="display:inline" onsubmit="return confirm('Delete this task?')">
                 <button type="submit" class="danger" style="font-size:0.75em;padding:3px 8px">Del</button>
               </form>
             </div>
           </div>
         </div>
-      `).join('');
+      `;
+      }).join('');
+
+    // For "Add Task" form, default to first mind if "all" is selected
+    const addTaskMindId = selectedMind === 'all' ? minds[0].id : selectedMind;
 
     return reply.type('text/html').send(shell('Agent Tasks', `
       <h1>📋 Agent Tasks</h1>
@@ -542,7 +562,7 @@ To search your memories:
         <div class="card" style="text-align:center"><strong style="color:#7c9cff">${inProgress}</strong><br><span class="muted" style="font-size:0.85em">In Progress</span></div>
         <div class="card" style="text-align:center"><strong style="color:#4ade80">${done}</strong><br><span class="muted" style="font-size:0.85em">Done</span></div>
       </div>
-      <form method="GET" action="/tasks" style="display:flex;gap:10px;margin-bottom:16px">
+      <form method="GET" action="/tasks" style="display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap">
         <select name="mind" style="width:auto">${mindSelect}</select>
         <select name="status" style="width:auto">
           <option value="" ${!statusFilter ? 'selected' : ''}>All statuses</option>
@@ -555,7 +575,7 @@ To search your memories:
       </form>
       ${tasksHtml}
       <h2>+ Add Task</h2>
-      <form method="POST" action="/tasks/new?mind=${mind.id}" style="max-width:600px">
+      <form method="POST" action="/tasks/new?mind=${addTaskMindId}" style="max-width:600px">
         <p><label>Title</label><input type="text" name="title" required></p>
         <p><label>Description (optional)</label><textarea name="description" rows="2"></textarea></p>
         <div style="display:flex;gap:12px">
