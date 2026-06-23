@@ -15,22 +15,22 @@ a unique key. Memories are categorized, tagged, prioritized, and searchable.
 ```bash
 # 1. RECALL – Get all your memories at session start
 curl -H "Authorization: Bearer YOUR_MIND_KEY" \
-     https://memory.schaefer.zone/memory/recall
+     https://synapse.schaefer.zone/memory/recall
 
 # 2. STORE – Save something new you learned
 curl -X POST -H "Authorization: Bearer YOUR_MIND_KEY" \
      -H "Content-Type: application/json" \
      -d '{"category":"fact","key":"user_name","content":"User is Michael","priority":"critical"}' \
-     https://memory.schaefer.zone/memory
+     https://synapse.schaefer.zone/memory
 
 # 3. SEARCH – Find a specific memory
 curl -H "Authorization: Bearer YOUR_MIND_KEY" \
-     "https://memory.schaefer.zone/memory/search?q=insolvenz"
+     "https://synapse.schaefer.zone/memory/search?q=insolvenz"
 ```
 
 ### For Humans
 
-1. Register at https://memory.schaefer.zone/register
+1. Register at https://synapse.schaefer.zone/register
 2. Create a Mind (e.g. "super-z", "chatgpt")
 3. Get the Mind Key
 4. Give the Mind Key to your LLM (system prompt or first message)

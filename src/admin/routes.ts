@@ -197,7 +197,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
       <div class="card">
         <h2>Quick Start for your LLM</h2>
         <p>Add this to your LLM's system prompt or first message:</p>
-        <pre style="font-size:0.85em">You have an external memory at https://memory.schaefer.zone.
+        <pre style="font-size:0.85em">You have an external memory at https://synapse.schaefer.zone.
 Use this Mind Key as Bearer token: ${escapeHtml(mind.mind_key)}
 
 At the START of every session, call:
