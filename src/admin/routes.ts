@@ -866,9 +866,9 @@ To search your memories:
   app.post('/admin/scripts/new', async (req, reply) => {
     const userId = (req as any).userId;
     const body = req.body as any;
-    if (!body?.name || !body?.content) return reply.redirect('/scripts', 303);
+    if (!body?.name || !body?.content) return reply.redirect('/admin/scripts', 303);
     const name = String(body.name).trim();
-    if (!/^[a-zA-Z0-9._-]+$/.test(name)) return reply.redirect('/scripts', 303);
+    if (!/^[a-zA-Z0-9._-]+$/.test(name)) return reply.redirect('/admin/scripts', 303);
     const language = ['bash', 'python', 'text'].includes(body.language) ? body.language : 'bash';
     const description = body.description ? String(body.description).slice(0, 1024) : null;
     const now = Math.floor(Date.now() / 1000);
@@ -878,7 +878,7 @@ To search your memories:
     } catch (e: any) {
       return reply.type('text/html').send(shell('Error', `<div class="card err">Failed to save: ${escapeHtml(e.message)}</div><p><a class="btn" href="/admin/scripts">Back</a></p>`, userId));
     }
-    return reply.redirect('/scripts', 303);
+    return reply.redirect('/admin/scripts', 303);
   });
 
   // GET /scripts/:name/edit — edit a script
@@ -906,13 +906,13 @@ To search your memories:
   app.post<{ Params: { name: string } }>('/admin/scripts/:name/edit', async (req, reply) => {
     const userId = (req as any).userId;
     const body = req.body as any;
-    if (!body?.content) return reply.redirect('/scripts', 303);
+    if (!body?.content) return reply.redirect('/admin/scripts', 303);
     const language = ['bash', 'python', 'text'].includes(body.language) ? body.language : 'bash';
     const description = body.description ? String(body.description).slice(0, 1024) : null;
     const now = Math.floor(Date.now() / 1000);
     db.prepare('UPDATE agent_scripts SET content = ?, description = ?, language = ?, updated_at = ? WHERE user_id = ? AND name = ?')
       .run(String(body.content), description, language, now, userId, req.params.name);
-    return reply.redirect('/scripts', 303);
+    return reply.redirect('/admin/scripts', 303);
   });
 
   // GET /scripts/:name/view — view script content (read-only)
@@ -935,7 +935,7 @@ To search your memories:
   app.post<{ Params: { name: string } }>('/admin/scripts/:name/delete', async (req, reply) => {
     const userId = (req as any).userId;
     db.prepare('DELETE FROM agent_scripts WHERE user_id = ? AND name = ?').run(userId, req.params.name);
-    return reply.redirect('/scripts', 303);
+    return reply.redirect('/admin/scripts', 303);
   });
 
   // GET /scripts/import — import a script from URL or file upload
@@ -976,9 +976,9 @@ To search your memories:
   app.post('/admin/scripts/import/url', async (req, reply) => {
     const userId = (req as any).userId;
     const body = req.body as any;
-    if (!body?.url || !body?.name) return reply.redirect('/scripts/import', 303);
+    if (!body?.url || !body?.name) return reply.redirect('/admin/scripts/import', 303);
     const name = String(body.name).trim();
-    if (!/^[a-zA-Z0-9._-]+$/.test(name)) return reply.redirect('/scripts/import', 303);
+    if (!/^[a-zA-Z0-9._-]+$/.test(name)) return reply.redirect('/admin/scripts/import', 303);
     const language = ['bash', 'python', 'text'].includes(body.language) ? body.language : 'bash';
 
     try {
@@ -994,7 +994,7 @@ To search your memories:
       } else {
         db.prepare('INSERT INTO agent_scripts (user_id, name, content, description, language, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(userId, name, content, `Imported from ${body.url}`, language, now, now);
       }
-      return reply.redirect('/scripts', 303);
+      return reply.redirect('/admin/scripts', 303);
     } catch (e: any) {
       return reply.type('text/html').send(shell('Import Error', `<div class="card err">Failed to import: ${escapeHtml(e.message)}</div><p><a class="btn" href="/admin/scripts/import">Try again</a> <a class="btn secondary" href="/admin/scripts">Back</a></p>`, userId));
     }
@@ -1005,7 +1005,7 @@ To search your memories:
     const userId = (req as any).userId;
     try {
       const file = await req.file();
-      if (!file) return reply.redirect('/scripts/import', 303);
+      if (!file) return reply.redirect('/admin/scripts/import', 303);
       const buffer = await file.toBuffer();
       const content = buffer.toString('utf-8');
       if (content.length > 1024 * 1024) throw new Error('Script too large (max 1MB)');
@@ -1024,7 +1024,7 @@ To search your memories:
       } else {
         db.prepare('INSERT INTO agent_scripts (user_id, name, content, description, language, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(userId, name, content, `Uploaded from ${file.filename}`, language, now, now);
       }
-      return reply.redirect('/scripts', 303);
+      return reply.redirect('/admin/scripts', 303);
     } catch (e: any) {
       return reply.type('text/html').send(shell('Upload Error', `<div class="card err">Failed to upload: ${escapeHtml(e.message)}</div><p><a class="btn" href="/admin/scripts/import">Try again</a></p>`, userId));
     }
