@@ -159,6 +159,7 @@ const VALID_ENDPOINTS = {
       { method: 'GET', path: '/mind/tasks', description: 'List all tasks (?status=pending|done)' },
       { method: 'GET', path: '/mind/task', description: 'Create task via GET (?title=&description=&priority=)' },
       { method: 'POST', path: '/mind/task', description: 'Create task via POST (JSON body)' },
+      { method: 'PUT', path: '/mind/task/:id', description: 'Update task (title/description/priority/status/due_at)' },
       { method: 'GET', path: '/mind/task/:id/complete', description: 'Mark task as done' },
       { method: 'GET', path: '/mind/task/:id/delete', description: 'Delete a task' },
     ],
@@ -362,6 +363,7 @@ app.get('/openapi.json', async () => {
         post: { summary: 'Create task via POST', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['tasks'], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['title'], properties: { title: { type: 'string' }, description: { type: 'string' }, priority: { type: 'string', enum: ['critical', 'high', 'normal', 'low'] }, due_at: { type: 'integer' } } } } } }, responses: { '200': { description: 'Task created' } } },
       },
       '/mind/task/{id}/complete': { get: { summary: 'Mark task as done', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['tasks'], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Task completed' }, '404': { description: 'Not found' } } } },
+      '/mind/task/{id}': { put: { summary: 'Update task', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['tasks'], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', properties: { title: { type: 'string' }, description: { type: 'string', nullable: true }, priority: { type: 'string', enum: ['critical', 'high', 'normal', 'low'] }, status: { type: 'string', enum: ['pending', 'in_progress', 'done', 'cancelled'] }, due_at: { type: 'integer', nullable: true } } } } } }, responses: { '200': { description: 'Task updated' }, '404': { description: 'Not found' } } } },
       '/mind/task/{id}/delete': { get: { summary: 'Delete a task', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['tasks'], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Task deleted' }, '404': { description: 'Not found' } } } },
     },
     tags: [

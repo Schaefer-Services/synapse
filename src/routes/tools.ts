@@ -475,6 +475,33 @@ export default async function (app: FastifyInstance) {
 
   // ===== Agent Task Management (Mind Key auth) =====
 
+  // Valid priorities + statuses for tasks (schema enforced)
+  const VALID_TASK_PRIORITIES = ['critical', 'high', 'normal', 'low'] as const;
+  const VALID_TASK_STATUSES = ['pending', 'in_progress', 'done', 'cancelled'] as const;
+  const VALID_TASK_PRIORITY_SET = new Set<string>(VALID_TASK_PRIORITIES);
+  const VALID_TASK_STATUS_SET = new Set<string>(VALID_TASK_STATUSES);
+
+  /** Normalise an incoming priority value to one of the valid enum values.
+   *  - Accepts case-insensitive matches (e.g. "Medium" → "normal", "HIGH" → "high")
+   *  - Maps "medium" → "normal" (common mistake)
+   *  - Returns "normal" as fallback for any other value (don't reject, to stay
+   *    backward-compatible with already-stored invalid values) */
+  function normalisePriority(p: any): string {
+    if (typeof p !== 'string') return 'normal';
+    const lower = p.toLowerCase().trim();
+    if (lower === 'medium') return 'normal'; // common mistake → map
+    if (VALID_TASK_PRIORITY_SET.has(lower)) return lower;
+    return 'normal';
+  }
+
+  /** Same for status */
+  function normaliseStatus(s: any): string {
+    if (typeof s !== 'string') return 'pending';
+    const lower = s.toLowerCase().trim();
+    if (VALID_TASK_STATUS_SET.has(lower)) return lower;
+    return 'pending';
+  }
+
   // GET /mind/tasks – List all tasks for this mind
   app.get('/mind/tasks', async (req, reply) => {
     const ok = await requireMind(req, reply);
@@ -485,7 +512,7 @@ export default async function (app: FastifyInstance) {
     let sql = 'SELECT * FROM agent_tasks WHERE mind_id = ?';
     const params: any[] = [mind.id];
     if (status) { sql += ' AND status = ?'; params.push(status); }
-    sql += ' ORDER BY CASE priority WHEN \'critical\' THEN 0 WHEN \'high\' THEN 1 WHEN \'normal\' THEN 2 WHEN \'low\' THEN 3 END, created_at DESC';
+    sql += ' ORDER BY CASE priority WHEN \'critical\' THEN 0 WHEN \'high\' THEN 1 WHEN \'normal\' THEN 2 WHEN \'low\' THEN 3 ELSE 2 END, created_at DESC';
     const tasks = db.prepare(sql).all(...params) as any[];
     return { tasks, count: tasks.length };
   });
@@ -501,9 +528,10 @@ export default async function (app: FastifyInstance) {
 
     const id = randomUUID();
     const now = Math.floor(Date.now() / 1000);
+    const priority = normalisePriority(query.priority);
     db.prepare('INSERT INTO agent_tasks (id, mind_id, title, description, status, priority, due_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(id, mind.id, query.title, query.description || null, 'pending', query.priority || 'normal', query.due_at ? parseInt(query.due_at) : null, now, now);
-    return { status: 'created', id, title: query.title };
+      .run(id, mind.id, query.title, query.description || null, 'pending', priority, query.due_at ? parseInt(query.due_at) : null, now, now);
+    return { status: 'created', id, title: query.title, priority };
   });
 
   // POST /mind/task – Create task via POST (with JSON body)
@@ -515,9 +543,43 @@ export default async function (app: FastifyInstance) {
     if (!body?.title) return reply.code(400).send({ error: 'missing_title' });
     const id = randomUUID();
     const now = Math.floor(Date.now() / 1000);
+    const priority = normalisePriority(body.priority);
     db.prepare('INSERT INTO agent_tasks (id, mind_id, title, description, status, priority, due_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(id, mind.id, body.title, body.description || null, 'pending', body.priority || 'normal', body.due_at || null, now, now);
-    return { status: 'created', id, title: body.title };
+      .run(id, mind.id, body.title, body.description || null, 'pending', priority, body.due_at || null, now, now);
+    return { status: 'created', id, title: body.title, priority };
+  });
+
+  // PUT /mind/task/:id – Update task (title, description, priority, status, due_at)
+  // Body: { title?, description?, priority?, status?, due_at? } — only provided fields are updated
+  app.put<{ Params: { id: string } }>('/mind/task/:id', async (req, reply) => {
+    const ok = await requireMind(req, reply);
+    if (!ok) return;
+    const mind = (req as any).mind;
+    const body = req.body as any || {};
+    const now = Math.floor(Date.now() / 1000);
+
+    // Build SET clause dynamically
+    const sets: string[] = ['updated_at = ?'];
+    const params: any[] = [now];
+    if (typeof body.title === 'string' && body.title.trim()) { sets.push('title = ?'); params.push(body.title.trim()); }
+    if (body.description !== undefined) { sets.push('description = ?'); params.push(body.description || null); }
+    if (body.priority !== undefined) { sets.push('priority = ?'); params.push(normalisePriority(body.priority)); }
+    if (body.status !== undefined) {
+      const s = normaliseStatus(body.status);
+      sets.push('status = ?'); params.push(s);
+      if (s === 'done') sets.push('completed_at = ?'), params.push(now);
+      if (s !== 'done') sets.push('completed_at = ?'), params.push(null);
+    }
+    if (body.due_at !== undefined) {
+      sets.push('due_at = ?');
+      params.push(body.due_at ? Number(body.due_at) : null);
+    }
+
+    params.push(req.params.id, mind.id);
+    const result = db.prepare(`UPDATE agent_tasks SET ${sets.join(', ')} WHERE id = ? AND mind_id = ?`).run(...params);
+    if (result.changes === 0) return reply.code(404).send({ error: 'not_found' });
+    const updated = db.prepare('SELECT * FROM agent_tasks WHERE id = ? AND mind_id = ?').get(req.params.id, mind.id);
+    return { status: 'updated', task: updated };
   });
 
   // GET /mind/task/:id/complete – Mark task as done
