@@ -22,7 +22,12 @@ import adminRoute from './admin/routes.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PORT = parseInt(process.env.PORT || '12800', 10);
-const HOST = process.env.HOST || '0.0.0.0';  // 0.0.0.0 because Docker
+// IMPORTANT: Must be '0.0.0.0' for Docker — '127.0.0.1' makes the server unreachable from outside the container
+const HOST = process.env.HOST || '0.0.0.0';
+
+// Diagnostic: log the resolved HOST to catch env overrides early
+console.log(`[startup] HOST resolved to: '${HOST}' (env.HOST='${process.env.HOST || '(not set)'}')`);
+console.log(`[startup] PORT resolved to: ${PORT}`);
 
 const app = Fastify({
   logger: {
@@ -435,7 +440,8 @@ function escapeHtml(s: string): string {
 }
 
 app.listen({ host: HOST, port: PORT }).then(() => {
-  app.log.info(`🧠 LLM Memory API listening on ${HOST}:${PORT}`);
+  app.log.info(`LLM Memory API listening on http://${HOST}:${PORT}`);
+  app.log.info(`Binding to HOST='${HOST}' — if this shows 127.0.0.1, the server is unreachable inside Docker!`);
 }).catch(err => {
   app.log.error({ err }, 'failed to start');
   process.exit(1);
