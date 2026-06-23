@@ -68,7 +68,7 @@ function shell(title: string, body: string, userId?: string): string {
   .badge { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 0.76em; }
   .badge.critical { background: #4a1a1a; color: var(--err); }
   .badge.high { background: #4a3a1a; color: var(--warn); }
-  .badge.normal { background: #1a2536; color: var(--acc); }
+  .badge.normal, .badge.medium { background: #1a2536; color: var(--acc); }
   .badge.low { background: #1a3a26; color: var(--acc2); }
   .badge.cat { background: #232834; color: var(--fg); }
   .tag { display: inline-block; padding: 1px 6px; margin: 1px; background: #1a2030; border-radius: 3px; font-size: 0.78em; color: var(--muted); }
