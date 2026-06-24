@@ -2,7 +2,7 @@ import Database from 'better-sqlite3';
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, randomBytes } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 
@@ -741,7 +741,7 @@ function generateInstallCode(): string {
   // 12-char base32 (no ambiguous chars: 0/O, 1/I/L)
   const alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
   let code = '';
-  const bytes = require('node:crypto').randomBytes(12);
+  const bytes = randomBytes(12);
   for (let i = 0; i < 12; i++) {
     code += alphabet[bytes[i] % alphabet.length];
   }
