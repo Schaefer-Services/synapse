@@ -23,6 +23,8 @@ import scriptRoute from './routes/scripts.js';
 import computerRoute from './routes/computers.js';
 import webhookRoute from './routes/webhooks.js';
 import compactRoute from './routes/compact.js';
+import sharingRoute from './routes/sharing.js';
+import visualizationRoute from './routes/visualization.js';
 import adminRoute from './admin/routes.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -128,6 +130,12 @@ await app.register(webhookRoute);
 
 // Compact routes (Mind Key auth) — auto-summarize similar memories
 await app.register(compactRoute);
+
+// Sharing routes (JWT auth) — share minds between users
+await app.register(sharingRoute);
+
+// Visualization routes (Mind Key auth) — graph data for memory visualization
+await app.register(visualizationRoute);
 
 // Admin UI (cookie auth)
 await app.register(adminRoute);
