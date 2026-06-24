@@ -16,6 +16,9 @@ RUN npm install
 COPY tsconfig.json ./
 COPY src/ ./src/
 COPY public/ ./public/
+# Force cache invalidation on source changes by touching the build stamp
+ARG BUILD_STAMP=default
+RUN echo "BUILD_STAMP=${BUILD_STAMP}" > /app/build-stamp.txt
 RUN npm run build
 RUN npm prune --production
 RUN mkdir -p /app/data
