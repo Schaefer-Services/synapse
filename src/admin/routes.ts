@@ -17,6 +17,7 @@ import {
   createCommand, listCommands,
 } from '../db/index.js';
 import { sendPasswordResetEmail, isSmtpConfigured } from '../lib/smtp.js';
+import { detectLang, t, buildLangSelector, LANGUAGES } from '../lib/i18n.js';
 
 const SESSION_COOKIE = 'memory_session';
 const SESSION_TTL = 30 * 86400; // 30 days
@@ -26,24 +27,28 @@ function escapeHtml(s: string): string {
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
-function shell(title: string, body: string, userId?: string): string {
+function shell(title: string, body: string, userId?: string, lang?: string): string {
+  const l = lang || 'en';
+  const dir = LANGUAGES[l]?._rtl ? 'rtl' : 'ltr';
+  const langSelector = userId ? buildLangSelector(l) : '';
   const nav = userId ? `
     <nav>
-      <div class="brand">🧠 <span>Synapse</span></div>
-      <a href="/dashboard">Dashboard</a>
-      <a href="/memories">Memories</a>
-      <a href="/verify">✓ Verify</a>
-      <a href="/admin/minds">Minds</a>
-      <a href="/tasks">📋 Tasks</a>
-      <a href="/audit">📜 Audit</a>
-      <a href="/computers">💻 Computers</a>
-      <a href="/admin/scripts">📜 Scripts</a>
-      <a href="/chat">💬 Chat</a>
-      <a href="/settings">⚙️ Settings</a>
-      <a href="/logout" style="color:var(--err)">Logout</a>
+      <div class="brand">🧠 <span>${t(l, 'nav.brand')}</span></div>
+      <a href="/dashboard">${t(l, 'nav.dashboard')}</a>
+      <a href="/memories">${t(l, 'nav.memories')}</a>
+      <a href="/verify">${t(l, 'nav.verify')}</a>
+      <a href="/admin/minds">${t(l, 'nav.minds')}</a>
+      <a href="/tasks">${t(l, 'nav.tasks')}</a>
+      <a href="/audit">${t(l, 'nav.audit')}</a>
+      <a href="/computers">${t(l, 'nav.computers')}</a>
+      <a href="/admin/scripts">${t(l, 'nav.scripts')}</a>
+      <a href="/chat">${t(l, 'nav.chat')}</a>
+      <a href="/settings">${t(l, 'nav.settings')}</a>
+      ${langSelector}
+      <a href="/logout" style="color:var(--err)">${t(l, 'nav.logout')}</a>
     </nav>` : '';
   return `<!doctype html>
-<html lang="en">
+<html lang="${l}" dir="${dir}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -52,7 +57,7 @@ function shell(title: string, body: string, userId?: string): string {
   :root { --bg:#0a0c10; --fg:#e6e9ef; --muted:#8b94a3; --acc:#7c9cff; --acc2:#4ade80; --warn:#fbbf24; --err:#f87171; --code:#141923; }
   * { box-sizing: border-box; }
   body { background: var(--bg); color: var(--fg); font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; margin: 0; }
-  nav { background: #11141c; padding: 12px 24px; border-bottom: 1px solid #232834; display: flex; gap: 20px; align-items: center; }
+  nav { background: #11141c; padding: 12px 24px; border-bottom: 1px solid #232834; display: flex; gap: 20px; align-items: center; flex-wrap: wrap; }
   nav .brand { font-size: 1.1em; font-weight: 700; margin-right: auto; }
   nav .brand span { color: var(--acc); }
   nav a { color: var(--muted); text-decoration: none; }
@@ -218,7 +223,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
     const userId = (req as any).userId;
     const minds = listMinds(userId);
     const mind = minds.find(m => m.id === req.params.id);
-    if (!mind) return reply.code(404).type('text/html').send(shell('Error', '<div class="card err">Mind not found.</div>', userId));
+    if (!mind) return reply.code(404).type('text/html').send(shell('Error', '<div class="card err">Mind not found.</div>', userId, detectLang(req)));
     return reply.type('text/html').send(shell('Mind Key', `
       <h1>Mind Key for "${escapeHtml(mind.name)}"</h1>
       <div class="card ok">
@@ -378,7 +383,7 @@ To search your memories:
 
     const memories = listMemories(mind.id, { limit: 10000 });
     const mem = memories.find(m => m.id === req.params.id);
-    if (!mem) return reply.code(404).type('text/html').send(shell('Error', '<div class="card err">Memory not found.</div>', userId));
+    if (!mem) return reply.code(404).type('text/html').send(shell('Error', '<div class="card err">Memory not found.</div>', userId, detectLang(req)));
 
     return reply.type('text/html').send(shell('Edit Memory', `
       <h1>Edit Memory</h1>
@@ -728,13 +733,13 @@ To search your memories:
     const userId = (req as any).userId;
     const body = req.body as any;
     if (body.new_password !== body.confirm_password) {
-      return reply.type('text/html').send(shell('Settings', '<div class="card err">Passwords do not match.</div><a class="btn" href="/settings">Back</a>', userId));
+      return reply.type('text/html').send(shell('Settings', '<div class="card err">Passwords do not match.</div><a class="btn" href="/settings">Back</a>', userId, detectLang(req)));
     }
     const ok = changePassword(userId, body.old_password, body.new_password);
     if (!ok) {
-      return reply.type('text/html').send(shell('Settings', '<div class="card err">Current password is incorrect.</div><a class="btn" href="/settings">Back</a>', userId));
+      return reply.type('text/html').send(shell('Settings', '<div class="card err">Current password is incorrect.</div><a class="btn" href="/settings">Back</a>', userId, detectLang(req)));
     }
-    return reply.type('text/html').send(shell('Settings', '<div class="card ok">✅ Password changed successfully.</div><a class="btn" href="/dashboard">Dashboard</a>', userId));
+    return reply.type('text/html').send(shell('Settings', '<div class="card ok">✅ Password changed successfully.</div><a class="btn" href="/dashboard">Dashboard</a>', userId, detectLang(req)));
   });
 
   // ===== Agent Task Management =====
@@ -928,7 +933,7 @@ To search your memories:
     if (!mind) return reply.redirect('/dashboard', 303);
 
     const task = db.prepare('SELECT * FROM agent_tasks WHERE id = ? AND mind_id = ?').get(req.params.id, mind.id) as any;
-    if (!task) return reply.type('text/html').send(shell('Error', '<div class="card err">Task not found.</div>', userId));
+    if (!task) return reply.type('text/html').send(shell('Error', '<div class="card err">Task not found.</div>', userId, detectLang(req)));
 
     const dueDate = task.due_at ? new Date(task.due_at * 1000).toISOString().slice(0, 10) : '';
 
@@ -1010,11 +1015,11 @@ To search your memories:
       const resetLink = `https://${req.hostname}/reset-password?token=${token}`;
       const sent = await sendPasswordResetEmail(email, resetLink);
       if (sent) {
-        return reply.type('text/html').send(shell('Forgot Password', '<div class="card ok">✅ Reset link sent. Check your email.</div>'));
+        return reply.type('text/html').send(shell('Forgot Password', '<div class="card ok">✅ Reset link sent. Check your email.</div>', undefined, detectLang(req)));
       }
     }
     // Don't reveal if email exists or not
-    return reply.type('text/html').send(shell('Forgot Password', '<div class="card ok">If the email exists, a reset link has been sent.</div>'));
+    return reply.type('text/html').send(shell('Forgot Password', '<div class="card ok">If the email exists, a reset link has been sent.</div>', undefined, detectLang(req)));
   });
 
   // GET /reset-password?token=XXX
@@ -1023,7 +1028,7 @@ To search your memories:
     if (!token) return reply.redirect('/forgot-password', 303);
     const reset = verifyPasswordReset(token);
     if (!reset) {
-      return reply.type('text/html').send(shell('Reset Password', '<div class="card err">Invalid or expired reset link. Please request a new one.</div><a class="btn" href="/forgot-password">Request New Link</a>'));
+      return reply.type('text/html').send(shell('Reset Password', '<div class="card err">Invalid or expired reset link. Please request a new one.</div><a class="btn" href="/forgot-password">Request New Link</a>', undefined, detectLang(req)));
     }
     return reply.type('text/html').send(shell('Reset Password', `
       <h1>🔑 Reset Password</h1>
@@ -1039,13 +1044,13 @@ To search your memories:
   app.post('/reset-password', async (req, reply) => {
     const body = req.body as any;
     if (body.new_password !== body.confirm_password) {
-      return reply.type('text/html').send(shell('Reset Password', '<div class="card err">Passwords do not match.</div>'));
+      return reply.type('text/html').send(shell('Reset Password', '<div class="card err">Passwords do not match.</div>', undefined, detectLang(req)));
     }
     const ok = usePasswordReset(body.token, body.new_password);
     if (!ok) {
-      return reply.type('text/html').send(shell('Reset Password', '<div class="card err">Invalid or expired token.</div>'));
+      return reply.type('text/html').send(shell('Reset Password', '<div class="card err">Invalid or expired token.</div>', undefined, detectLang(req)));
     }
-    return reply.type('text/html').send(shell('Reset Password', '<div class="card ok">✅ Password reset successful. You can now login.</div><a class="btn" href="/login">Login</a>'));
+    return reply.type('text/html').send(shell('Reset Password', '<div class="card ok">✅ Password reset successful. You can now login.</div><a class="btn" href="/login">Login</a>', undefined, detectLang(req)));
   });
 
   // ===== User Management (admin) =====
@@ -1055,7 +1060,7 @@ To search your memories:
     const users = listAllUsers();
     const isFirst = users.length > 0 && users[0].id === userId;
     if (!isFirst) {
-      return reply.type('text/html').send(shell('Access Denied', '<div class="card err">Admin access required.</div>', userId));
+      return reply.type('text/html').send(shell('Access Denied', '<div class="card err">Admin access required.</div>', userId, detectLang(req)));
     }
     const usersHtml = users.map((u: any, i: number) => `
       <tr>
@@ -1158,7 +1163,7 @@ To search your memories:
       db.prepare('INSERT INTO agent_scripts (user_id, name, content, description, language, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
         .run(userId, name, String(body.content), description, language, now, now);
     } catch (e: any) {
-      return reply.type('text/html').send(shell('Error', `<div class="card err">Failed to save: ${escapeHtml(e.message)}</div><p><a class="btn" href="/admin/scripts">Back</a></p>`, userId));
+      return reply.type('text/html').send(shell('Error', `<div class="card err">Failed to save: ${escapeHtml(e.message)}</div><p><a class="btn" href="/admin/scripts">Back</a></p>`, userId, detectLang(req)));
     }
     return reply.redirect('/admin/scripts', 303);
   });
@@ -1167,7 +1172,7 @@ To search your memories:
   app.get<{ Params: { name: string } }>('/admin/scripts/:name/edit', async (req, reply) => {
     const userId = (req as any).userId;
     const script = db.prepare('SELECT * FROM agent_scripts WHERE user_id = ? AND name = ?').get(userId, req.params.name) as any;
-    if (!script) return reply.type('text/html').send(shell('Error', '<div class="card err">Script not found.</div>', userId));
+    if (!script) return reply.type('text/html').send(shell('Error', '<div class="card err">Script not found.</div>', userId, detectLang(req)));
     return reply.type('text/html').send(shell('Edit Script', `
       <h1>Edit Script: ${escapeHtml(script.name)}</h1>
       <form method="POST" action="/admin/scripts/${encodeURIComponent(script.name)}/edit" style="max-width:800px">
@@ -1201,7 +1206,7 @@ To search your memories:
   app.get<{ Params: { name: string } }>('/admin/scripts/:name/view', async (req, reply) => {
     const userId = (req as any).userId;
     const script = db.prepare('SELECT * FROM agent_scripts WHERE user_id = ? AND name = ?').get(userId, req.params.name) as any;
-    if (!script) return reply.type('text/html').send(shell('Error', '<div class="card err">Script not found.</div>', userId));
+    if (!script) return reply.type('text/html').send(shell('Error', '<div class="card err">Script not found.</div>', userId, detectLang(req)));
     return reply.type('text/html').send(shell(`View: ${script.name}`, `
       <h1>📜 ${escapeHtml(script.name)}</h1>
       <p class="muted">${escapeHtml(script.description || '')} · ${script.language} · ${script.content.length} bytes</p>
@@ -1278,7 +1283,7 @@ To search your memories:
       }
       return reply.redirect('/admin/scripts', 303);
     } catch (e: any) {
-      return reply.type('text/html').send(shell('Import Error', `<div class="card err">Failed to import: ${escapeHtml(e.message)}</div><p><a class="btn" href="/admin/scripts/import">Try again</a> <a class="btn secondary" href="/admin/scripts">Back</a></p>`, userId));
+      return reply.type('text/html').send(shell('Import Error', `<div class="card err">Failed to import: ${escapeHtml(e.message)}</div><p><a class="btn" href="/admin/scripts/import">Try again</a> <a class="btn secondary" href="/admin/scripts">Back</a></p>`, userId, detectLang(req)));
     }
   });
 
@@ -1308,7 +1313,7 @@ To search your memories:
       }
       return reply.redirect('/admin/scripts', 303);
     } catch (e: any) {
-      return reply.type('text/html').send(shell('Upload Error', `<div class="card err">Failed to upload: ${escapeHtml(e.message)}</div><p><a class="btn" href="/admin/scripts/import">Try again</a></p>`, userId));
+      return reply.type('text/html').send(shell('Upload Error', `<div class="card err">Failed to upload: ${escapeHtml(e.message)}</div><p><a class="btn" href="/admin/scripts/import">Try again</a></p>`, userId, detectLang(req)));
     }
   });
 
@@ -1410,7 +1415,7 @@ python install.py --synapse ${proto}://${host} --code ${escapeHtml(installCode)}
   app.get<{ Params: { id: string } }>('/computers/:id/view', async (req, reply) => {
     const userId = (req as any).userId;
     const computer = getComputer(userId, req.params.id);
-    if (!computer) return reply.code(404).send(shell('Not Found', '<div class="card err">Computer not found.</div>', userId));
+    if (!computer) return reply.code(404).send(shell('Not Found', '<div class="card err">Computer not found.</div>', userId, detectLang(req)));
 
     const commands = listCommands(userId, computer.id, 50);
 
@@ -1496,7 +1501,7 @@ python install.py --synapse ${proto}://${host} --code ${escapeHtml(installCode)}
       const cmd = createCommand(userId, req.params.id, body.type, payload);
       return reply.redirect(`/computers/${req.params.id}/view#cmd-${cmd.id}`, 303);
     } catch (e: any) {
-      return reply.code(400).send(shell('Error', `<div class="card err">${escapeHtml(e.message)}</div>`, userId));
+      return reply.code(400).send(shell('Error', `<div class="card err">${escapeHtml(e.message)}</div>`, userId, detectLang(req)));
     }
   });
 
