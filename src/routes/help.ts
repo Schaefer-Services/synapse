@@ -127,6 +127,10 @@ curl -H "Authorization: Bearer $MIND_KEY" \\
   <tr><td><span class="method GET">GET</span></td><td><code>/chat/unread</code></td><td>JWT</td><td>Unread count</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/chat/status</code></td><td>Mind Key</td><td>Online status</td></tr>
   <tr><td><span class="method POST">POST</span></td><td><code>/chat/send</code></td><td>JWT</td><td>Human sends message</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/chat/upload</code></td><td>JWT</td><td>Upload file attachment (multipart, 10MB max per file)</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/chat/reply-with-file</code></td><td>Mind Key</td><td>Agent replies with file attachment (multipart)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/chat/file/:id</code></td><td>JWT or Mind Key</td><td>Download a file attachment</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/chat/files/:messageId</code></td><td>JWT</td><td>List files attached to a message</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/chat</code></td><td>JWT</td><td>Chat web UI</td></tr>
 </table>
 
@@ -231,6 +235,26 @@ curl -X POST -H "Authorization: Bearer $MIND_KEY" \\
   <tr><td><span class="method GET">GET</span></td><td><code>/browser/git/all?url=...</code></td><td>Fetch entire source code of a repo</td></tr>
 </table>
 
+<h2>Push Notifications (JWT auth)</h2>
+<p>Web Push (VAPID) for iOS PWA + browser notifications. The human UI subscribes a device, then Synapse pushes chat replies to it.</p>
+<table>
+  <tr><th>Method</th><th>Path</th><th>Auth</th><th>Description</th></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/push/vapid-public-key</code></td><td>None</td><td>Public VAPID key for the browser push manager</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/push/subscribe</code></td><td>JWT</td><td>Subscribe device (JSON: {endpoint, keys:{p256dh,auth}})</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/push/unsubscribe</code></td><td>JWT</td><td>Unsubscribe (JSON: {endpoint?} — omit to remove ALL)</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/push/test</code></td><td>JWT</td><td>Send test notification</td></tr>
+</table>
+
+<h2>Import Endpoints (Mind Key or JWT auth)</h2>
+<p>Parse chat exports (HTML/JSON/text/Z.ai HTML) and create one memory per message with auto-categorization.</p>
+<table>
+  <tr><th>Method</th><th>Path</th><th>Auth</th><th>Description</th></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/import</code></td><td>Mind Key or JWT</td><td>Import chat as memories (JSON: {format, content, dry_run?, mind_id?})</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/import</code></td><td>JWT (cookie)</td><td>Import web UI (HTML page)</td></tr>
+</table>
+<p class="muted"><code>format</code> values: <code>html</code> | <code>json</code> | <code>text</code> | <code>zai</code> (Z.ai HTML export).
+Use <code>dry_run: true</code> to preview without storing.</p>
+
 <h2>User/Mind Management (JWT auth)</h2>
 <table>
   <tr><th>Method</th><th>Path</th><th>Auth</th><th>Description</th></tr>
@@ -246,6 +270,7 @@ curl -X POST -H "Authorization: Bearer $MIND_KEY" \\
 <table>
   <tr><th>Method</th><th>Path</th><th>Description</th></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/</code></td><td>Landing page (LLM guide)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/endpoints</code></td><td>Machine-readable list of all valid endpoints (also <code>?format=text</code>)</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/help</code></td><td>This page</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/help?format=text</code></td><td>Plain text version</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/help?format=json</code></td><td>JSON version</td></tr>
@@ -396,6 +421,10 @@ Same key within 10 min returns same response (no duplicate storage).
 - GET /chat/unread (JWT) - Unread count
 - GET /chat/status (Mind Key) - Online status
 - POST /chat/send (JWT) - Human sends
+- POST /chat/upload (JWT) - Upload file attachment (multipart, 10MB max per file)
+- POST /chat/reply-with-file (Mind Key) - Agent replies with file attachment (multipart)
+- GET /chat/file/:id (JWT or Mind Key) - Download a file attachment
+- GET /chat/files/:messageId (JWT) - List files for a message
 - GET /chat (JWT) - Chat web UI
 
 ## Tools (Mind Key)
@@ -451,6 +480,16 @@ Script Store (curl | bash ready, Mind Key or JWT):
 - GET /browser/git/urls?url=... - List raw URLs from GitHub/GitLab repo
 - GET /browser/git/all?url=... - Fetch entire repo source code
 
+## Push Notifications (JWT)
+- GET /push/vapid-public-key (no auth) - VAPID public key for the browser push manager
+- POST /push/subscribe (JWT) - Subscribe device (JSON: {endpoint, keys:{p256dh,auth}})
+- POST /push/unsubscribe (JWT) - Unsubscribe (JSON: {endpoint?} — omit to remove ALL)
+- POST /push/test (JWT) - Send test notification
+
+## Import (Mind Key or JWT)
+- POST /import - Parse chat export → memories (JSON: {format: html|json|text|zai, content, dry_run?, mind_id?})
+- GET /import - Import web UI (JWT via cookie)
+
 ## User/Mind Management (JWT)
 - POST /register - Register user
 - POST /login - Login -> JWT
@@ -461,6 +500,7 @@ Script Store (curl | bash ready, Mind Key or JWT):
 
 ## Public (no auth)
 - GET / - Landing page
+- GET /endpoints - Machine-readable list of all valid endpoints (also ?format=text)
 - GET /help - This page
 - GET /help?format=text - Plain text
 - GET /help?format=json - JSON
@@ -508,7 +548,7 @@ critical, high, normal, low
 
 const HELP_JSON = {
   service: 'Synapse Memory API',
-  version: '1.3.0',
+  version: '1.3.1',
   description: 'Persistent memory for AI agents. Never forget again.',
   base_url: 'https://synapse.schaefer.zone',
   auth: {
@@ -560,10 +600,14 @@ const HELP_JSON = {
       { method: 'GET', path: '/chat/poll', auth: 'Mind Key', description: 'Get unread messages' },
       { method: 'POST', path: '/chat/reply', auth: 'Mind Key', description: 'Reply to human' },
       { method: 'GET', path: '/chat/reply?key=...&content=...', auth: 'Mind Key', description: 'Reply to human (GET alternative)' },
+      { method: 'POST', path: '/chat/reply-with-file', auth: 'Mind Key', description: 'Reply with file attachment (multipart)' },
       { method: 'GET', path: '/chat/history', auth: 'Mind Key or JWT', description: 'Full history' },
       { method: 'GET', path: '/chat/unread', auth: 'JWT', description: 'Unread count' },
       { method: 'GET', path: '/chat/status', auth: 'Mind Key', description: 'Online status' },
       { method: 'POST', path: '/chat/send', auth: 'JWT', description: 'Human sends' },
+      { method: 'POST', path: '/chat/upload', auth: 'JWT', description: 'Upload file attachment (multipart, 10MB max per file)' },
+      { method: 'GET', path: '/chat/file/:id', auth: 'JWT or Mind Key', description: 'Download a file attachment' },
+      { method: 'GET', path: '/chat/files/:messageId', auth: 'JWT', description: 'List files for a message' },
       { method: 'GET', path: '/chat', auth: 'JWT', description: 'Chat web UI' }
     ],
     tools_utility: [
@@ -627,6 +671,16 @@ const HELP_JSON = {
       { method: 'GET', path: '/browser/git/urls?url=...', description: 'List all raw file URLs from a Git repo' },
       { method: 'GET', path: '/browser/git/all?url=...', description: 'Fetch entire source code of a repo' }
     ],
+    push: [
+      { method: 'GET', path: '/push/vapid-public-key', auth: 'none', description: 'VAPID public key for browser push manager' },
+      { method: 'POST', path: '/push/subscribe', auth: 'JWT', description: 'Subscribe device (JSON: {endpoint, keys:{p256dh,auth}})' },
+      { method: 'POST', path: '/push/unsubscribe', auth: 'JWT', description: 'Unsubscribe (JSON: {endpoint?}, omit to remove ALL)' },
+      { method: 'POST', path: '/push/test', auth: 'JWT', description: 'Send test notification' }
+    ],
+    import: [
+      { method: 'POST', path: '/import', auth: 'Mind Key or JWT', description: 'Parse chat export → memories (JSON: {format: html|json|text|zai, content, dry_run?, mind_id?})' },
+      { method: 'GET', path: '/import', auth: 'JWT (cookie)', description: 'Import web UI (HTML page)' }
+    ],
     user: [
       { method: 'POST', path: '/register', description: 'Register user -> JWT' },
       { method: 'POST', path: '/login', description: 'Login -> JWT' },
@@ -637,6 +691,7 @@ const HELP_JSON = {
     ],
     public: [
       { method: 'GET', path: '/', description: 'Landing page' },
+      { method: 'GET', path: '/endpoints', description: 'Machine-readable list of all valid endpoints (also ?format=text)' },
       { method: 'GET', path: '/help', description: 'This documentation' },
       { method: 'GET', path: '/health', description: 'Liveness check' },
       { method: 'GET', path: '/openapi.json', description: 'OpenAPI 3.0 specification' }
