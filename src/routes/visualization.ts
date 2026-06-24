@@ -1,0 +1,239 @@
+/**
+ * Memory Visualization API — graph data for memory relationships.
+ *
+ * Returns memory graph data suitable for visualization in a frontend
+ * (e.g. D3.js, Cytoscape.js, react-force-graph).
+ *
+ * Nodes = memories, edges = shared tags between memories.
+ * Useful for: discovering hidden connections, finding clusters,
+ * exploring the mind's structure.
+ */
+
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import db from '../db/index.js';
+import { requireMind } from '../lib/auth.js';
+
+const GraphSchema = z.object({
+  // Maximum number of nodes to return (default 200, max 1000)
+  max_nodes: z.number().int().min(10).max(1000).default(200),
+  // Only include memories from these categories
+  category: z.enum([
+    'identity', 'preference', 'fact', 'project',
+    'skill', 'mistake', 'context', 'note',
+  ]).optional(),
+  // Only include memories with this tag
+  tag: z.string().optional(),
+  // Min confidence threshold (default 0 = include all)
+  min_confidence: z.number().min(0).max(1).default(0),
+  // Include edges (shared tags between memories)
+  include_edges: z.boolean().default(true),
+  // Only include edges with at least N shared tags
+  min_shared_tags: z.number().int().min(1).max(10).default(1),
+});
+
+export default async function visualizationRoutes(app: FastifyInstance) {
+  // GET /memory/graph — graph data for visualization
+  app.get('/memory/graph', async (req, reply) => {
+    const ok = await requireMind(req, reply);
+    if (!ok) return;
+    const mind = (req as any).mind;
+
+    const parsed = GraphSchema.safeParse(req.query);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'invalid_params', details: parsed.error.flatten() });
+    }
+    const opts = parsed.data;
+
+    // Fetch memories
+    let sql = 'SELECT id, category, key, content, tags, priority, source, confidence, verified_at, created_at FROM memories WHERE mind_id = ? AND confidence >= ?';
+    const params: any[] = [mind.id, opts.min_confidence];
+    if (opts.category) {
+      sql += ' AND category = ?';
+      params.push(opts.category);
+    }
+    sql += ' ORDER BY created_at DESC LIMIT ?';
+    params.push(opts.max_nodes);
+
+    const memories = db.prepare(sql).all(...params) as any[];
+
+    // Filter by tag if specified
+    const filteredMemories = opts.tag
+      ? memories.filter(m => {
+          try {
+            const tags = JSON.parse(m.tags);
+            return Array.isArray(tags) && tags.includes(opts.tag);
+          } catch {
+            return false;
+          }
+        })
+      : memories;
+
+    // Build nodes
+    const nodes = filteredMemories.map(m => {
+      let tags: string[] = [];
+      try {
+        const parsed = JSON.parse(m.tags);
+        if (Array.isArray(parsed)) tags = parsed;
+      } catch {}
+      return {
+        id: m.id,
+        category: m.category,
+        key: m.key,
+        title: m.content.slice(0, 80) + (m.content.length > 80 ? '...' : ''),
+        content_length: m.content.length,
+        tags,
+        priority: m.priority,
+        source: m.source,
+        confidence: m.confidence,
+        verified: !!m.verified_at,
+        created_at: m.created_at,
+      };
+    });
+
+    // Build edges (memories that share tags)
+    const edges: any[] = [];
+    if (opts.include_edges) {
+      for (let i = 0; i < nodes.length; i++) {
+        for (let j = i + 1; j < nodes.length; j++) {
+          const common = nodes[i].tags.filter((t: string) => nodes[j].tags.includes(t));
+          if (common.length >= opts.min_shared_tags) {
+            edges.push({
+              source: nodes[i].id,
+              target: nodes[j].id,
+              shared_tags: common,
+              weight: common.length,
+            });
+          }
+        }
+      }
+    }
+
+    // Compute graph statistics
+    const categories = new Map<string, number>();
+    const tagFrequency = new Map<string, number>();
+    for (const node of nodes) {
+      categories.set(node.category, (categories.get(node.category) || 0) + 1);
+      for (const tag of node.tags) {
+        tagFrequency.set(tag, (tagFrequency.get(tag) || 0) + 1);
+      }
+    }
+
+    // Find connected components (clusters)
+    const adjacency = new Map<string, Set<string>>();
+    for (const node of nodes) adjacency.set(node.id, new Set());
+    for (const edge of edges) {
+      adjacency.get(edge.source)?.add(edge.target);
+      adjacency.get(edge.target)?.add(edge.source);
+    }
+    const visited = new Set<string>();
+    const components: string[][] = [];
+    for (const node of nodes) {
+      if (visited.has(node.id)) continue;
+      const component: string[] = [];
+      const queue = [node.id];
+      while (queue.length > 0) {
+        const id = queue.shift()!;
+        if (visited.has(id)) continue;
+        visited.add(id);
+        component.push(id);
+        for (const neighbor of adjacency.get(id) || []) {
+          if (!visited.has(neighbor)) queue.push(neighbor);
+        }
+      }
+      components.push(component);
+    }
+
+    return {
+      mind: { id: mind.id, name: mind.name },
+      nodes,
+      edges,
+      stats: {
+        node_count: nodes.length,
+        edge_count: edges.length,
+        density: nodes.length > 1 ? (2 * edges.length) / (nodes.length * (nodes.length - 1)) : 0,
+        categories: Object.fromEntries(categories),
+        top_tags: Array.from(tagFrequency.entries())
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 20)
+          .map(([tag, count]) => ({ tag, count })),
+        connected_components: components.length,
+        largest_component_size: components.length > 0 ? Math.max(...components.map(c => c.length)) : 0,
+        isolated_nodes: nodes.length - components.reduce((sum, c) => sum + (c.length > 1 ? c.length : 0), 0),
+      },
+      _meta: {
+        hint: 'Graph data for memory visualization. Use nodes/edges to render in D3.js, Cytoscape.js, or similar.',
+        format: 'compatible with D3 force-directed graph',
+      },
+    };
+  });
+
+  // GET /memory/tags — list all tags with frequency
+  app.get('/memory/tags', async (req, reply) => {
+    const ok = await requireMind(req, reply);
+    if (!ok) return;
+    const mind = (req as any).mind;
+
+    const memories = db.prepare('SELECT tags FROM memories WHERE mind_id = ?').all(mind.id) as any[];
+    const tagFrequency = new Map<string, number>();
+    for (const m of memories) {
+      try {
+        const tags = JSON.parse(m.tags);
+        if (Array.isArray(tags)) {
+          for (const tag of tags) {
+            tagFrequency.set(tag, (tagFrequency.get(tag) || 0) + 1);
+          }
+        }
+      } catch {}
+    }
+
+    const sortedTags = Array.from(tagFrequency.entries())
+      .sort((a, b) => b[1] - a[1])
+      .map(([tag, count]) => ({ tag, count }));
+
+    return {
+      tags: sortedTags,
+      count: sortedTags.length,
+      total_memories: memories.length,
+    };
+  });
+
+  // GET /memory/timeline — memories grouped by time period
+  app.get('/memory/timeline', async (req, reply) => {
+    const ok = await requireMind(req, reply);
+    if (!ok) return;
+    const mind = (req as any).mind;
+
+    const period = (req.query as any).period || 'day';
+    let sqlFormat: string;
+    switch (period) {
+      case 'hour': sqlFormat = '%Y-%m-%d %H:00'; break;
+      case 'day': sqlFormat = '%Y-%m-%d'; break;
+      case 'week': sqlFormat = '%Y-W%W'; break;
+      case 'month': sqlFormat = '%Y-%m'; break;
+      case 'year': sqlFormat = '%Y'; break;
+      default: sqlFormat = '%Y-%m-%d';
+    }
+
+    const timeline = db.prepare(`
+      SELECT strftime('${sqlFormat}', datetime(created_at, 'unixepoch')) as period,
+             COUNT(*) as count,
+             GROUP_CONCAT(DISTINCT category) as categories
+      FROM memories
+      WHERE mind_id = ?
+      GROUP BY period
+      ORDER BY period DESC
+      LIMIT 365
+    `).all(mind.id) as any[];
+
+    return {
+      period,
+      timeline: timeline.map(t => ({
+        period: t.period,
+        count: t.count,
+        categories: t.categories ? t.categories.split(',') : [],
+      })),
+      total_periods: timeline.length,
+    };
+  });
+}
