@@ -37,8 +37,7 @@ deploy:swarm:
         docker image pull registry.gitlab.com/schaefer-services/synapse:latest
         docker service update --force --image registry.gitlab.com/schaefer-services/synapse:latest schaefer_memory-api
         sleep 10
-        curl -s -o /dev/null -w 'Health: %{http_code}
-' http://localhost:12800/health
+        curl -s -o /dev/null -w 'Health: %{http_code}' http://localhost:12800/health; echo '
       "
   only:
     - main
