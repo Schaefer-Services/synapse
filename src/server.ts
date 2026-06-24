@@ -231,8 +231,10 @@ const VALID_ENDPOINTS = {
       { method: 'DELETE', path: '/script/:name', description: 'Delete a script (Mind Key or JWT)' },
     ],
     computers_user: [
-      { method: 'POST', path: '/computers/install-code', description: 'Generate one-time install code for screen-remote-agent (Mind Key or JWT)' },
-      { method: 'GET', path: '/computers', description: 'List your registered computers (Mind Key or JWT)' },
+      { method: 'POST', path: '/computers/install-code', description: 'WebUI form: generate install code + redirect (JWT cookie)' },
+      { method: 'POST', path: '/computers/install-code/json', description: 'JSON: generate install code (Mind Key or JWT)' },
+      { method: 'GET', path: '/computers', description: 'WebUI: HTML page listing computers (JWT cookie)' },
+      { method: 'GET', path: '/computers/list', description: 'JSON: list your registered computers (Mind Key or JWT)' },
       { method: 'GET', path: '/computers/:id', description: 'Get one computer (Mind Key or JWT)' },
       { method: 'DELETE', path: '/computers/:id', description: 'Delete computer (revokes token, Mind Key or JWT)' },
       { method: 'GET', path: '/computers/:id/delete', description: 'Delete computer via GET (Mind Key or JWT)' },

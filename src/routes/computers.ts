@@ -54,9 +54,12 @@ const COMMAND_TIMEOUT_MS = 30_000; // wait max 30s for command result
 
 export default async function computerRoutes(app: FastifyInstance) {
   // ---------------------------------------------------------------------------
-  // User-facing: create install code
+  // User-facing: create install code (JSON API)
+  // NOTE: WebUI form-action POST /computers/install-code is in admin/routes.ts.
+  // To avoid Fastify duplicate-route error, this JSON endpoint lives at
+  // /computers/install-code/json and returns JSON instead of redirecting.
   // ---------------------------------------------------------------------------
-  app.post('/computers/install-code', async (req, reply) => {
+  app.post('/computers/install-code/json', async (req, reply) => {
     const auth = await requireMindOrUser(req, reply);
     if (!auth) return;
     const result = createInstallCode(auth.userId);
@@ -129,9 +132,11 @@ export default async function computerRoutes(app: FastifyInstance) {
   });
 
   // ---------------------------------------------------------------------------
-  // User-facing: list computers
+  // User-facing: list computers (JSON API — NOTE: GET /computers is registered
+  // by admin/routes.ts for the HTML WebUI. Here we provide /computers/list as
+  // the JSON alternative for LLM access).
   // ---------------------------------------------------------------------------
-  app.get('/computers', async (req, reply) => {
+  app.get('/computers/list', async (req, reply) => {
     const auth = await requireMindOrUser(req, reply);
     if (!auth) return;
     const computers = listComputers(auth.userId);
