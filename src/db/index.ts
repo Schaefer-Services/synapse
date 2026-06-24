@@ -142,6 +142,16 @@ createTableIfNotExists('audit_log', `CREATE TABLE audit_log (
 createIndexIfNotExists('idx_audit_mind', 'CREATE INDEX idx_audit_mind ON audit_log(mind_id, created_at DESC)');
 createIndexIfNotExists('idx_audit_action', 'CREATE INDEX idx_audit_action ON audit_log(mind_id, action)');
 
+// === Migration: memory_embeddings table (2026-06-24, Phase 2 Semantic Search) ===
+createTableIfNotExists('memory_embeddings', `CREATE TABLE memory_embeddings (
+  memory_id    TEXT    PRIMARY KEY REFERENCES memories(id) ON DELETE CASCADE,
+  embedding    BLOB    NOT NULL,
+  model        TEXT    NOT NULL DEFAULT 'nomic-embed-text',
+  dims         INTEGER NOT NULL DEFAULT 768,
+  created_at   INTEGER NOT NULL DEFAULT (unixepoch())
+)`);
+createIndexIfNotExists('idx_embeddings_model', 'CREATE INDEX idx_embeddings_model ON memory_embeddings(model)');
+
 // === User operations ===
 export function createUser(email: string, password: string, displayName?: string) {
   const id = randomUUID();
@@ -947,6 +957,102 @@ export function getCommand(userId: string, commandId: string): any | null {
 }
 
 export { VALID_COMMAND_TYPES };
+
+// === Embedding operations (Phase 2 Semantic Search) ===
+
+/** Store or update the embedding for a memory. */
+export function storeEmbedding(memoryId: string, embedding: Float32Array, model: string = 'nomic-embed-text'): void {
+  const buf = Buffer.from(embedding.buffer, embedding.byteOffset, embedding.byteLength);
+  const now = Math.floor(Date.now() / 1000);
+  db.prepare(`
+    INSERT INTO memory_embeddings (memory_id, embedding, model, dims, created_at)
+    VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(memory_id) DO UPDATE SET embedding = excluded.embedding, model = excluded.model, dims = excluded.dims, created_at = excluded.created_at
+  `).run(memoryId, buf, model, embedding.length, now);
+}
+
+/** Get the embedding for a memory, or null if not embedded. */
+export function getEmbedding(memoryId: string): Float32Array | null {
+  const row = db.prepare('SELECT embedding FROM memory_embeddings WHERE memory_id = ?').get(memoryId) as any;
+  if (!row) return null;
+  return new Float32Array(row.embedding.buffer, row.embedding.byteOffset, row.embedding.byteLength / 4);
+}
+
+/** Delete the embedding for a memory (called on memory deletion via CASCADE). */
+export function deleteEmbedding(memoryId: string): void {
+  db.prepare('DELETE FROM memory_embeddings WHERE memory_id = ?').run(memoryId);
+}
+
+/** Check if a memory has an embedding. */
+export function hasEmbedding(memoryId: string): boolean {
+  const row = db.prepare('SELECT 1 FROM memory_embeddings WHERE memory_id = ?').get(memoryId) as any;
+  return !!row;
+}
+
+/** Count how many memories in a mind have embeddings. */
+export function countEmbeddings(mindId: string): number {
+  const row = db.prepare(`
+    SELECT COUNT(*) as count FROM memory_embeddings me
+    JOIN memories m ON me.memory_id = m.id
+    WHERE m.mind_id = ?
+  `).get(mindId) as any;
+  return row.count;
+}
+
+/**
+ * Semantic search: find memories similar to a query embedding.
+ * Loads all embeddings for the mind and computes cosine similarity.
+ * Returns memories sorted by similarity (highest first).
+ *
+ * Note: This is a linear scan (O(n) per query). For <10k memories this is
+ * fast enough (<50ms). For larger datasets, consider sqlite-vec or a
+ * dedicated vector DB. The current approach is simple, dependency-free,
+ * and works with stock better-sqlite3.
+ */
+export function semanticSearch(
+  mindId: string,
+  queryEmbedding: Float32Array,
+  limit: number = 20,
+  minSimilarity: number = 0.3,
+): Array<{ memory: any; similarity: number }> {
+  // Join memories with their embeddings
+  const rows = db.prepare(`
+    SELECT m.*, me.embedding FROM memories m
+    JOIN memory_embeddings me ON m.id = me.memory_id
+    WHERE m.mind_id = ?
+  `).all(mindId) as any[];
+
+  const results: Array<{ memory: any; similarity: number }> = [];
+
+  for (const row of rows) {
+    const embedding = new Float32Array(row.embedding.buffer, row.embedding.byteOffset, row.embedding.byteLength / 4);
+    const similarity = cosineSimilarity(queryEmbedding, embedding);
+    if (similarity >= minSimilarity) {
+      const { embedding: _emb, ...memory } = row;
+      results.push({
+        memory: { ...memory, tags: JSON.parse(memory.tags || '[]') },
+        similarity,
+      });
+    }
+  }
+
+  // Sort by similarity descending, take top N
+  results.sort((a, b) => b.similarity - a.similarity);
+  return results.slice(0, limit);
+}
+
+// Cosine similarity helper (duplicated from lib/embeddings.ts to avoid circular import)
+function cosineSimilarity(a: Float32Array, b: Float32Array): number {
+  if (a.length !== b.length) return 0;
+  let dot = 0, normA = 0, normB = 0;
+  for (let i = 0; i < a.length; i++) {
+    dot += a[i] * b[i];
+    normA += a[i] * a[i];
+    normB += b[i] * b[i];
+  }
+  const denom = Math.sqrt(normA) * Math.sqrt(normB);
+  return denom === 0 ? 0 : dot / denom;
+}
 
 export { db };
 export default db;

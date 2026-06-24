@@ -218,3 +218,18 @@ CREATE TABLE IF NOT EXISTS computer_commands (
 );
 CREATE INDEX IF NOT EXISTS idx_commands_computer ON computer_commands(computer_id, status, created_at);
 CREATE INDEX IF NOT EXISTS idx_commands_user ON computer_commands(user_id, created_at);
+
+-- === Memory Embeddings (added 2026-06-24, Phase 2 Semantic Search) ===
+-- Vector embeddings for semantic similarity search.
+-- Uses nomic-embed-text (768 dims) via local Ollama instance.
+-- Embeddings are stored as BLOB (Float32Array serialized as Buffer).
+-- 768 floats × 4 bytes = 3072 bytes per memory — negligible storage cost.
+-- The embedding dies with the memory (ON DELETE CASCADE).
+CREATE TABLE IF NOT EXISTS memory_embeddings (
+  memory_id    TEXT    PRIMARY KEY REFERENCES memories(id) ON DELETE CASCADE,
+  embedding    BLOB    NOT NULL,             -- Float32Array, 768 dims × 4 bytes = 3072 bytes
+  model        TEXT    NOT NULL DEFAULT 'nomic-embed-text',
+  dims         INTEGER NOT NULL DEFAULT 768,
+  created_at   INTEGER NOT NULL DEFAULT (unixepoch())
+);
+CREATE INDEX IF NOT EXISTS idx_embeddings_model ON memory_embeddings(model);

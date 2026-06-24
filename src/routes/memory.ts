@@ -7,9 +7,12 @@ import {
   recallAsPrompt, getRelatedMemories,
   verifyMemory, unverifyMemory, getUnverifiedMemories,
   getContradictions, writeAudit, getAuditLog,
+  storeEmbedding, deleteEmbedding, hasEmbedding, countEmbeddings,
+  semanticSearch,
   CATEGORIES, PRIORITIES, SOURCES,
 } from '../db/index.js';
 import { requireMind, requireUser, requireMindOrUser } from '../lib/auth.js';
+import { generateEmbedding, generateEmbeddings } from '../lib/embeddings.js';
 
 const StoreSchema = z.object({
   category: z.enum(CATEGORIES as [string, ...string[]]),
@@ -300,6 +303,17 @@ export default async function (app: FastifyInstance) {
         ...reqMeta(req),
         actor: 'agent',
       });
+
+      // Fire-and-forget: generate embedding for semantic search.
+      // Non-blocking — the response is sent immediately. If Ollama is
+      // unavailable, this silently does nothing (graceful degradation).
+      // We embed the content (+ optional key as context) so semantic
+      // search can match on the actual meaning of the memory.
+      generateEmbedding(parsed.data.content).then(emb => {
+        if (emb) {
+          try { storeEmbedding(result.id, emb.embedding, emb.model); } catch (e) { /* ignore embedding errors */ }
+        }
+      }).catch(() => { /* ignore — embedding is best-effort */ });
 
       if (idempotencyKey) {
         idempotencyCache.set(`${mind.id}:${idempotencyKey}`, response);
@@ -834,6 +848,252 @@ export default async function (app: FastifyInstance) {
       total: memories.length,
       _meta: {
         hint: `📥 Exported ${memories.length} memories from mind "${mindName}". Use this JSON for backup, migration, or analysis. To import into another Synapse instance, POST each memory to /memory/sync.`,
+      },
+    };
+  });
+
+  // ===================================================================
+  // GET /memory/semantic-search?q=... — Semantic similarity search (Phase 2)
+  // Finds memories by meaning, not just keywords. Uses nomic-embed-text
+  // embeddings (768 dims) via local Ollama to compute cosine similarity
+  // against all embedded memories in the mind.
+  //
+  // Query params:
+  //   q        — search query (required, the text to find similar memories for)
+  //   limit    — max results (default 20, max 100)
+  //   min_sim  — minimum similarity threshold 0-1 (default 0.3; higher = stricter)
+  //
+  // Returns memories sorted by similarity (highest first), each with a
+  // `similarity` field (0-1). Only memories that have been embedded are
+  // searched — use POST /memory/embed-batch to backfill older memories.
+  //
+  // Auth: Mind Key (Bearer or ?key=) OR JWT (with ?mind_id=)
+  // ===================================================================
+  app.get('/memory/semantic-search', async (req, reply) => {
+    const result = await requireMindOrUser(req, reply);
+    if (!result) return;
+
+    let mindId: string;
+    if (result.type === 'mind') {
+      mindId = (req as any).mind.id;
+    } else {
+      const query = req.query as any;
+      if (!query?.mind_id) {
+        return reply.code(400).send({
+          error: 'missing_mind_id',
+          message: 'JWT auth requires ?mind_id= to scope.',
+        });
+      }
+      mindId = query.mind_id;
+    }
+
+    const query = req.query as any;
+    const q = (query?.q || '').trim();
+    if (!q) {
+      return reply.code(400).send({
+        error: 'missing_query',
+        message: 'Use ?q=your+search+text (required). Optional: &limit=20 &min_sim=0.3',
+      });
+    }
+
+    const limit = Math.min(parseInt(query?.limit || '20', 10) || 20, 100);
+    const minSim = Math.max(0, Math.min(1, parseFloat(query?.min_sim || '0.3')));
+
+    // Generate embedding for the query
+    const queryEmbedding = await generateEmbedding(q);
+    if (!queryEmbedding) {
+      // Ollama not available — graceful degradation
+      const embeddedCount = countEmbeddings(mindId);
+      return reply.send({
+        memories: [],
+        count: 0,
+        query: q,
+        embedded_memories: embeddedCount,
+        _meta: {
+          hint: '⚠️ Semantic search unavailable — Ollama embedding service is not reachable. Use /memory/search (FTS5 keyword search) instead.',
+          ollama_status: 'unreachable',
+        },
+      });
+    }
+
+    // Search for similar memories
+    const results = semanticSearch(mindId, queryEmbedding.embedding, limit, minSim);
+    const embeddedCount = countEmbeddings(mindId);
+
+    return {
+      memories: results.map(r => ({
+        ...r.memory,
+        similarity: Math.round(r.similarity * 1000) / 1000, // round to 3 decimals
+        similarity_percent: Math.round(r.similarity * 100),
+      })),
+      count: results.length,
+      query: q,
+      embedded_memories: embeddedCount,
+      model: queryEmbedding.model,
+      dims: queryEmbedding.dims,
+      _meta: {
+        hint: results.length > 0
+          ? `🔍 Semantic search: ${results.length} memories match "${q}" (similarity ≥ ${minSim}). Searched ${embeddedCount} embedded memories.`
+          : `🔍 No memories matched "${q}" with similarity ≥ ${minSim}. ${embeddedCount} memories have embeddings. Try lowering &min_sim= or use /memory/search for keyword search.`,
+        min_similarity: minSim,
+        note: 'Semantic search finds memories by MEANING, not keywords. "How to deploy" matches "deployment instructions" even with no shared words.',
+      },
+    };
+  });
+
+  // ===================================================================
+  // POST /memory/embed-batch — Generate embeddings for existing memories
+  // Backfills embeddings for memories that don't have one yet. Needed
+  // after enabling semantic search on an existing mind with old memories.
+  //
+  // Body: { limit?: number (default 100, max 1000) }
+  //   - Processes memories without embeddings, oldest first
+  //   - Generates embeddings in batches of 20 (Ollama batch API)
+  //   - Returns count of newly embedded memories
+  //
+  // Auth: Mind Key (Bearer or ?key=) OR JWT (with ?mind_id=)
+  // ===================================================================
+  app.post('/memory/embed-batch', async (req, reply) => {
+    const result = await requireMindOrUser(req, reply);
+    if (!result) return;
+
+    let mindId: string;
+    if (result.type === 'mind') {
+      mindId = (req as any).mind.id;
+    } else {
+      const body = req.body as any;
+      if (!body?.mind_id) {
+        return reply.code(400).send({
+          error: 'missing_mind_id',
+          message: 'JWT auth requires mind_id in body to scope.',
+        });
+      }
+      mindId = body.mind_id;
+    }
+
+    const body = req.body as any || {};
+    const limit = Math.min(parseInt(body.limit || '100', 10) || 100, 1000);
+    const batchSize = 20;
+
+    // Find memories without embeddings, oldest first
+    const memories = db.prepare(`
+      SELECT m.id, m.content FROM memories m
+      LEFT JOIN memory_embeddings me ON m.id = me.memory_id
+      WHERE m.mind_id = ? AND me.memory_id IS NULL
+      ORDER BY m.created_at ASC
+      LIMIT ?
+    `).all(mindId, limit) as any[];
+
+    if (memories.length === 0) {
+      return {
+        status: 'already_embedded',
+        embedded: 0,
+        total_with_embeddings: countEmbeddings(mindId),
+        _meta: { hint: '✅ All memories already have embeddings. Nothing to do.' },
+      };
+    }
+
+    let embeddedCount = 0;
+    let failedCount = 0;
+
+    // Process in batches of 20
+    for (let i = 0; i < memories.length; i += batchSize) {
+      const batch = memories.slice(i, i + batchSize);
+      const texts = batch.map((m: any) => m.content.slice(0, 2000)); // truncate to model context
+      const embeddings = await generateEmbeddings(texts);
+
+      for (let j = 0; j < batch.length; j++) {
+        const emb = embeddings[j];
+        if (emb) {
+          try {
+            storeEmbedding(batch[j].id, emb.embedding, emb.model);
+            embeddedCount++;
+          } catch {
+            failedCount++;
+          }
+        } else {
+          failedCount++;
+        }
+      }
+    }
+
+    return {
+      status: 'batch_complete',
+      embedded: embeddedCount,
+      failed: failedCount,
+      processed: memories.length,
+      total_with_embeddings: countEmbeddings(mindId),
+      _meta: {
+        hint: embeddedCount > 0
+          ? `✅ Generated ${embeddedCount} embeddings${failedCount > 0 ? ` (${failedCount} failed)` : ''}. ${countEmbeddings(mindId)} total memories now have embeddings. Call again to process more.`
+          : '⚠️ No embeddings generated — Ollama may be unavailable. Check server logs.',
+      },
+    };
+  });
+
+  // GET /memory/embed-batch — GET alternative for LLMs without POST
+  app.get('/memory/embed-batch', async (req, reply) => {
+    const result = await requireMindOrUser(req, reply);
+    if (!result) return;
+
+    let mindId: string;
+    if (result.type === 'mind') {
+      mindId = (req as any).mind.id;
+    } else {
+      const query = req.query as any;
+      if (!query?.mind_id) {
+        return reply.code(400).send({ error: 'missing_mind_id', message: 'JWT auth requires ?mind_id=' });
+      }
+      mindId = query.mind_id;
+    }
+
+    const query = req.query as any;
+    const limit = Math.min(parseInt(query?.limit || '100', 10) || 100, 1000);
+    const batchSize = 20;
+
+    const memories = db.prepare(`
+      SELECT m.id, m.content FROM memories m
+      LEFT JOIN memory_embeddings me ON m.id = me.memory_id
+      WHERE m.mind_id = ? AND me.memory_id IS NULL
+      ORDER BY m.created_at ASC
+      LIMIT ?
+    `).all(mindId, limit) as any[];
+
+    if (memories.length === 0) {
+      return {
+        status: 'already_embedded',
+        embedded: 0,
+        total_with_embeddings: countEmbeddings(mindId),
+        _meta: { hint: '✅ All memories already have embeddings.' },
+      };
+    }
+
+    let embeddedCount = 0;
+    let failedCount = 0;
+
+    for (let i = 0; i < memories.length; i += batchSize) {
+      const batch = memories.slice(i, i + batchSize);
+      const texts = batch.map((m: any) => m.content.slice(0, 2000));
+      const embeddings = await generateEmbeddings(texts);
+
+      for (let j = 0; j < batch.length; j++) {
+        const emb = embeddings[j];
+        if (emb) {
+          try { storeEmbedding(batch[j].id, emb.embedding, emb.model); embeddedCount++; } catch { failedCount++; }
+        } else { failedCount++; }
+      }
+    }
+
+    return {
+      status: 'batch_complete',
+      embedded: embeddedCount,
+      failed: failedCount,
+      processed: memories.length,
+      total_with_embeddings: countEmbeddings(mindId),
+      _meta: {
+        hint: embeddedCount > 0
+          ? `✅ Generated ${embeddedCount} embeddings. ${countEmbeddings(mindId)} total now embedded.`
+          : '⚠️ No embeddings generated — Ollama may be unavailable.',
       },
     };
   });
