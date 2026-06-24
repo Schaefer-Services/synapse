@@ -167,7 +167,34 @@ then create a Mind at <code>POST /minds</code>.</p>
   <tr><td><span class="method GET">GET</span></td><td><code>/memory/bulk-delete</code></td><td>Bulk delete (?tag=, ?category=, ?older_than=)</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/memory/stats</code></td><td>Statistics (counts by category/priority)</td></tr>
   <tr><td><span class="method POST">POST</span></td><td><code>/memory/sync</code></td><td>Bulk sync (send all memories, get diff)</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/memory/compact</code></td><td>Auto-summarize similar memories (cluster by tags, soft-delete originals) — v1.4.0</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/memory/graph</code></td><td>Graph data for visualization (nodes=memories, edges=shared tags) — v1.4.0</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/memory/tags</code></td><td>All tags with frequency counts — v1.4.0</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/memory/timeline</code></td><td>Memories grouped by time period (?period=hour|day|week|month|year) — v1.4.0</td></tr>
 </table>
+
+<h3>Webhooks — Event Notifications (v1.4.0)</h3>
+<table>
+  <tr><th>Method</th><th>Path</th><th>Description</th></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/webhooks</code></td><td>Register webhook {url, events, secret?} — get HTTP callbacks on changes</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/webhooks</code></td><td>List all webhooks for the current mind</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/webhooks/:id</code></td><td>Get a single webhook</td></tr>
+  <tr><td><span class="method PUT">PUT</span></td><td><code>/webhooks/:id</code></td><td>Update webhook (url, events, secret, enabled)</td></tr>
+  <tr><td><span class="method DELETE">DEL</span></td><td><code>/webhooks/:id</code></td><td>Delete a webhook</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/webhooks/:id/test</code></td><td>Send a test event to the webhook</td></tr>
+</table>
+<p class="muted">Webhook events: <code>memory.created</code>, <code>memory.updated</code>, <code>memory.deleted</code>, <code>memory.verified</code>, <code>memory.unverified</code>, <code>task.created</code>, <code>task.updated</code>, <code>task.completed</code>, <code>chat.message_received</code>, <code>chat.message_sent</code>. Patterns: <code>*</code> = all, <code>memory.*</code> = all memory events.</p>
+
+<h3>Mind Sharing — Multi-Agent Collaboration (v1.4.0)</h3>
+<table>
+  <tr><th>Method</th><th>Path</th><th>Description</th></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/minds/:id/share</code></td><td>Share a mind with another user by email {user_email, acl=read|write|admin}</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/minds/:id/shares</code></td><td>List all shares for a mind</td></tr>
+  <tr><td><span class="method PUT">PUT</span></td><td><code>/minds/:id/shares/:shareId</code></td><td>Update share ACL (read/write/admin)</td></tr>
+  <tr><td><span class="method DELETE">DEL</span></td><td><code>/minds/:id/shares/:shareId</code></td><td>Revoke a share</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/minds/shared</code></td><td>List all minds shared WITH the current user</td></tr>
+</table>
+<p class="muted">ACL levels: <code>read</code> = list/search/recall, <code>write</code> = also store/update/delete + chat, <code>admin</code> = also manage shares + webhooks. Owner cannot be removed.</p>
 
 <hr>
 
@@ -391,6 +418,43 @@ within the time window (default 24h). Surfaces candidates, NOT verdicts — the 
   <tr><td>API documentation</td><td><code>/help</code> or <code>/help?format=json</code></td></tr>
   <tr><td>OpenAPI specification</td><td><code>/openapi.json</code></td></tr>
   <tr><td>Health check</td><td><code>/health</code></td></tr>
+  <tr><td>Interactive playground</td><td><code>/playground</code></td></tr>
+  <tr><td>Endpoint discovery</td><td><code>/endpoints</code> or <code>/endpoints?format=text</code></td></tr>
+</table>
+
+<h3>Webhooks (v1.4.0)</h3>
+<table>
+  <tr><th>Action</th><th>URL</th></tr>
+  <tr><td><strong>Register webhook</strong></td><td><code>POST /webhooks</code> with JSON: <code>{"url":"https://...","events":"memory.*","secret":"optional"}</code></td></tr>
+  <tr><td><strong>List webhooks</strong></td><td><code>/webhooks?key=YOUR_MIND_KEY</code></td></tr>
+  <tr><td><strong>Test webhook</strong></td><td><code>POST /webhooks/WEBHOOK_ID/test?key=YOUR_MIND_KEY</code></td></tr>
+  <tr><td><strong>Delete webhook</strong></td><td><code>DELETE /webhooks/WEBHOOK_ID?key=YOUR_MIND_KEY</code></td></tr>
+</table>
+
+<h3>Memory Compaction (v1.4.0)</h3>
+<table>
+  <tr><th>Action</th><th>URL</th></tr>
+  <tr><td><strong>Dry run (preview)</strong></td><td><code>POST /memory/compact</code> with JSON: <code>{"dry_run":true,"older_than":2592000}</code></td></tr>
+  <tr><td><strong>Compact for real</strong></td><td><code>POST /memory/compact</code> with JSON: <code>{"older_than":2592000,"max_clusters":10}</code></td></tr>
+</table>
+<p class="muted">Compaction clusters similar old unverified agent memories by tag overlap, creates a summary memory (source=system, confidence=0.7), and soft-deletes the originals via <code>expires_at</code>. Verified memories are NEVER compacted.</p>
+
+<h3>Memory Visualization (v1.4.0)</h3>
+<table>
+  <tr><th>Action</th><th>URL</th></tr>
+  <tr><td><strong>Graph data</strong></td><td><code>/memory/graph?key=YOUR_MIND_KEY&max_nodes=200</code></td></tr>
+  <tr><td><strong>Tag frequency</strong></td><td><code>/memory/tags?key=YOUR_MIND_KEY</code></td></tr>
+  <tr><td><strong>Timeline</strong></td><td><code>/memory/timeline?key=YOUR_MIND_KEY&period=day</code></td></tr>
+</table>
+<p class="muted">Graph data is compatible with D3.js force-directed graphs. Nodes = memories, edges = shared tags. Stats include density, connected components, isolated nodes, top tags.</p>
+
+<h3>Mind Sharing (v1.4.0)</h3>
+<table>
+  <tr><th>Action</th><th>URL</th></tr>
+  <tr><td><strong>Share a mind</strong></td><td><code>POST /minds/MIND_ID/share</code> with JSON: <code>{"user_email":"user@example.com","acl":"read"}</code> (JWT)</td></tr>
+  <tr><td><strong>List shares</strong></td><td><code>/minds/MIND_ID/shares</code> (JWT)</td></tr>
+  <tr><td><strong>Shared with me</strong></td><td><code>/minds/shared</code> (JWT)</td></tr>
+  <tr><td><strong>Revoke share</strong></td><td><code>DELETE /minds/MIND_ID/shares/SHARE_ID</code> (JWT)</td></tr>
 </table>
 
 <div class="ok">
@@ -399,6 +463,9 @@ within the time window (default 24h). Surfaces candidates, NOT verdicts — the 
 <li>In <code>/memory/store</code>, use <code>memory_key</code> (not <code>key</code>) for upsert — <code>key</code> is reserved for auth.</li>
 <li>Query-param auth is rate-limited (60 req/min per IP). Prefer Authorization header when possible.</li>
 <li><code>?key=</code> works on ALL endpoints — even the existing GET ones like <code>/memory/recall?key=...</code>.</li>
+<li>Webhooks fire-and-forget: if your webhook is down, Synapse logs the failure but doesn't block the operation.</li>
+<li>Memory compact with <code>dry_run:true</code> first to preview what would be compacted.</li>
+<li>Mind sharing is per-USER: all your minds' owner is you, but other users can get read/write/admin access.</li>
 </ul>
 </div>
 

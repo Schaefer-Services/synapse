@@ -144,7 +144,7 @@ await app.register(adminRoute);
 // Machine-readable list of ALL valid endpoints for LLMs that guess paths
 const VALID_ENDPOINTS = {
   service: 'Synapse Memory API',
-  version: '1.3.1',
+  version: '1.4.0',
   base_url: 'https://synapse.schaefer.zone',
   auth_method: 'Authorization: Bearer YOUR_MIND_KEY OR ?key=YOUR_MIND_KEY',
   warning: 'ONLY the endpoints listed below exist. All other paths return 404. Do NOT guess or invent paths.',
@@ -258,6 +258,29 @@ const VALID_ENDPOINTS = {
       { method: 'GET', path: '/scripts', description: 'List all scripts (JSON, Mind Key or JWT)' },
       { method: 'DELETE', path: '/script/:name', description: 'Delete a script (Mind Key or JWT)' },
     ],
+    webhooks: [
+      { method: 'POST', path: '/webhooks', description: 'Register webhook {url, events, secret?} — get HTTP callbacks on memory/chat/task changes (Mind Key)' },
+      { method: 'GET', path: '/webhooks', description: 'List all webhooks for the current mind (Mind Key)' },
+      { method: 'GET', path: '/webhooks/:id', description: 'Get a single webhook (Mind Key)' },
+      { method: 'PUT', path: '/webhooks/:id', description: 'Update webhook {url?, events?, secret?, enabled?} (Mind Key)' },
+      { method: 'DELETE', path: '/webhooks/:id', description: 'Delete a webhook (Mind Key)' },
+      { method: 'POST', path: '/webhooks/:id/test', description: 'Send a test event to the webhook (Mind Key)' },
+    ],
+    memory_compact: [
+      { method: 'POST', path: '/memory/compact', description: 'Auto-summarize similar memories (clusters by tags, soft-deletes originals, creates summary). Body: {older_than?, category?, dry_run?, max_clusters?, min_cluster_size?} (Mind Key)' },
+    ],
+    memory_visualization: [
+      { method: 'GET', path: '/memory/graph', description: 'Graph data for visualization: nodes=memories, edges=shared tags. Params: ?max_nodes=200&category=&tag=&min_confidence=0&include_edges=true&min_shared_tags=1 (Mind Key)' },
+      { method: 'GET', path: '/memory/tags', description: 'All tags with frequency counts (Mind Key)' },
+      { method: 'GET', path: '/memory/timeline', description: 'Memories grouped by time period. Params: ?period=hour|day|week|month|year (Mind Key)' },
+    ],
+    mind_sharing: [
+      { method: 'POST', path: '/minds/:id/share', description: 'Share a mind with another user by email {user_email, acl=read|write|admin} (JWT)' },
+      { method: 'GET', path: '/minds/:id/shares', description: 'List all shares for a mind (JWT or shared user)' },
+      { method: 'PUT', path: '/minds/:id/shares/:shareId', description: 'Update share ACL {acl: read|write|admin} (JWT)' },
+      { method: 'DELETE', path: '/minds/:id/shares/:shareId', description: 'Revoke a share (JWT)' },
+      { method: 'GET', path: '/minds/shared', description: 'List all minds shared WITH the current user (JWT)' },
+    ],
     computers_user: [
       { method: 'POST', path: '/computers/install-code', description: 'WebUI form: generate install code + redirect (JWT cookie)' },
       { method: 'POST', path: '/computers/install-code/json', description: 'JSON: generate install code (Mind Key or JWT)' },
@@ -340,7 +363,7 @@ app.get('/openapi.json', async () => {
     openapi: '3.0.3',
     info: {
       title: 'Synapse Memory API',
-      version: '1.3.1',
+      version: '1.4.0',
       description: 'Persistent memory for AI agents. Never forget again. Provides memory storage, chat, scheduled tasks, variables, and proxy services for SSH and web browsing.',
       contact: { name: 'Synapse API Support' },
     },
@@ -558,6 +581,21 @@ app.get('/openapi.json', async () => {
       '/scripts': { get: { summary: 'List all scripts', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['scripts'], responses: { '200': { description: 'List of scripts' } } } },
       '/script/{name}': { get: { summary: 'Fetch script content as text/plain (curl | bash ready)', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['scripts'], parameters: [{ name: 'name', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Script content', content: { 'text/x-shellscript': { schema: { type: 'string' } } } }, '404': { description: 'Not found' } } }, delete: { summary: 'Delete a script', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['scripts'], parameters: [{ name: 'name', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Script deleted' }, '404': { description: 'Not found' } } } },
       '/script/{name}/info': { get: { summary: 'Script metadata without content', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['scripts'], parameters: [{ name: 'name', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Script metadata' }, '404': { description: 'Not found' } } } },
+      // === Webhooks (v1.4.0) ===
+      '/webhooks': { post: { summary: 'Register a webhook for event notifications', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['webhooks'], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['url'], properties: { url: { type: 'string', format: 'uri' }, events: { type: 'string', default: '*', description: 'Comma-separated event patterns (e.g. "memory.*,chat.message_received")' }, secret: { type: 'string', minLength: 8, maxLength: 256, description: 'HMAC-SHA256 signing secret' } } } } } }, responses: { '201': { description: 'Webhook registered' }, '400': { description: 'Invalid input' } } }, get: { summary: 'List all webhooks for the current mind', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['webhooks'], responses: { '200': { description: 'List of webhooks' } } } },
+      '/webhooks/{id}': { get: { summary: 'Get a single webhook', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['webhooks'], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Webhook details' }, '404': { description: 'Not found' } } }, put: { summary: 'Update webhook (url, events, secret, enabled)', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['webhooks'], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], requestBody: { content: { 'application/json': { schema: { type: 'object', properties: { url: { type: 'string', format: 'uri' }, events: { type: 'string' }, secret: { type: 'string', nullable: true }, enabled: { type: 'boolean' } } } } } }, responses: { '200': { description: 'Webhook updated' }, '404': { description: 'Not found' } } }, delete: { summary: 'Delete a webhook', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['webhooks'], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Webhook deleted' }, '404': { description: 'Not found' } } } },
+      '/webhooks/{id}/test': { post: { summary: 'Send a test event to the webhook', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['webhooks'], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Test sent' }, '404': { description: 'Not found' } } } },
+      // === Memory Compact (v1.4.0) ===
+      '/memory/compact': { post: { summary: 'Auto-summarize similar memories (cluster by tags, soft-delete originals)', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['memory'], requestBody: { content: { 'application/json': { schema: { type: 'object', properties: { older_than: { type: 'integer', default: 2592000, description: 'Only compact memories older than N seconds (default 30 days)' }, category: { type: 'string', enum: ['identity', 'preference', 'fact', 'project', 'skill', 'mistake', 'context', 'note'] }, dry_run: { type: 'boolean', default: false, description: 'Preview without making changes' }, max_clusters: { type: 'integer', default: 10, minimum: 1, maximum: 50 }, min_cluster_size: { type: 'integer', default: 3, minimum: 2, maximum: 20 } } } } } }, responses: { '200': { description: 'Compaction results' } } } },
+      // === Memory Visualization (v1.4.0) ===
+      '/memory/graph': { get: { summary: 'Graph data for memory visualization (nodes=memories, edges=shared tags)', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['memory'], parameters: [{ name: 'max_nodes', in: 'query', schema: { type: 'integer', default: 200, maximum: 1000 } }, { name: 'category', in: 'query', schema: { type: 'string' } }, { name: 'tag', in: 'query', schema: { type: 'string' } }, { name: 'min_confidence', in: 'query', schema: { type: 'number', default: 0 } }, { name: 'include_edges', in: 'query', schema: { type: 'boolean', default: true } }, { name: 'min_shared_tags', in: 'query', schema: { type: 'integer', default: 1, minimum: 1, maximum: 10 } }], responses: { '200': { description: 'Graph data with nodes, edges, and stats' } } } },
+      '/memory/tags': { get: { summary: 'All tags with frequency counts', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['memory'], responses: { '200': { description: 'Tag frequency list' } } } },
+      '/memory/timeline': { get: { summary: 'Memories grouped by time period', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['memory'], parameters: [{ name: 'period', in: 'query', schema: { type: 'string', enum: ['hour', 'day', 'week', 'month', 'year'], default: 'day' } }], responses: { '200': { description: 'Timeline data' } } } },
+      // === Mind Sharing (v1.4.0) ===
+      '/minds/{id}/share': { post: { summary: 'Share a mind with another user by email', security: [{ Bearer: [] }], tags: ['minds'], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['user_email'], properties: { user_email: { type: 'string', format: 'email' }, acl: { type: 'string', enum: ['read', 'write', 'admin'], default: 'read' } } } } } }, responses: { '201': { description: 'Mind shared' }, '403': { description: 'Forbidden — only owner or admin-share can share' }, '404': { description: 'Mind or user not found' } } } },
+      '/minds/{id}/shares': { get: { summary: 'List all shares for a mind', security: [{ Bearer: [] }], tags: ['minds'], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'List of shares' }, '403': { description: 'Forbidden' } } } },
+      '/minds/{id}/shares/{shareId}': { put: { summary: 'Update share ACL', security: [{ Bearer: [] }], tags: ['minds'], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { name: 'shareId', in: 'path', required: true, schema: { type: 'string' } }], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['acl'], properties: { acl: { type: 'string', enum: ['read', 'write', 'admin'] } } } } } }, responses: { '200': { description: 'Share updated' }, '404': { description: 'Not found' } } }, delete: { summary: 'Revoke a share', security: [{ Bearer: [] }], tags: ['minds'], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { name: 'shareId', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Share revoked' }, '404': { description: 'Not found' } } } },
+      '/minds/shared': { get: { summary: 'List all minds shared WITH the current user', security: [{ Bearer: [] }], tags: ['minds'], responses: { '200': { description: 'List of shared minds' } } } },
     },
     tags: [
       { name: 'public', description: 'Public endpoints (no auth)' },
@@ -569,9 +607,10 @@ app.get('/openapi.json', async () => {
       { name: 'tools', description: 'Utility tools (no auth)' },
       { name: 'tasks', description: 'Agent task management (Mind Key auth)' },
       { name: 'scripts', description: 'Persistent script store (Mind Key or JWT auth)' },
+      { name: 'webhooks', description: 'Webhook registrations for event notifications (Mind Key auth)' },
       { name: 'push', description: 'Web Push notifications (JWT auth)' },
       { name: 'import', description: 'Chat import to memories (Mind Key or JWT auth)' },
-      { name: 'minds', description: 'Mind management (JWT auth)' },
+      { name: 'minds', description: 'Mind management + sharing (JWT auth)' },
       { name: 'ssh', description: 'SSH proxy (Mind Key auth)' },
       { name: 'browser', description: 'Browser proxy (Mind Key auth)' },
     ],
