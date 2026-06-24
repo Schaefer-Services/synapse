@@ -880,6 +880,37 @@ export function pollCommands(computerId: string, waitSeconds: number = 60): any[
   return [];
 }
 
+// Async version of pollCommands — uses setTimeout-based sleep so the Fastify
+// event loop is NOT blocked during long-polls. Other requests can be served
+// in parallel.
+export async function pollCommandsAsync(computerId: string, waitSeconds: number = 5): Promise<any[]> {
+  const deadline = Date.now() + waitSeconds * 1000;
+  while (Date.now() < deadline) {
+    const pending = db.prepare(`
+      SELECT * FROM computer_commands
+      WHERE computer_id = ? AND status = 'pending'
+      ORDER BY created_at ASC
+    `).all(computerId) as any[];
+
+    if (pending.length > 0) {
+      // Mark as running + set dispatched_at
+      const now = Math.floor(Date.now() / 1000);
+      const ids = pending.map(c => c.id);
+      const placeholders = ids.map(() => '?').join(',');
+      db.prepare(`UPDATE computer_commands SET status = 'running', dispatched_at = ? WHERE id IN (${placeholders})`)
+        .run(now, ...ids);
+      // Parse payload for each
+      return pending.map(c => ({ ...c, payload: JSON.parse(c.payload || '{}') }));
+    }
+    // Sleep 1s non-blocking
+    const sleepMs = Math.min(1000, deadline - Date.now());
+    if (sleepMs > 0) {
+      await new Promise(resolve => setTimeout(resolve, sleepMs));
+    }
+  }
+  return [];
+}
+
 export function postCommandResult(computerId: string, commandId: string, result: any): boolean {
   const now = Math.floor(Date.now() / 1000);
   const status = result.ok ? 'done' : 'error';

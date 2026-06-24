@@ -29,6 +29,7 @@ import db, {
   disableComputer,
   createCommand,
   pollCommands,
+  pollCommandsAsync,
   postCommandResult,
   listCommands,
   getCommand,
@@ -258,23 +259,22 @@ export default async function computerRoutes(app: FastifyInstance) {
   });
 
   // ---------------------------------------------------------------------------
-  // Convenience: queue screenshot + wait for result (one-shot endpoint)
+  // Convenience: queue screenshot + wait for result (one-shot endpoint, async)
   // ---------------------------------------------------------------------------
   app.get<{ Params: { id: string } }>('/computers/:id/screenshot', async (req, reply) => {
     const auth = await requireMindOrUser(req, reply);
     if (!auth) return;
     try {
       const cmd = createCommand(auth.userId, req.params.id, 'screenshot', { monitor: 1 });
-      // Poll for result
+      // Poll for result (async, non-blocking)
       const deadline = Date.now() + COMMAND_TIMEOUT_MS;
       while (Date.now() < deadline) {
         const updated = getCommand(auth.userId, cmd.id);
         if (updated && (updated.status === 'done' || updated.status === 'error')) {
           return updated;
         }
-        // Sleep 500ms
-        const buf = new Int32Array(new SharedArrayBuffer(4));
-        Atomics.wait(buf, 0, 0, 500);
+        // Sleep 500ms (non-blocking)
+        await new Promise(resolve => setTimeout(resolve, 500));
       }
       return reply.code(504).send({ error: 'timeout', message: 'Command did not complete in 30s', command_id: cmd.id });
     } catch (e: any) {
@@ -284,6 +284,9 @@ export default async function computerRoutes(app: FastifyInstance) {
 
   // ---------------------------------------------------------------------------
   // Agent-facing: long-poll for commands
+  // Uses non-blocking polling — checks every 1s for new commands up to waitSeconds.
+  // This avoids blocking the Fastify event loop (which would prevent other
+  // requests from being served during the long-poll).
   // ---------------------------------------------------------------------------
   app.get('/computers/me/poll', async (req, reply) => {
     const token = getComputerToken(req);
@@ -294,8 +297,8 @@ export default async function computerRoutes(app: FastifyInstance) {
     if (!computer) {
       return reply.code(401).send({ error: 'invalid_token', message: 'Computer token is invalid or disabled.' });
     }
-    const waitSeconds = Math.min(parseInt((req.query as any)?.wait || '60', 10), 120);
-    const commands = pollCommands(computer.id, waitSeconds);
+    const waitSeconds = Math.min(parseInt((req.query as any)?.wait || '5', 10), 30);
+    const commands = await pollCommandsAsync(computer.id, waitSeconds);
     return { computer_id: computer.id, commands };
   });
 
