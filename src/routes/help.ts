@@ -266,6 +266,48 @@ Use <code>dry_run: true</code> to preview without storing.</p>
   <tr><td><span class="method DELETE">DELETE</span></td><td><code>/minds/:id</code></td><td>JWT</td><td>Delete Mind + memories</td></tr>
 </table>
 
+<h2>Mind Sharing — Multi-Agent Collaboration (v1.4.0, JWT auth)</h2>
+<p>Share a mind with other users. ACL levels: <code>read</code> (list/search/recall), <code>write</code> (also store/update/delete + chat), <code>admin</code> (also manage shares + webhooks). Owner cannot be removed.</p>
+<table>
+  <tr><th>Method</th><th>Path</th><th>Auth</th><th>Description</th></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/minds/:id/share</code></td><td>JWT</td><td>Share mind with another user by email {user_email, acl=read|write|admin}</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/minds/:id/shares</code></td><td>JWT</td><td>List all shares for a mind</td></tr>
+  <tr><td><span class="method PUT">PUT</span></td><td><code>/minds/:id/shares/:shareId</code></td><td>JWT</td><td>Update share ACL {acl: read|write|admin}</td></tr>
+  <tr><td><span class="method DELETE">DELETE</span></td><td><code>/minds/:id/shares/:shareId</code></td><td>JWT</td><td>Revoke a share</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/minds/shared</code></td><td>JWT</td><td>List all minds shared WITH the current user</td></tr>
+</table>
+
+<h2>Webhooks — Event Notifications (v1.4.0, Mind Key auth)</h2>
+<p>Register HTTP endpoints that get called when memories, tasks, or chat messages change. Fire-and-forget: failures don't block the original operation. Auto-disabled on HTTP 410 Gone.</p>
+<p>Event patterns: <code>*</code> (all), <code>memory.*</code> (all memory events), <code>chat.message_received</code> (specific event), comma-separated for multiple.</p>
+<table>
+  <tr><th>Method</th><th>Path</th><th>Auth</th><th>Description</th></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/webhooks</code></td><td>Mind Key</td><td>Register webhook {url, events, secret?} — secret enables HMAC-SHA256 signature</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/webhooks</code></td><td>Mind Key</td><td>List all webhooks for the current mind</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/webhooks/:id</code></td><td>Mind Key</td><td>Get a single webhook</td></tr>
+  <tr><td><span class="method PUT">PUT</span></td><td><code>/webhooks/:id</code></td><td>Mind Key</td><td>Update webhook (url, events, secret, enabled)</td></tr>
+  <tr><td><span class="method DELETE">DELETE</span></td><td><code>/webhooks/:id</code></td><td>Mind Key</td><td>Delete a webhook</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/webhooks/:id/test</code></td><td>Mind Key</td><td>Send a test event to the webhook</td></tr>
+</table>
+<p class="muted"><strong>Available events:</strong> memory.created, memory.updated, memory.deleted, memory.verified, memory.unverified, task.created, task.updated, task.completed, chat.message_received, chat.message_sent</p>
+
+<h2>Memory Compaction (v1.4.0, Mind Key auth)</h2>
+<p>Auto-summarize similar memories to reduce clutter. Clusters old unverified agent memories by tag overlap, creates a summary memory (source=system, confidence=0.7), and soft-deletes the originals via <code>expires_at</code>.</p>
+<p><strong>Verified memories are NEVER compacted.</strong> Use <code>dry_run:true</code> first to preview.</p>
+<table>
+  <tr><th>Method</th><th>Path</th><th>Auth</th><th>Description</th></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/memory/compact</code></td><td>Mind Key</td><td>Compact memories. Body: {older_than=2592000, category?, dry_run=false, max_clusters=10, min_cluster_size=3}</td></tr>
+</table>
+
+<h2>Memory Visualization (v1.4.0, Mind Key auth)</h2>
+<p>Graph data for memory visualization. Compatible with D3.js force-directed graphs, Cytoscape.js, etc.</p>
+<table>
+  <tr><th>Method</th><th>Path</th><th>Auth</th><th>Description</th></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/memory/graph</code></td><td>Mind Key</td><td>Graph data: nodes=memories, edges=shared tags. Params: ?max_nodes=200&category=&tag=&min_confidence=0&include_edges=true&min_shared_tags=1. Returns nodes, edges, stats (density, connected_components, top_tags)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/memory/tags</code></td><td>Mind Key</td><td>All tags with frequency counts</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/memory/timeline</code></td><td>Mind Key</td><td>Memories grouped by time period. ?period=hour|day|week|month|year (default: day)</td></tr>
+</table>
+
 <h2>Public Endpoints (no auth)</h2>
 <table>
   <tr><th>Method</th><th>Path</th><th>Description</th></tr>
@@ -276,6 +318,7 @@ Use <code>dry_run: true</code> to preview without storing.</p>
   <tr><td><span class="method GET">GET</span></td><td><code>/help?format=json</code></td><td>JSON version</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/health</code></td><td>Liveness check</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/openapi.json</code></td><td>OpenAPI 3.0 specification</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/playground</code></td><td>Interactive API playground (try every endpoint in-browser)</td></tr>
 </table>
 
 <h2>Memory Categories</h2>
@@ -544,11 +587,54 @@ critical, high, normal, low
 4. POST /chat/reply - Reply
 5. POST /memory - Store learnings
 6. Repeat
+
+## Webhooks (v1.4.0, Mind Key auth)
+- POST /webhooks - Register {url, events, secret?} — get HTTP callbacks on changes
+- GET /webhooks - List all webhooks for current mind
+- GET /webhooks/:id - Get one webhook
+- PUT /webhooks/:id - Update (url, events, secret, enabled)
+- DELETE /webhooks/:id - Delete webhook
+- POST /webhooks/:id/test - Send test event
+
+Webhook events: memory.created, memory.updated, memory.deleted,
+memory.verified, memory.unverified, task.created, task.updated,
+task.completed, chat.message_received, chat.message_sent.
+Patterns: * (all), memory.* (all memory), comma-separated for multiple.
+Secret enables HMAC-SHA256 signature in X-Synapse-Signature header.
+Auto-disabled on HTTP 410 Gone.
+
+## Memory Compaction (v1.4.0, Mind Key auth)
+- POST /memory/compact - Auto-summarize similar memories
+  Body: {older_than=2592000, category?, dry_run=false, max_clusters=10, min_cluster_size=3}
+
+Clusters old unverified agent memories by tag overlap, creates summary
+(source=system, confidence=0.7), soft-deletes originals via expires_at.
+Verified memories are NEVER compacted. Use dry_run:true to preview.
+
+## Memory Visualization (v1.4.0, Mind Key auth)
+- GET /memory/graph - Graph data (nodes=memories, edges=shared tags)
+  Params: ?max_nodes=200&category=&tag=&min_confidence=0&include_edges=true&min_shared_tags=1
+- GET /memory/tags - All tags with frequency counts
+- GET /memory/timeline - Memories grouped by time (?period=hour|day|week|month|year)
+
+Graph data is compatible with D3.js force-directed graphs.
+Stats include: density, connected_components, largest_component_size,
+isolated_nodes, top_tags.
+
+## Mind Sharing (v1.4.0, JWT auth)
+- POST /minds/:id/share - Share mind with another user {user_email, acl=read|write|admin}
+- GET /minds/:id/shares - List all shares for a mind
+- PUT /minds/:id/shares/:shareId - Update share ACL
+- DELETE /minds/:id/shares/:shareId - Revoke share
+- GET /minds/shared - List minds shared WITH current user
+
+ACL levels: read (list/search/recall), write (also store/update/delete + chat),
+admin (also manage shares + webhooks). Owner cannot be removed.
 `;
 
 const HELP_JSON = {
   service: 'Synapse Memory API',
-  version: '1.3.1',
+  version: '1.4.0',
   description: 'Persistent memory for AI agents. Never forget again.',
   base_url: 'https://synapse.schaefer.zone',
   auth: {
@@ -689,13 +775,48 @@ const HELP_JSON = {
       { method: 'GET', path: '/minds', description: 'List Minds' },
       { method: 'DELETE', path: '/minds/:id', description: 'Delete Mind' }
     ],
+    mind_sharing: [
+      { method: 'POST', path: '/minds/:id/share', auth: 'JWT', description: 'Share mind with another user by email {user_email, acl=read|write|admin}' },
+      { method: 'GET', path: '/minds/:id/shares', auth: 'JWT', description: 'List all shares for a mind' },
+      { method: 'PUT', path: '/minds/:id/shares/:shareId', auth: 'JWT', description: 'Update share ACL' },
+      { method: 'DELETE', path: '/minds/:id/shares/:shareId', auth: 'JWT', description: 'Revoke a share' },
+      { method: 'GET', path: '/minds/shared', auth: 'JWT', description: 'List minds shared WITH the current user' }
+    ],
+    webhooks: [
+      { method: 'POST', path: '/webhooks', auth: 'Mind Key', description: 'Register webhook {url, events, secret?} for event notifications' },
+      { method: 'GET', path: '/webhooks', auth: 'Mind Key', description: 'List all webhooks for the current mind' },
+      { method: 'GET', path: '/webhooks/:id', auth: 'Mind Key', description: 'Get a single webhook' },
+      { method: 'PUT', path: '/webhooks/:id', auth: 'Mind Key', description: 'Update webhook (url, events, secret, enabled)' },
+      { method: 'DELETE', path: '/webhooks/:id', auth: 'Mind Key', description: 'Delete a webhook' },
+      { method: 'POST', path: '/webhooks/:id/test', auth: 'Mind Key', description: 'Send a test event' }
+    ],
+    memory_compact: [
+      { method: 'POST', path: '/memory/compact', auth: 'Mind Key', description: 'Auto-summarize similar memories (cluster by tags, soft-delete originals). Body: {older_than?, category?, dry_run?, max_clusters?, min_cluster_size?}' }
+    ],
+    memory_visualization: [
+      { method: 'GET', path: '/memory/graph', auth: 'Mind Key', description: 'Graph data: nodes=memories, edges=shared tags. ?max_nodes=200&category=&tag=&min_confidence=0' },
+      { method: 'GET', path: '/memory/tags', auth: 'Mind Key', description: 'All tags with frequency counts' },
+      { method: 'GET', path: '/memory/timeline', auth: 'Mind Key', description: 'Memories grouped by time. ?period=hour|day|week|month|year' }
+    ],
     public: [
       { method: 'GET', path: '/', description: 'Landing page' },
       { method: 'GET', path: '/endpoints', description: 'Machine-readable list of all valid endpoints (also ?format=text)' },
       { method: 'GET', path: '/help', description: 'This documentation' },
       { method: 'GET', path: '/health', description: 'Liveness check' },
-      { method: 'GET', path: '/openapi.json', description: 'OpenAPI 3.0 specification' }
+      { method: 'GET', path: '/openapi.json', description: 'OpenAPI 3.0 specification' },
+      { method: 'GET', path: '/playground', description: 'Interactive API playground' }
     ]
+  },
+  webhook_events: [
+    'memory.created', 'memory.updated', 'memory.deleted',
+    'memory.verified', 'memory.unverified',
+    'task.created', 'task.updated', 'task.completed',
+    'chat.message_received', 'chat.message_sent'
+  ],
+  sharing_acl_levels: {
+    read: 'list, search, recall memories',
+    write: 'also store, update, delete memories + use chat',
+    admin: 'also manage shares, webhooks, scripts'
   },
   memory_categories: ['identity', 'preference', 'fact', 'project', 'skill', 'mistake', 'context', 'note'],
   priority_levels: ['critical', 'high', 'normal', 'low'],
