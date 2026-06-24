@@ -48,6 +48,28 @@ await app.register(fastifyStatic, {
   decorateReply: false,
 });
 
+// ===================================================================
+// Security headers (added 2026-01-15)
+// These are PASSIVE defenses — they don't block any LLM from using the
+// API. They just harden the surface area:
+//   - Referrer-Policy: prevents ?key= from leaking in Referer headers
+//     when a rendered page contains external links.
+//   - X-Content-Type-Options: stops browsers from MIME-sniffing JSON
+//     responses as HTML.
+//   - X-Frame-Options: prevents clickjacking of the human UI.
+//   - Permissions-Policy: locks down browser capabilities we don't use.
+// Critically: we do NOT set Content-Security-Policy here because the
+// human UI uses inline <style> and <script> extensively. CSP would
+// break it. That's a trade-off for another day.
+// ===================================================================
+app.addHook('onSend', async (_req, reply, payload) => {
+  reply.header('Referrer-Policy', 'no-referrer');
+  reply.header('X-Content-Type-Options', 'nosniff');
+  reply.header('X-Frame-Options', 'DENY');
+  reply.header('Permissions-Policy', 'geolocation=(), microphone=(), camera=(), payment=()');
+  return payload;
+});
+
 // Public routes
 await app.register(rootRoute);
 await app.register(helpRoute);
@@ -97,7 +119,7 @@ await app.register(adminRoute);
 // Machine-readable list of ALL valid endpoints for LLMs that guess paths
 const VALID_ENDPOINTS = {
   service: 'Synapse Memory API',
-  version: '1.2.0',
+  version: '1.3.0',
   base_url: 'https://synapse.schaefer.zone',
   auth_method: 'Authorization: Bearer YOUR_MIND_KEY OR ?key=YOUR_MIND_KEY',
   warning: 'ONLY the endpoints listed below exist. All other paths return 404. Do NOT guess or invent paths.',
@@ -117,18 +139,23 @@ const VALID_ENDPOINTS = {
       { method: 'GET', path: '/memory', description: 'List memories (filter: ?category=, ?tag=, ?limit=, ?offset=)' },
       { method: 'GET', path: '/memory/recall', description: 'Get ALL memories as LLM prompt text (DO THIS FIRST)' },
       { method: 'GET', path: '/memory/search', description: 'Search memories (?q=search+term)' },
-      { method: 'GET', path: '/memory/stats', description: 'Memory statistics' },
+      { method: 'GET', path: '/memory/stats', description: 'Memory statistics (incl. verified/unverified counts)' },
       { method: 'GET', path: '/memory/:id/related', description: 'Related memories by tags' },
       { method: 'GET', path: '/memory/by-tag', description: 'Filter memories by tag (?tag=tagname)' },
       { method: 'GET', path: '/memory/diff', description: 'Incremental sync (?since=epoch_seconds)' },
       { method: 'GET', path: '/memory/bulk-delete', description: 'Bulk delete (?tag= or ?category= or ?older_than=)' },
-      { method: 'POST', path: '/memory', description: 'Store new memory (JSON body)' },
-      { method: 'GET', path: '/memory/store', description: 'Store memory via GET (?content=&category=&tags=&priority=&memory_key=)' },
+      { method: 'GET', path: '/memory/unverified', description: 'List memories awaiting human verification' },
+      { method: 'GET', path: '/memory/contradictions', description: 'Heuristic: same key, different content within 24h' },
+      { method: 'GET', path: '/memory/audit', description: 'Audit log (Mind Key or JWT + ?mind_id=, ?action=, ?limit=)' },
+      { method: 'POST', path: '/memory', description: 'Store new memory (JSON body, supports source+confidence, Idempotency-Key header)' },
+      { method: 'GET', path: '/memory/store', description: 'Store memory via GET (?content=&category=&tags=&priority=&memory_key=&source=&confidence=)' },
       { method: 'POST', path: '/memory/sync', description: 'Bulk sync (JSON body)' },
-      { method: 'PUT', path: '/memory/:id', description: 'Update memory (JSON body)' },
-      { method: 'GET', path: '/memory/:id/update', description: 'Update memory via GET (?content=&category=&priority=&tags=)' },
+      { method: 'PUT', path: '/memory/:id', description: 'Update memory (JSON body, supports source+confidence)' },
+      { method: 'GET', path: '/memory/:id/update', description: 'Update memory via GET (?content=&category=&priority=&tags=&source=&confidence=)' },
       { method: 'DELETE', path: '/memory/:id', description: 'Delete memory' },
       { method: 'GET', path: '/memory/:id/delete', description: 'Delete memory via GET' },
+      { method: 'POST', path: '/memory/:id/verify', description: 'Mark memory as human-verified (JWT only, confidence→1.0)' },
+      { method: 'POST', path: '/memory/:id/unverify', description: 'Revoke human verification (JWT only)' },
     ],
     chat: [
       { method: 'GET', path: '/chat/poll', description: 'Poll for human messages (auto-marks read)' },
@@ -236,7 +263,7 @@ app.get('/openapi.json', async () => {
     openapi: '3.0.3',
     info: {
       title: 'Synapse Memory API',
-      version: '1.2.0',
+      version: '1.3.0',
       description: 'Persistent memory for AI agents. Never forget again. Provides memory storage, chat, scheduled tasks, variables, and proxy services for SSH and web browsing.',
       contact: { name: 'Synapse API Support' },
     },

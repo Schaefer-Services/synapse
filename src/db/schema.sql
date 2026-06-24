@@ -38,11 +38,18 @@ CREATE TABLE IF NOT EXISTS memories (
   created_at    INTEGER NOT NULL,
   updated_at    INTEGER NOT NULL,
   expires_at    INTEGER,                      -- null = never forget
+  -- Trust model (added 2026-01-15). All nullable/defaulted for backwards compatibility.
+  source        TEXT    NOT NULL DEFAULT 'agent',  -- user|agent|tool|system — who/what produced this memory
+  confidence    REAL    NOT NULL DEFAULT 1.0,      -- 0.0–1.0 — how certain is this memory?
+  verified_at   INTEGER,                      -- null = unverified, epoch = when human confirmed
+  verified_by   TEXT,                         -- null = unverified, user_id = who confirmed
   UNIQUE(mind_id, key)                        -- one key per mind
 );
 CREATE INDEX IF NOT EXISTS idx_memories_mind ON memories(mind_id);
 CREATE INDEX IF NOT EXISTS idx_memories_category ON memories(mind_id, category);
 CREATE INDEX IF NOT EXISTS idx_memories_priority ON memories(mind_id, priority);
+CREATE INDEX IF NOT EXISTS idx_memories_unverified ON memories(mind_id, verified_at) WHERE verified_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_memories_source ON memories(mind_id, source);
 
 -- FTS5 full-text search over memory content
 CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(
@@ -128,3 +135,24 @@ CREATE TABLE IF NOT EXISTS agent_scripts (
 );
 CREATE INDEX IF NOT EXISTS idx_scripts_user ON agent_scripts(user_id);
 CREATE INDEX IF NOT EXISTS idx_scripts_name ON agent_scripts(name);
+
+-- === Audit Log (added 2026-01-15) ===
+-- Transparent record of every state-changing operation on a Mind.
+-- Purpose: give the human visibility into what their LLMs are doing.
+-- This is NOT a security boundary — it's a transparency feature.
+-- A memory's audit trail dies with the memory (ON DELETE CASCADE).
+CREATE TABLE IF NOT EXISTS audit_log (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  mind_id      TEXT    NOT NULL REFERENCES minds(id) ON DELETE CASCADE,
+  action       TEXT    NOT NULL,             -- memory.stored | memory.updated | memory.deleted |
+                                             -- memory.verified | memory.unverified | bulk_delete
+  target_id    TEXT,                         -- memory id (NULL for bulk ops)
+  target_type  TEXT    DEFAULT 'memory',     -- memory | mind | chat | etc.
+  details      TEXT    DEFAULT '{}',         -- JSON: category, key, source, priority, etc. (no full content)
+  ip           TEXT,                         -- requester IP (best-effort, behind nginx)
+  user_agent   TEXT,                         -- requester UA (best-effort)
+  actor        TEXT    DEFAULT 'unknown',    -- 'agent' (Mind Key) | 'human' (JWT) | 'system'
+  created_at   INTEGER NOT NULL DEFAULT (unixepoch())
+);
+CREATE INDEX IF NOT EXISTS idx_audit_mind ON audit_log(mind_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_action ON audit_log(mind_id, action);

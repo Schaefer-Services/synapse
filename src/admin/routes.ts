@@ -9,7 +9,9 @@ import {
   listMemories, searchMemories, deleteMemory, getStats, updateMemory,
   changePassword, createPasswordReset, verifyPasswordReset, usePasswordReset,
   getUserById, listAllUsers, db,
-  CATEGORIES, PRIORITIES,
+  CATEGORIES, PRIORITIES, SOURCES,
+  verifyMemory, unverifyMemory, getUnverifiedMemories,
+  getContradictions, getAuditLog, writeAudit, storeMemory,
 } from '../db/index.js';
 import { sendPasswordResetEmail, isSmtpConfigured } from '../lib/smtp.js';
 
@@ -27,8 +29,10 @@ function shell(title: string, body: string, userId?: string): string {
       <div class="brand">🧠 <span>Synapse</span></div>
       <a href="/dashboard">Dashboard</a>
       <a href="/memories">Memories</a>
+      <a href="/verify">✓ Verify</a>
       <a href="/admin/minds">Minds</a>
       <a href="/tasks">📋 Tasks</a>
+      <a href="/audit">📜 Audit</a>
       <a href="/admin/scripts">📜 Scripts</a>
       <a href="/chat">💬 Chat</a>
       <a href="/settings">⚙️ Settings</a>
@@ -124,18 +128,26 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
     const userId = (req as any).userId;
     const minds = listMinds(userId);
     let totalMemories = 0;
+    let totalUnverified = 0;
+    let totalVerified = 0;
     for (const m of minds) {
       const stats = getStats(m.id);
       (m as any).memory_count = stats.total;
+      (m as any).unverified_count = stats.unverified || 0;
+      (m as any).verified_count = stats.verified || 0;
       totalMemories += stats.total;
+      totalUnverified += stats.unverified || 0;
+      totalVerified += stats.verified || 0;
     }
     const mindsBlock = minds.length ? `
       <table>
-        <tr><th>Name</th><th>Memories</th><th>Mind Key</th><th>Created</th><th>Actions</th></tr>
+        <tr><th>Name</th><th>Memories</th><th>Verified ✓</th><th>Pending</th><th>Mind Key</th><th>Created</th><th>Actions</th></tr>
         ${minds.map((m: any) => `
           <tr>
             <td><strong>${escapeHtml(m.name)}</strong></td>
             <td>${m.memory_count}</td>
+            <td>${m.verified_count}</td>
+            <td>${m.unverified_count > 0 ? `<a href="/verify?mind=${m.id}" style="color:var(--warn);font-weight:600">${m.unverified_count}</a>` : `<span class="muted">0</span>`}</td>
             <td><code style="font-size:0.8em">${escapeHtml(m.mind_key.slice(0, 20))}...</code></td>
             <td class="muted">${new Date(m.created_at * 1000).toISOString().slice(0, 10)}</td>
             <td>
@@ -146,11 +158,24 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
         `).join('')}
       </table>` : '<p class="muted">No minds yet. Create one below.</p>';
 
+    // Show a prominent alert if there are unverified memories.
+    const verifyAlert = totalUnverified > 0 ? `
+      <div class="card warn" style="margin-bottom:16px">
+        <strong>⚠️ ${totalUnverified} unverified memories</strong>
+        <p class="muted" style="margin:6px 0 0 0;font-size:0.9em">
+          Your LLM has stored these, but you haven't confirmed them yet. Verified memories become ground truth (confidence = 1.0).
+        </p>
+        <p style="margin:8px 0 0 0"><a class="btn" href="/verify" style="font-size:0.85em">Review Queue →</a></p>
+      </div>` : '';
+
     return reply.type('text/html').send(shell('Dashboard', `
       <h1>🧠 Dashboard</h1>
+      ${verifyAlert}
       <div class="grid2">
         <div class="card"><strong>${minds.length}</strong> Minds</div>
         <div class="card"><strong>${totalMemories}</strong> Total Memories</div>
+        <div class="card"><strong>${totalVerified}</strong> Verified ✓</div>
+        <div class="card"><strong style="color:var(--warn)">${totalUnverified}</strong> Pending Verification</div>
       </div>
       <h2>Your Minds</h2>
       ${mindsBlock}
@@ -160,6 +185,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
           <a class="btn" href="/chat">💬 Open Chat</a>
           <a class="btn secondary" href="/import">📥 Import Chat Export</a>
           <a class="btn secondary" href="/memories">🔍 Browse Memories</a>
+          <a class="btn secondary" href="/audit">📜 View Audit Log</a>
         </p>
         <p class="muted" style="margin-top:8px;font-size:0.85em">
           💡 <strong>Import</strong>: Lade z.ai Chat-Verläufe hoch und extrahiere automatisch Erinnerungen.
@@ -247,16 +273,35 @@ To search your memories:
         </select>
         <button type="submit">Filter</button>
       </form>
-      <div class="card muted" style="font-size:0.9em">${memories.length} memories · ${stats.total} total</div>
-      ${memories.map((m: any) => `
+      <div class="card muted" style="font-size:0.9em">
+        ${memories.length} memories · ${stats.total} total · ${stats.verified || 0} verified ✓ · ${stats.unverified || 0} pending
+      </div>
+      ${memories.map((m: any) => {
+        // Trust badges: source + confidence + verification status
+        const sourceBadge = `<span class="badge cat" title="Source: ${escapeHtml(m.source || 'agent')}">${escapeHtml(m.source || 'agent')}</span>`;
+        const verifiedBadge = m.verified_at
+          ? `<span class="badge" style="background:#1a3a26;color:var(--acc2)" title="Verified by human on ${new Date(m.verified_at * 1000).toISOString().slice(0,19)}">✓ verified</span>`
+          : `<span class="badge" style="background:#3a2f1f;color:var(--warn)" title="Not yet verified by human">unverified</span>`;
+        const confBadge = m.confidence !== undefined && m.confidence !== null
+          ? `<span class="badge cat" title="Confidence">${(m.confidence * 100).toFixed(0)}%</span>`
+          : '';
+        // Verify/Unverify button
+        const verifyBtn = m.verified_at
+          ? `<form method="POST" action="/memories/${m.id}/unverify?mind=${mind.id}" style="display:inline"><button type="submit" class="secondary" style="font-size:0.72em;padding:3px 8px" title="Revoke verification">Unverify</button></form>`
+          : `<form method="POST" action="/memories/${m.id}/verify?mind=${mind.id}" style="display:inline"><button type="submit" style="font-size:0.72em;padding:3px 8px;background:var(--acc2);color:#0a0c10" title="Mark as verified ground truth">✓ Verify</button></form>`;
+        return `
         <div class="card" style="margin-bottom:8px">
-          <div style="display:flex;justify-content:space-between;align-items:start">
-            <div>
+          <div style="display:flex;justify-content:space-between;align-items:start;flex-wrap:wrap;gap:6px">
+            <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center">
               <span class="badge cat">${m.category}</span>
               <span class="badge ${m.priority}">${m.priority}</span>
               ${m.key ? `<code style="font-size:0.8em">${escapeHtml(m.key)}</code>` : ''}
+              ${sourceBadge}
+              ${confBadge}
+              ${verifiedBadge}
             </div>
-            <div style="display:flex;gap:6px">
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              ${verifyBtn}
               <a class="btn secondary" href="/memories/${m.id}/edit?mind=${mind.id}" style="font-size:0.75em;padding:3px 8px">Edit</a>
               <form method="POST" action="/memories/${m.id}/delete?mind=${mind.id}" style="display:inline"
                     onsubmit="return confirm('Delete this memory?')">
@@ -266,9 +311,9 @@ To search your memories:
           </div>
           <pre style="margin:8px 0 4px 0;font-size:0.9em;white-space:pre-wrap">${escapeHtml(m.content)}</pre>
           ${m.tags.length > 0 ? `<div>${m.tags.map((t: string) => `<span class="tag">${escapeHtml(t)}</span>`).join('')}</div>` : ''}
-          <div class="muted" style="font-size:0.78em;margin-top:4px">Updated: ${new Date(m.updated_at * 1000).toISOString().slice(0,19)}</div>
-        </div>
-      `).join('')}
+          <div class="muted" style="font-size:0.78em;margin-top:4px">Updated: ${new Date(m.updated_at * 1000).toISOString().slice(0,19)}${m.verified_at ? ` · Verified: ${new Date(m.verified_at * 1000).toISOString().slice(0,19)}` : ''}</div>
+        </div>`;
+      }).join('')}
       <h2>Add Memory</h2>
       <form method="POST" action="/memories/new?mind=${mind.id}" style="max-width:600px">
         <p><label>Category</label>
@@ -277,9 +322,16 @@ To search your memories:
         <p><label>Key (optional, for upsert)</label><input type="text" name="key"></p>
         <p><label>Content</label><textarea name="content" rows="3" required></textarea></p>
         <p><label>Tags (comma-separated)</label><input type="text" name="tags" placeholder="personal, project"></p>
-        <p><label>Priority</label>
-          <select name="priority">${PRIORITIES.map(p => `<option value="${p}">${p}</option>`).join('')}</select>
-        </p>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+          <p><label>Priority</label>
+            <select name="priority">${PRIORITIES.map(p => `<option value="${p}">${p}</option>`).join('')}</select>
+          </p>
+          <p><label>Source (who/what produced this?)</label>
+            <select name="source">
+              ${SOURCES.map(s => `<option value="${s}" ${s === 'user' ? 'selected' : ''}>${s}${s === 'user' ? ' (you told the AI)' : s === 'agent' ? ' (AI inferred)' : ''}</option>`).join('')}
+            </select>
+          </p>
+        </div>
         <button type="submit">Store Memory</button>
       </form>
     `, userId));
@@ -295,15 +347,19 @@ To search your memories:
 
     const body = req.body as any;
     const tags = (body.tags || '').split(',').map((t: string) => t.trim()).filter(Boolean);
-    // We need to use the mind's mind_key to store... but we're in admin context.
-    // Direct DB access:
-    const { storeMemory } = await import('../db/index.js');
-    storeMemory(mind.id, {
+    const result = storeMemory(mind.id, {
       category: body.category,
       key: body.key || undefined,
       content: body.content,
       tags,
       priority: body.priority || 'normal',
+      source: body.source || 'user',  // human-created via admin UI defaults to 'user'
+    });
+    writeAudit(mind.id, {
+      action: result.updated ? 'memory.updated' : 'memory.stored',
+      target_id: result.id,
+      details: { category: body.category, key: body.key || null, source: body.source || 'user', priority: body.priority || 'normal', via: 'admin_ui' },
+      actor: 'human',
     });
     return reply.redirect(`/memories?mind=${mindId}`, 303);
   });
@@ -364,7 +420,229 @@ To search your memories:
     const mind = minds.find(m => m.id === mindId);
     if (!mind) return reply.redirect('/dashboard', 303);
     deleteMemory(mind.id, req.params.id);
+    writeAudit(mind.id, {
+      action: 'memory.deleted',
+      target_id: req.params.id,
+      details: { via: 'admin_ui' },
+      actor: 'human',
+    });
     return reply.redirect(`/memories?mind=${mindId}`, 303);
+  });
+
+  // POST /memories/:id/verify — mark as human-verified ground truth
+  app.post<{ Params: { id: string } }>('/memories/:id/verify', async (req, reply) => {
+    const userId = (req as any).userId;
+    const minds = listMinds(userId);
+    const mindId = (req.query as any).mind;
+    const mind = minds.find(m => m.id === mindId);
+    if (!mind) return reply.redirect('/dashboard', 303);
+    const result = verifyMemory(mind.id, req.params.id, userId);
+    if (result) {
+      writeAudit(mind.id, {
+        action: 'memory.verified',
+        target_id: req.params.id,
+        details: { verified_by: userId, via: 'admin_ui' },
+        actor: 'human',
+      });
+    }
+    // Redirect back to wherever the user came from (memories list or verify queue)
+    const referer = req.headers.referer || `/memories?mind=${mindId}`;
+    return reply.redirect(referer, 303);
+  });
+
+  // POST /memories/:id/unverify — revoke human verification
+  app.post<{ Params: { id: string } }>('/memories/:id/unverify', async (req, reply) => {
+    const userId = (req as any).userId;
+    const minds = listMinds(userId);
+    const mindId = (req.query as any).mind;
+    const mind = minds.find(m => m.id === mindId);
+    if (!mind) return reply.redirect('/dashboard', 303);
+    const result = unverifyMemory(mind.id, req.params.id);
+    if (result) {
+      writeAudit(mind.id, {
+        action: 'memory.unverified',
+        target_id: req.params.id,
+        details: { revoked_by: userId, via: 'admin_ui' },
+        actor: 'human',
+      });
+    }
+    const referer = req.headers.referer || `/memories?mind=${mindId}`;
+    return reply.redirect(referer, 303);
+  });
+
+  // ===================================================================
+  // Verification Queue: GET /verify
+  // Shows all unverified memories across all of the user's minds.
+  // The human reviews them and either verifies (✓) or deletes.
+  // ===================================================================
+  app.get('/verify', async (req, reply) => {
+    const userId = (req as any).userId;
+    const minds = listMinds(userId);
+    const selectedMindId = (req.query as any).mind || minds[0]?.id;
+
+    // Gather unverified memories from the selected mind (or all minds).
+    let unverified: any[] = [];
+    const mindMap = new Map(minds.map((m: any) => [m.id, m]));
+    if (selectedMindId && mindMap.has(selectedMindId)) {
+      unverified = getUnverifiedMemories(selectedMindId, 200).map((m: any) => ({
+        ...m,
+        mind_name: mindMap.get(selectedMindId).name,
+      }));
+    } else {
+      // Aggregate across all minds (cap at 50 per mind to avoid overload)
+      for (const m of minds) {
+        const items = getUnverifiedMemories(m.id, 50).map((item: any) => ({
+          ...item,
+          mind_name: m.name,
+        }));
+        unverified.push(...items);
+      }
+    }
+
+    // Also surface potential contradictions as a separate section.
+    const contradictions = selectedMindId && mindMap.has(selectedMindId)
+      ? getContradictions(selectedMindId)
+      : [];
+
+    const mindSelect = minds.map((m: any) => {
+      const s = getStats(m.id);
+      return `<option value="${m.id}" ${m.id === selectedMindId ? 'selected' : ''}>${escapeHtml(m.name)} (${s.unverified || 0} pending)</option>`;
+    }).join('');
+    const allMindsOption = `<option value="" ${!selectedMindId ? 'selected' : ''}>All minds</option>`;
+
+    return reply.type('text/html').send(shell('Verification Queue', `
+      <h1>✓ Verification Queue</h1>
+      <div class="card muted" style="font-size:0.9em;margin-bottom:16px">
+        ${unverified.length} unverified memories${selectedMindId ? ` in ${escapeHtml(mindMap.get(selectedMindId).name)}` : ' across all minds'}.
+        Verified memories become ground truth (confidence = 1.0).
+      </div>
+      <form method="GET" action="/verify" style="margin-bottom:16px">
+        <select name="mind" style="width:auto" onchange="this.form.submit()">
+          ${allMindsOption}
+          ${mindSelect}
+        </select>
+      </form>
+      ${unverified.length === 0 ? `
+        <div class="card ok">
+          <strong>✓ All caught up!</strong>
+          <p class="muted" style="margin:6px 0 0 0">No unverified memories. Your LLM's claims have all been confirmed.</p>
+        </div>
+      ` : unverified.map((m: any) => {
+        const sourceBadge = `<span class="badge cat">${escapeHtml(m.source || 'agent')}</span>`;
+        const confBadge = m.confidence !== undefined
+          ? `<span class="badge cat" title="Confidence">${(m.confidence * 100).toFixed(0)}%</span>`
+          : '';
+        return `
+        <div class="card" style="margin-bottom:8px">
+          <div style="display:flex;justify-content:space-between;align-items:start;flex-wrap:wrap;gap:6px;margin-bottom:6px">
+            <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center">
+              <span class="badge cat">${m.category}</span>
+              <span class="badge ${m.priority}">${m.priority}</span>
+              ${m.key ? `<code style="font-size:0.8em">${escapeHtml(m.key)}</code>` : ''}
+              ${sourceBadge}
+              ${confBadge}
+              <span class="badge" style="background:#3a2f1f;color:var(--warn)">unverified</span>
+              ${!selectedMindId ? `<span class="tag" style="background:#1a2536;color:var(--acc)">${escapeHtml(m.mind_name)}</span>` : ''}
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              <form method="POST" action="/memories/${m.id}/verify?mind=${m.mind_id}" style="display:inline">
+                <button type="submit" style="font-size:0.78em;padding:4px 10px;background:var(--acc2);color:#0a0c10;font-weight:600">✓ Verify</button>
+              </form>
+              <form method="POST" action="/memories/${m.id}/delete?mind=${m.mind_id}" style="display:inline"
+                    onsubmit="return confirm('Delete this memory?')">
+                <button type="submit" class="danger" style="font-size:0.78em;padding:4px 10px">Delete</button>
+              </form>
+            </div>
+          </div>
+          <pre style="margin:4px 0;font-size:0.9em;white-space:pre-wrap">${escapeHtml(m.content)}</pre>
+          ${m.tags.length > 0 ? `<div>${m.tags.map((t: string) => `<span class="tag">${escapeHtml(t)}</span>`).join('')}</div>` : ''}
+          <div class="muted" style="font-size:0.78em;margin-top:4px">Stored: ${new Date(m.created_at * 1000).toISOString().slice(0,19)} · Updated: ${new Date(m.updated_at * 1000).toISOString().slice(0,19)}</div>
+        </div>`;
+      }).join('')}
+
+      ${contradictions.length > 0 ? `
+        <h2 style="margin-top:32px;color:var(--err)">⚠️ Potential Contradictions (${contradictions.length})</h2>
+        <div class="card err" style="margin-bottom:12px">
+          <p style="margin:0;font-size:0.9em">
+            <strong>Heuristic flag:</strong> these memories share the same <code>key</code> but have different content.
+            This doesn't always mean a real contradiction — sometimes the agent legitimately updates a value.
+            Review and resolve manually.
+          </p>
+        </div>
+        ${contradictions.map((c: any) => `
+          <div class="card" style="margin-bottom:12px;border-color:#4a1a1a">
+            <h3 style="margin:0 0 8px 0;color:var(--err)">Key: <code>${escapeHtml(c.key)}</code> · ${c.count} variants</h3>
+            ${c.variants.map((v: any, i: number) => `
+              <div style="margin:6px 0;padding:8px;background:#141923;border-radius:4px">
+                <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px;font-size:0.8em" class="muted">
+                  <span>Variant ${i + 1} · source: ${escapeHtml(v.source)} · confidence: ${(v.confidence * 100).toFixed(0)}%${v.verified ? ' · ✓ verified' : ''}</span>
+                  <span>${new Date(v.updated_at * 1000).toISOString().slice(0,19)}</span>
+                </div>
+                <pre style="margin:4px 0;font-size:0.85em;white-space:pre-wrap">${escapeHtml(v.content)}</pre>
+              </div>
+            `).join('')}
+          </div>
+        `).join('')}
+      ` : ''}
+    `, userId));
+  });
+
+  // ===================================================================
+  // Audit Log: GET /audit
+  // Transparent record of every state-changing operation.
+  // ===================================================================
+  app.get('/audit', async (req, reply) => {
+    const userId = (req as any).userId;
+    const minds = listMinds(userId);
+    const selectedMindId = (req.query as any).mind || minds[0]?.id;
+    const actionFilter = (req.query as any).action;
+
+    if (!selectedMindId || !minds.find((m: any) => m.id === selectedMindId)) {
+      return reply.type('text/html').send(shell('Audit Log', `
+        <h1>📜 Audit Log</h1>
+        <div class="card muted">Select a mind to view its audit log.</div>
+      `, userId));
+    }
+
+    const mind = minds.find((m: any) => m.id === selectedMindId);
+    const log = getAuditLog(selectedMindId, 200, actionFilter);
+    const mindSelect = minds.map((m: any) =>
+      `<option value="${m.id}" ${m.id === selectedMindId ? 'selected' : ''}>${escapeHtml(m.name)}</option>`
+    ).join('');
+
+    // Action types for the filter dropdown
+    const actionTypes = [
+      'memory.stored', 'memory.updated', 'memory.deleted',
+      'memory.verified', 'memory.unverified',
+      'memory.bulk_sync', 'memory.bulk_deleted',
+    ];
+
+    return reply.type('text/html').send(shell('Audit Log', `
+      <h1>📜 Audit Log · ${escapeHtml(mind.name)}</h1>
+      <form method="GET" action="/audit" style="display:flex;gap:10px;margin-bottom:16px">
+        <select name="mind" style="width:auto" onchange="this.form.submit()">${mindSelect}</select>
+        <select name="action" style="width:auto" onchange="this.form.submit()">
+          <option value="">All actions</option>
+          ${actionTypes.map(a => `<option value="${a}" ${actionFilter === a ? 'selected' : ''}>${a}</option>`).join('')}
+        </select>
+      </form>
+      <div class="card muted" style="font-size:0.9em">${log.length} entries (max 200 shown)</div>
+      ${log.length === 0 ? '<div class="card muted">No audit entries yet.</div>' : `
+        <table>
+          <tr><th>Time</th><th>Action</th><th>Target</th><th>Actor</th><th>Source</th><th>Details</th></tr>
+          ${log.map((e: any) => `
+            <tr>
+              <td class="muted" style="white-space:nowrap">${new Date(e.created_at * 1000).toISOString().slice(0,19)}</td>
+              <td><code style="font-size:0.85em">${escapeHtml(e.action)}</code></td>
+              <td>${e.target_id ? `<code style="font-size:0.78em">${escapeHtml(e.target_id.slice(0, 8))}…</code>` : `<span class="muted">—</span>`}</td>
+              <td><span class="badge cat">${escapeHtml(e.actor)}</span></td>
+              <td class="muted" style="font-size:0.8em">${escapeHtml(e.ip || '—')}${e.user_agent ? `<br><span style="font-size:0.75em">${escapeHtml(e.user_agent.slice(0, 50))}</span>` : ''}</td>
+              <td class="muted" style="font-size:0.85em">${Object.keys(e.details || {}).length > 0 ? `<code>${escapeHtml(JSON.stringify(e.details))}</code>` : '—'}</td>
+            </tr>
+          `).join('')}
+        </table>
+      `}
+    `, userId));
   });
 
   // GET /minds (list with delete option)
