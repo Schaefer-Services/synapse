@@ -590,6 +590,254 @@ export default async function (app: FastifyInstance) {
     };
   });
 
+  // ===================================================================
+  // GET /memory/health — Memory Health Score (analysis point #6)
+  // Returns an automated assessment of the mind's memory quality:
+  //   - total count
+  //   - verified vs unverified ratio
+  //   - contradiction count
+  //   - oldest memory age
+  //   - average confidence
+  //   - expired/orphaned memories
+  //   - a 0-100 health score
+  // This is a read-only diagnostic endpoint — no side effects.
+  // Auth: Mind Key (Bearer or ?key=) OR JWT (for human dashboard use)
+  // ===================================================================
+  app.get('/memory/health', async (req, reply) => {
+    const result = await requireMindOrUser(req, reply);
+    if (!result) return;
+
+    let mindId: string;
+    if (result.type === 'mind') {
+      mindId = (req as any).mind.id;
+    } else {
+      // JWT auth: need ?mind_id= to scope to a specific mind
+      const query = req.query as any;
+      if (!query?.mind_id) {
+        return reply.code(400).send({
+          error: 'missing_mind_id',
+          message: 'JWT auth requires ?mind_id= to scope the health check to a specific mind.',
+        });
+      }
+      mindId = query.mind_id;
+    }
+
+    const now = Math.floor(Date.now() / 1000);
+
+    // Total count
+    const totalRow = db.prepare('SELECT COUNT(*) as count FROM memories WHERE mind_id = ?').get(mindId) as any;
+
+    // Verified vs unverified
+    const verifiedRow = db.prepare('SELECT COUNT(*) as count FROM memories WHERE mind_id = ? AND verified_at IS NOT NULL').get(mindId) as any;
+    const unverifiedRow = db.prepare('SELECT COUNT(*) as count FROM memories WHERE mind_id = ? AND verified_at IS NULL').get(mindId) as any;
+
+    // Average confidence
+    const confRow = db.prepare('SELECT AVG(confidence) as avg FROM memories WHERE mind_id = ?').get(mindId) as any;
+
+    // Contradictions (same key, different content, updated in last 24h)
+    const contradictions = getContradictions(mindId, 86400).length;
+
+    // Expired memories (expires_at in the past, not yet cleaned up)
+    const expiredRow = db.prepare('SELECT COUNT(*) as count FROM memories WHERE mind_id = ? AND expires_at IS NOT NULL AND expires_at < ?').get(mindId, now) as any;
+
+    // Memories expiring in next 7 days
+    const expiringSoonRow = db.prepare('SELECT COUNT(*) as count FROM memories WHERE mind_id = ? AND expires_at IS NOT NULL AND expires_at >= ? AND expires_at < ?').get(mindId, now, now + 7 * 86400) as any;
+
+    // Oldest memory age
+    const oldestRow = db.prepare('SELECT MIN(created_at) as oldest FROM memories WHERE mind_id = ?').get(mindId) as any;
+    const oldestAgeDays = oldestRow.oldest ? Math.floor((now - oldestRow.oldest) / 86400) : 0;
+
+    // Category distribution
+    const byCategory = db.prepare('SELECT category, COUNT(*) as count FROM memories WHERE mind_id = ? GROUP BY category').all(mindId) as any[];
+
+    // Source distribution
+    const bySource = db.prepare('SELECT source, COUNT(*) as count FROM memories WHERE mind_id = ? GROUP BY source').all(mindId) as any[];
+
+    // === Health Score Calculation (0-100) ===
+    // Components (each contributes to the final score):
+    //   1. Verification rate (40 pts max) — how many memories are human-verified
+    //   2. Confidence average (20 pts max) — how trustworthy the memories are
+    //   3. Contradiction penalty (20 pts max, minus 5 per contradiction, min 0)
+    //   4. Freshness (20 pts max) — newer memories score higher
+    let score = 0;
+    const total = totalRow.count;
+    const verified = verifiedRow.count;
+    const unverified = unverifiedRow.count;
+    const avgConfidence = confRow.avg || 0;
+
+    // 1. Verification rate (40 pts): 100% verified = 40 pts, 0% = 0 pts
+    const verifyRate = total > 0 ? verified / total : 0;
+    score += verifyRate * 40;
+
+    // 2. Confidence average (20 pts): 1.0 = 20 pts, 0.0 = 0 pts
+    score += avgConfidence * 20;
+
+    // 3. Contradiction penalty (20 pts base, minus 5 per contradiction, min 0)
+    score += Math.max(0, 20 - contradictions * 5);
+
+    // 4. Freshness (20 pts): if oldest memory is < 7 days = 20 pts,
+    //    < 30 days = 15, < 90 days = 10, else 5. 0 memories = 0.
+    if (total > 0) {
+      if (oldestAgeDays < 7) score += 20;
+      else if (oldestAgeDays < 30) score += 15;
+      else if (oldestAgeDays < 90) score += 10;
+      else score += 5;
+    }
+
+    const healthScore = Math.round(score);
+    let rating: string;
+    if (healthScore >= 80) rating = 'excellent';
+    else if (healthScore >= 60) rating = 'good';
+    else if (healthScore >= 40) rating = 'fair';
+    else if (healthScore >= 20) rating = 'poor';
+    else rating = 'critical';
+
+    return {
+      score: healthScore,
+      rating,
+      total,
+      verified,
+      unverified,
+      verification_rate: Math.round(verifyRate * 100),
+      average_confidence: Math.round(avgConfidence * 100) / 100,
+      contradictions,
+      expired: expiredRow.count,
+      expiring_soon: expiringSoonRow.count,
+      oldest_memory_age_days: oldestAgeDays,
+      categories: Object.fromEntries(byCategory.map(r => [r.category, r.count])),
+      sources: Object.fromEntries(bySource.map(r => [r.source, r.count])),
+      _meta: {
+        hint: `🩺 Memory health: ${rating} (${healthScore}/100). Verified ${verified}/${total}, ${contradictions} contradictions, avg confidence ${Math.round(avgConfidence * 100)}%.`,
+        scale: '0-100 (80+ excellent, 60+ good, 40+ fair, 20+ poor, <20 critical)',
+      },
+    };
+  });
+
+  // ===================================================================
+  // GET /memory/expiring — List memories with expiry times (analysis point #7)
+  // Returns memories that have expires_at set, sorted by soonest expiry.
+  // Query params: ?days=7 (default: show expiring in next 7 days, 0 = all expiring)
+  // Auth: Mind Key (Bearer or ?key=) OR JWT (with ?mind_id=)
+  // ===================================================================
+  app.get('/memory/expiring', async (req, reply) => {
+    const result = await requireMindOrUser(req, reply);
+    if (!result) return;
+
+    let mindId: string;
+    if (result.type === 'mind') {
+      mindId = (req as any).mind.id;
+    } else {
+      const query = req.query as any;
+      if (!query?.mind_id) {
+        return reply.code(400).send({
+          error: 'missing_mind_id',
+          message: 'JWT auth requires ?mind_id= to scope.',
+        });
+      }
+      mindId = query.mind_id;
+    }
+
+    const query = req.query as any;
+    const days = parseInt(query?.days ?? '7');
+    const now = Math.floor(Date.now() / 1000);
+    const cutoff = days > 0 ? now + days * 86400 : Number.MAX_SAFE_INTEGER;
+
+    const rows = db.prepare(`
+      SELECT * FROM memories
+      WHERE mind_id = ? AND expires_at IS NOT NULL AND expires_at < ?
+      ORDER BY expires_at ASC
+      LIMIT 500
+    `).all(mindId, cutoff) as any[];
+
+    const memories = rows.map(r => ({ ...r, tags: JSON.parse(r.tags || '[]') }));
+
+    return {
+      memories,
+      count: memories.length,
+      days_ahead: days,
+      current_time: now,
+      _meta: {
+        hint: days > 0
+          ? `⏰ ${memories.length} memories expiring in the next ${days} days.`
+          : `⏰ ${memories.length} memories have an expiry date set.`,
+      },
+    };
+  });
+
+  // ===================================================================
+  // GET /mind/export — Full mind export as JSON (analysis point #5)
+  // Returns a complete export of the mind: all memories, stats, metadata.
+  // Vendor-lock-in reduction: users can take their data with them.
+  // Auth: Mind Key (Bearer or ?key=) OR JWT (with ?mind_id=)
+  // Format: ?format=json (default) | ?format=csv (compact CSV of all memories)
+  // ===================================================================
+  app.get('/mind/export', async (req, reply) => {
+    const result = await requireMindOrUser(req, reply);
+    if (!result) return;
+
+    let mindId: string;
+    let mindName: string = 'unknown';
+    if (result.type === 'mind') {
+      mindId = (req as any).mind.id;
+      mindName = (req as any).mind.name;
+    } else {
+      const query = req.query as any;
+      if (!query?.mind_id) {
+        return reply.code(400).send({
+          error: 'missing_mind_id',
+          message: 'JWT auth requires ?mind_id= to scope the export.',
+        });
+      }
+      mindId = query.mind_id;
+      const mindRow = db.prepare('SELECT name FROM minds WHERE id = ?').get(mindId) as any;
+      if (mindRow) mindName = mindRow.name;
+    }
+
+    const format = (req.query as any)?.format || 'json';
+    const now = Math.floor(Date.now() / 1000);
+
+    if (format === 'csv') {
+      // CSV export — compact, spreadsheet-friendly
+      const rows = db.prepare('SELECT * FROM memories WHERE mind_id = ? ORDER BY created_at ASC').all(mindId) as any[];
+      const headers = ['id', 'category', 'key', 'content', 'tags', 'priority', 'source', 'confidence', 'verified_at', 'verified_by', 'created_at', 'updated_at', 'expires_at'];
+      const escape = (v: string) => `"${String(v).replace(/"/g, '""')}"`;
+      const lines = [headers.join(',')];
+      for (const r of rows) {
+        const tags = JSON.parse(r.tags || '[]').join('; ');
+        lines.push([
+          r.id, r.category, r.key || '', r.content.replace(/\n/g, '\\n'),
+          tags, r.priority, r.source, r.confidence,
+          r.verified_at || '', r.verified_by || '',
+          r.created_at, r.updated_at, r.expires_at || ''
+        ].map(escape).join(','));
+      }
+      reply.header('Content-Disposition', `attachment; filename="synapse-${mindName}-${new Date().toISOString().slice(0, 10)}.csv"`);
+      return reply.type('text/csv').send(lines.join('\n'));
+    }
+
+    // JSON export (default) — complete with stats
+    const rows = db.prepare('SELECT * FROM memories WHERE mind_id = ? ORDER BY created_at ASC').all(mindId) as any[];
+    const memories = rows.map(r => ({ ...r, tags: JSON.parse(r.tags || '[]') }));
+    const stats = getStats(mindId);
+
+    return {
+      format: 'synapse-mind-export',
+      version: '1.0',
+      exported_at: new Date().toISOString(),
+      exported_at_epoch: now,
+      mind: {
+        id: mindId,
+        name: mindName,
+      },
+      stats,
+      memories,
+      total: memories.length,
+      _meta: {
+        hint: `📥 Exported ${memories.length} memories from mind "${mindName}". Use this JSON for backup, migration, or analysis. To import into another Synapse instance, POST each memory to /memory/sync.`,
+      },
+    };
+  });
+
 }
 
 // ===================================================================

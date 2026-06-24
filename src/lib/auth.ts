@@ -6,15 +6,52 @@ const qpRateLimit = new Map<string, { count: number; resetAt: number }>();
 const QP_RATE_LIMIT = 60;        // max requests per window
 const QP_RATE_WINDOW = 60_000;   // 1 minute window
 
+interface RateLimitInfo {
+  allowed: boolean;
+  remaining: number;
+  limit: number;
+  resetAt: number; // epoch ms
+}
+
 function checkQpRateLimit(ip: string): boolean {
+  return checkQpRateLimitDetailed(ip).allowed;
+}
+
+/**
+ * Returns detailed rate-limit info so we can expose it via X-RateLimit-*
+ * response headers. This makes the 60 req/min limit transparent to clients
+ * (analysis point #6) instead of a hidden 429 surprise.
+ */
+function checkQpRateLimitDetailed(ip: string): RateLimitInfo {
   const now = Date.now();
   const entry = qpRateLimit.get(ip);
   if (!entry || now > entry.resetAt) {
-    qpRateLimit.set(ip, { count: 1, resetAt: now + QP_RATE_WINDOW });
-    return true;
+    const resetAt = now + QP_RATE_WINDOW;
+    qpRateLimit.set(ip, { count: 1, resetAt });
+    return { allowed: true, remaining: QP_RATE_LIMIT - 1, limit: QP_RATE_LIMIT, resetAt };
   }
   entry.count++;
-  return entry.count <= QP_RATE_LIMIT;
+  const remaining = Math.max(0, QP_RATE_LIMIT - entry.count);
+  return {
+    allowed: entry.count <= QP_RATE_LIMIT,
+    remaining,
+    limit: QP_RATE_LIMIT,
+    resetAt: entry.resetAt,
+  };
+}
+
+/**
+ * Attach X-RateLimit-* headers to the reply for query-param-authenticated
+ * requests. No-op for header-authenticated requests (no rate limit applies).
+ * Uses the rate-limit info stored on the request by requireMind/requireMindOrUser
+ * to avoid double-counting.
+ */
+export function attachRateLimitHeaders(req: FastifyRequest, reply: FastifyReply): void {
+  const info = (req as any).rateLimitInfo as RateLimitInfo | undefined;
+  if (!info) return; // not a query-param-auth request, or info not stored
+  reply.header('X-RateLimit-Limit', String(info.limit));
+  reply.header('X-RateLimit-Remaining', String(info.remaining));
+  reply.header('X-RateLimit-Reset', String(Math.ceil(info.resetAt / 1000))); // epoch seconds
 }
 
 // Clean up rate limiter every 5 minutes
@@ -66,7 +103,13 @@ export async function requireMindOrUser(
     const query = req.query as any;
     if (query?.key) {
       const ip = req.ip || 'unknown';
-      if (!checkQpRateLimit(ip)) {
+      const rl = checkQpRateLimitDetailed(ip);
+      (req as any).rateLimitInfo = rl; // store for attachRateLimitHeaders
+      if (!rl.allowed) {
+        reply.header('X-RateLimit-Limit', String(rl.limit));
+        reply.header('X-RateLimit-Remaining', '0');
+        reply.header('X-RateLimit-Reset', String(Math.ceil(rl.resetAt / 1000)));
+        reply.header('Retry-After', String(Math.ceil((rl.resetAt - Date.now()) / 1000)));
         reply.code(429).send({ error: 'rate_limited', message: 'Too many requests with query-param auth.' });
         return null;
       }
@@ -132,7 +175,13 @@ export async function requireMind(req: FastifyRequest, reply: FastifyReply): Pro
     if (query?.key) {
       // Rate limit query-param auth to prevent token exposure abuse
       const ip = req.ip || 'unknown';
-      if (!checkQpRateLimit(ip)) {
+      const rl = checkQpRateLimitDetailed(ip);
+      (req as any).rateLimitInfo = rl; // store for attachRateLimitHeaders
+      if (!rl.allowed) {
+        reply.header('X-RateLimit-Limit', String(rl.limit));
+        reply.header('X-RateLimit-Remaining', '0');
+        reply.header('X-RateLimit-Reset', String(Math.ceil(rl.resetAt / 1000)));
+        reply.header('Retry-After', String(Math.ceil((rl.resetAt - Date.now()) / 1000)));
         reply.code(429).send({ error: 'rate_limited', message: 'Too many requests with query-param auth. Slow down or use Authorization header.' });
         return false;
       }

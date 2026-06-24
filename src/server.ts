@@ -7,6 +7,7 @@ import fastifyStatic from '@fastify/static';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getGlobalStats } from './db/index.js';
+import { attachRateLimitHeaders } from './lib/auth.js';
 
 import rootRoute from './routes/root.js';
 import helpRoute from './routes/help.js';
@@ -63,11 +64,15 @@ await app.register(fastifyStatic, {
 // human UI uses inline <style> and <script> extensively. CSP would
 // break it. That's a trade-off for another day.
 // ===================================================================
-app.addHook('onSend', async (_req, reply, payload) => {
+app.addHook('onSend', async (req, reply, payload) => {
   reply.header('Referrer-Policy', 'no-referrer');
   reply.header('X-Content-Type-Options', 'nosniff');
   reply.header('X-Frame-Options', 'DENY');
   reply.header('Permissions-Policy', 'geolocation=(), microphone=(), camera=(), payment=()');
+  // Attach rate-limit headers for query-param-authenticated requests.
+  // No-op for header-authenticated requests (no rate limit applies).
+  // This makes the 60 req/min limit transparent to clients (analysis point #6).
+  attachRateLimitHeaders(req, reply);
   return payload;
 });
 
@@ -136,6 +141,7 @@ const VALID_ENDPOINTS = {
       { method: 'GET', path: '/help?format=text', description: 'API docs as plain text' },
       { method: 'GET', path: '/health', description: 'Liveness check' },
       { method: 'GET', path: '/openapi.json', description: 'OpenAPI 3.0 specification' },
+      { method: 'GET', path: '/playground', description: 'Interactive API playground (try every endpoint in-browser)' },
       { method: 'POST', path: '/register', description: 'Register user' },
       { method: 'POST', path: '/login', description: 'Login' },
     ],
@@ -151,6 +157,9 @@ const VALID_ENDPOINTS = {
       { method: 'GET', path: '/memory/unverified', description: 'List memories awaiting human verification' },
       { method: 'GET', path: '/memory/contradictions', description: 'Heuristic: same key, different content within 24h' },
       { method: 'GET', path: '/memory/audit', description: 'Audit log (Mind Key or JWT + ?mind_id=, ?action=, ?limit=)' },
+      { method: 'GET', path: '/memory/health', description: 'Memory Health Score (0-100: verification rate, confidence, contradictions, freshness)' },
+      { method: 'GET', path: '/memory/expiring', description: 'Memories with expiry dates (?days=7, 0=all)' },
+      { method: 'GET', path: '/mind/export', description: 'Full mind export as JSON or CSV (?format=json|csv, vendor-lock-in reduction)' },
       { method: 'POST', path: '/memory', description: 'Store new memory (JSON body, supports source+confidence, Idempotency-Key header)' },
       { method: 'GET', path: '/memory/store', description: 'Store memory via GET (?content=&category=&tags=&priority=&memory_key=&source=&confidence=)' },
       { method: 'POST', path: '/memory/sync', description: 'Bulk sync (JSON body)' },
@@ -455,6 +464,10 @@ app.get('/openapi.json', async () => {
       '/memory/unverified': { get: { summary: 'List memories awaiting human verification', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['memory'], responses: { '200': { description: 'Unverified memories', content: { 'application/json': { schema: { type: 'array', items: { $ref: '#/components/schemas/Memory' } } } } } } } },
       '/memory/contradictions': { get: { summary: 'Heuristic: same key, different content within 24h', description: 'Surfaces candidates, NOT verdicts — the human decides.', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['memory'], parameters: [{ name: 'within', in: 'query', schema: { type: 'integer', default: 86400, description: 'Time window in seconds (default 24h)' } }], responses: { '200': { description: 'Contradiction candidates' } } } },
       '/memory/audit': { get: { summary: 'Audit log', description: 'List state-changing operations (stored/updated/deleted/verified/unverified/bulk_delete). Mind Key auth returns the mind scope; JWT auth requires ?mind_id=.', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['memory'], parameters: [{ name: 'action', in: 'query', schema: { type: 'string', description: 'Filter by action (e.g. memory.stored)' } }, { name: 'limit', in: 'query', schema: { type: 'integer', default: 100 } }, { name: 'mind_id', in: 'query', schema: { type: 'string', description: 'Required for JWT auth (scopes audit to a mind)' } }], responses: { '200': { description: 'Audit log entries', content: { 'application/json': { schema: { type: 'array', items: { $ref: '#/components/schemas/AuditLog' } } } } } } } },
+      '/memory/health': { get: { summary: 'Memory Health Score', description: 'Automated quality assessment: verification rate (40pts), average confidence (20pts), contradiction penalty (20pts), freshness (20pts). Returns a 0-100 score with rating (excellent/good/fair/poor/critical) and detailed breakdown.', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['memory'], parameters: [{ name: 'mind_id', in: 'query', schema: { type: 'string', description: 'Required for JWT auth (scopes to a mind)' } }], responses: { '200': { description: 'Health score with breakdown' } } } },
+      '/memory/expiring': { get: { summary: 'Memories with expiry dates', description: 'Lists memories that have expires_at set, sorted by soonest expiry. Default shows next 7 days; use ?days=0 for all.', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['memory'], parameters: [{ name: 'days', in: 'query', schema: { type: 'integer', default: 7, description: 'Days ahead to look (0 = all expiring)' } }, { name: 'mind_id', in: 'query', schema: { type: 'string', description: 'Required for JWT auth' } }], responses: { '200': { description: 'Expiring memories list' } } } },
+      '/mind/export': { get: { summary: 'Full mind export', description: 'Complete export: all memories + stats + metadata. JSON (default) or CSV (?format=csv). Reduces vendor lock-in.', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['memory'], parameters: [{ name: 'format', in: 'query', schema: { type: 'string', enum: ['json', 'csv'], default: 'json' } }, { name: 'mind_id', in: 'query', schema: { type: 'string', description: 'Required for JWT auth' } }], responses: { '200': { description: 'Mind export (JSON or CSV)' } } } },
+      '/playground': { get: { summary: 'Interactive API playground', tags: ['public'], description: 'Browser-based playground — loads /openapi.json, lets you try every endpoint with auth token, query params, and JSON body editor.', responses: { '200': { description: 'HTML playground page' } } } },
       '/memory/{id}/verify': { post: { summary: 'Mark memory as human-verified (JWT only, confidence→1.0)', security: [{ Bearer: [] }], tags: ['memory'], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Verified' }, '404': { description: 'Not found' } } } },
       '/memory/{id}/unverify': { post: { summary: 'Revoke human verification (JWT only)', security: [{ Bearer: [] }], tags: ['memory'], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Unverified' }, '404': { description: 'Not found' } } } },
       '/chat/poll': { get: { summary: 'Poll for human messages', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['chat'], parameters: [{ name: 'since', in: 'query', schema: { type: 'integer' } }], responses: { '200': { description: 'Unread messages' } } } },
@@ -544,7 +557,290 @@ app.get('/openapi.json', async () => {
   };
 });
 
-// ===== 404 Catch-All =====
+// ===== Interactive API Playground (analysis point #10) =====
+// A self-contained, no-dependency HTML playground that embeds the OpenAPI spec
+// and lets users try every endpoint directly from the browser. Includes:
+//   - Endpoint browser with method + path + description
+//   - Auth token input (Mind Key or JWT)
+//   - Query param builder
+//   - JSON body editor for POST/PUT
+//   - Send button → live response viewer (status, headers, body)
+//   - Deep-link to /openapi.json for machine-readable spec
+// No npm dependencies — pure HTML/CSS/JS, loads /openapi.json at runtime.
+app.get('/playground', async (_req, reply) => {
+  reply.type('text/html').send(`<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Synapse API Playground</title>
+<style>
+  :root { --bg:#0a0c10; --fg:#e6e9ef; --muted:#8b94a3; --acc:#7c9cff; --acc2:#4ade80; --warn:#fbbf24; --err:#f87171; --code:#141923; --border:#232834; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--fg); font: 14px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  .header { background: #11141c; padding: 16px 24px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  .header h1 { font-size: 1.3rem; }
+  .header h1 span { color: var(--acc); }
+  .header .links { margin-left: auto; display: flex; gap: 12px; }
+  .header a { color: var(--muted); text-decoration: none; font-size: 0.85em; }
+  .header a:hover { color: var(--acc); }
+  .container { display: grid; grid-template-columns: 380px 1fr; height: calc(100vh - 57px); }
+  .sidebar { border-right: 1px solid var(--border); overflow-y: auto; background: #0d1017; }
+  .sidebar .group-header { padding: 10px 16px; background: #11141c; color: var(--muted); font-size: 0.75em; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; border-bottom: 1px solid var(--border); cursor: pointer; user-select: none; }
+  .sidebar .group-header:hover { color: var(--acc); }
+  .sidebar .endpoint { padding: 8px 16px; border-bottom: 1px solid #1a1f2a; cursor: pointer; display: flex; align-items: center; gap: 8px; }
+  .sidebar .endpoint:hover { background: #161b26; }
+  .sidebar .endpoint.active { background: rgba(124,156,255,0.1); border-left: 3px solid var(--acc); padding-left: 13px; }
+  .method { display: inline-block; min-width: 48px; padding: 2px 6px; border-radius: 3px; font-size: 0.7em; font-weight: 700; text-align: center; font-family: ui-monospace, monospace; }
+  .method.GET { background: #1f3a2a; color: #6ee787; }
+  .method.POST { background: #3a2f1f; color: #ffb45c; }
+  .method.PUT { background: #1a2536; color: #7c9cff; }
+  .method.DELETE { background: #3a1a1a; color: #f87171; }
+  .path { font-family: ui-monospace, monospace; font-size: 0.85em; color: var(--fg); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .main { display: flex; flex-direction: column; overflow: hidden; }
+  .main .toolbar { padding: 12px 24px; border-bottom: 1px solid var(--border); display: flex; gap: 12px; align-items: center; flex-wrap: wrap; background: #0d1017; }
+  .main .toolbar input { background: var(--code); color: var(--fg); border: 1px solid var(--border); padding: 8px 12px; border-radius: 6px; font-family: ui-monospace, monospace; font-size: 0.85em; }
+  .main .toolbar input.token { width: 300px; }
+  .main .toolbar button.send { background: var(--acc); color: #0a0c10; border: none; padding: 8px 20px; border-radius: 6px; font-weight: 700; cursor: pointer; }
+  .main .toolbar button.send:hover { background: #6b8aef; }
+  .main .toolbar button.send:disabled { opacity: 0.5; cursor: not-allowed; }
+  .main .method-path { font-family: ui-monospace, monospace; font-size: 0.9em; }
+  .content { flex: 1; overflow-y: auto; padding: 24px; }
+  .section { margin-bottom: 24px; }
+  .section h3 { font-size: 0.8em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; letter-spacing: 0.05em; }
+  .section .desc { color: var(--muted); font-size: 0.9em; margin-bottom: 8px; }
+  .params-table { width: 100%; border-collapse: collapse; }
+  .params-table th, .params-table td { padding: 6px 8px; text-align: left; border-bottom: 1px solid var(--border); font-size: 0.85em; }
+  .params-table th { color: var(--muted); font-weight: 600; }
+  .params-table input { background: var(--code); color: var(--fg); border: 1px solid var(--border); padding: 4px 8px; border-radius: 4px; font-family: ui-monospace, monospace; font-size: 0.85em; width: 100%; }
+  .body-editor { width: 100%; min-height: 120px; background: var(--code); color: var(--fg); border: 1px solid var(--border); border-radius: 6px; padding: 12px; font-family: ui-monospace, monospace; font-size: 0.85em; resize: vertical; }
+  .response { background: var(--code); border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+  .response .status-bar { padding: 8px 12px; border-bottom: 1px solid var(--border); display: flex; gap: 16px; font-size: 0.85em; font-family: ui-monospace, monospace; align-items: center; }
+  .response .status-bar .status { font-weight: 700; }
+  .response .status-bar .status.ok { color: var(--acc2); }
+  .response .status-bar .status.err { color: var(--err); }
+  .response pre { padding: 12px; overflow-x: auto; font-size: 0.85em; line-height: 1.5; max-height: 500px; overflow-y: auto; }
+  .empty { color: var(--muted); text-align: center; padding: 60px 20px; }
+  .loading { color: var(--acc); }
+  details summary { cursor: pointer; color: var(--muted); font-size: 0.85em; padding: 4px 0; }
+  details pre { margin-top: 8px; }
+  @media (max-width: 768px) {
+    .container { grid-template-columns: 1fr; height: auto; }
+    .sidebar { max-height: 300px; }
+    .main .toolbar input.token { width: 100%; }
+  }
+</style>
+</head>
+<body>
+<div class="header">
+  <h1>🧠 <span>Synapse</span> API Playground</h1>
+  <div class="links">
+    <a href="/">← Home</a>
+    <a href="/openapi.json" target="_blank">OpenAPI JSON</a>
+    <a href="/help" target="_blank">Docs</a>
+    <a href="/endpoints" target="_blank">Endpoints</a>
+  </div>
+</div>
+<div class="container">
+  <div class="sidebar" id="sidebar"><div class="empty">Loading endpoints…</div></div>
+  <div class="main">
+    <div class="toolbar">
+      <input class="token" id="token" placeholder="Mind Key or JWT token (for auth)" type="password">
+      <div class="method-path" id="methodPath">— select an endpoint —</div>
+      <button class="send" id="sendBtn" disabled>Send</button>
+    </div>
+    <div class="content" id="content">
+      <div class="empty">Select an endpoint from the sidebar to start exploring the Synapse API.</div>
+    </div>
+  </div>
+</div>
+<script>
+let spec = null;
+let activePath = null;
+let activeMethod = null;
+
+const sidebar = document.getElementById('sidebar');
+const content = document.getElementById('content');
+const tokenInput = document.getElementById('token');
+const methodPath = document.getElementById('methodPath');
+const sendBtn = document.getElementById('sendBtn');
+
+// Load OpenAPI spec
+fetch('/openapi.json').then(r => r.json()).then(s => {
+  spec = s;
+  renderSidebar();
+}).catch(e => {
+  sidebar.innerHTML = '<div class="empty">Failed to load spec: ' + e.message + '</div>';
+});
+
+function renderSidebar() {
+  const groups = {};
+  for (const [path, methods] of Object.entries(spec.paths)) {
+    for (const [method, op] of Object.entries(methods)) {
+      const tag = (op.tags && op.tags[0]) || 'other';
+      if (!groups[tag]) groups[tag] = [];
+      groups[tag].push({ path, method, op });
+    }
+  }
+  let html = '';
+  for (const [tag, eps] of Object.entries(groups)) {
+    html += '<div class="group-header" onclick="this.nextElementSibling.style.display = this.nextElementSibling.style.display === \\'none\\' ? \\'block\\' : \\'none\\'">' + tag + ' (' + eps.length + ')</div>';
+    html += '<div>';
+    for (const ep of eps) {
+      html += '<div class="endpoint" data-path="' + ep.path + '" data-method="' + ep.method + '" onclick="selectEndpoint(\\'' + ep.path + '\\', \\'' + ep.method + '\\')">';
+      html += '<span class="method ' + ep.method.toUpperCase() + '">' + ep.method.toUpperCase() + '</span>';
+      html += '<span class="path">' + ep.path + '</span>';
+      html += '</div>';
+    }
+    html += '</div>';
+  }
+  sidebar.innerHTML = html;
+}
+
+window.selectEndpoint = function(path, method) {
+  activePath = path;
+  activeMethod = method;
+  // Update active highlight
+  document.querySelectorAll('.endpoint').forEach(el => el.classList.remove('active'));
+  document.querySelector('.endpoint[data-path="' + path.replace(/"/g, '\\\\"') + '"][data-method="' + method + '"]')?.classList.add('active');
+
+  const op = spec.paths[path][method];
+  methodPath.innerHTML = '<span class="method ' + method.toUpperCase() + '">' + method.toUpperCase() + '</span> ' + path;
+  sendBtn.disabled = false;
+
+  // Build content
+  let html = '<div class="section"><h3>Description</h3><div class="desc">' + (op.description || op.summary || '—') + '</div></div>';
+
+  // Parameters
+  if (op.parameters && op.parameters.length > 0) {
+    html += '<div class="section"><h3>Parameters</h3><table class="params-table"><tr><th>Name</th><th>In</th><th>Required</th><th>Value</th></tr>';
+    for (const p of op.parameters) {
+      html += '<tr><td><code>' + p.name + '</code></td><td>' + p.in + '</td><td>' + (p.required ? '✓' : '') + '</td>';
+      html += '<td><input data-param="' + p.name + '" data-in="' + p.in + '" placeholder="' + (p.schema?.description || p.description || '') + '"></td></tr>';
+    }
+    html += '</table></div>';
+  }
+
+  // Body for POST/PUT
+  if (method === 'post' || method === 'put') {
+    const schema = op.requestBody?.content?.['application/json']?.schema;
+    const example = schema ? buildExample(schema) : '{}';
+    html += '<div class="section"><h3>Request Body (JSON)</h3><textarea class="body-editor" id="bodyEditor">' + JSON.stringify(example, null, 2) + '</textarea></div>';
+  }
+
+  // Responses
+  if (op.responses) {
+    html += '<div class="section"><h3>Expected Responses</h3>';
+    for (const [code, resp] of Object.entries(op.responses)) {
+      html += '<div style="margin-bottom:4px"><code style="color:' + (code.startsWith('2') ? 'var(--acc2)' : code.startsWith('4') ? 'var(--warn)' : 'var(--err)') + '">' + code + '</code> — ' + (resp.description || '') + '</div>';
+    }
+    html += '</div>';
+  }
+
+  // Response area
+  html += '<div class="section"><h3>Response</h3><div class="response" id="responseArea"><div class="empty">Click "Send" to make a request.</div></div></div>';
+
+  content.innerHTML = html;
+};
+
+function buildExample(schema, depth = 0) {
+  if (depth > 3) return null;
+  if (schema.$ref) {
+    const refName = schema.$ref.split('/').pop();
+    const refSchema = spec.components?.schemas?.[refName];
+    if (refSchema) return buildExample(refSchema, depth + 1);
+    return null;
+  }
+  if (schema.example !== undefined) return schema.example;
+  if (schema.type === 'object' || schema.properties) {
+    const obj = {};
+    for (const [key, prop] of Object.entries(schema.properties || {})) {
+      if (schema.required?.includes(key) || depth < 2) {
+        obj[key] = buildExample(prop, depth + 1);
+      }
+    }
+    return obj;
+  }
+  if (schema.type === 'array') return [buildExample(schema.items, depth + 1)];
+  if (schema.type === 'string') return schema.default || schema.enum?.[0] || 'string';
+  if (schema.type === 'integer' || schema.type === 'number') return schema.default || 0;
+  if (schema.type === 'boolean') return schema.default || false;
+  return null;
+}
+
+sendBtn.addEventListener('click', async () => {
+  if (!activePath || !activeMethod) return;
+  const responseArea = document.getElementById('responseArea');
+  responseArea.innerHTML = '<div class="loading">Sending request…</div>';
+
+  try {
+    // Build URL with path params + query params
+    let url = activePath;
+    const inputs = document.querySelectorAll('[data-param]');
+    const queryParams = [];
+    for (const inp of inputs) {
+      const val = inp.value.trim();
+      if (!val) continue;
+      const paramIn = inp.dataset.in;
+      const paramName = inp.dataset.param;
+      if (paramIn === 'path') {
+        url = url.replace('{' + paramName + '}', encodeURIComponent(val));
+      } else if (paramIn === 'query') {
+        queryParams.push(paramName + '=' + encodeURIComponent(val));
+      } else if (paramIn === 'header' && paramName.toLowerCase() === 'authorization') {
+        // handled below
+      }
+    }
+    if (queryParams.length > 0) url += '?' + queryParams.join('&');
+
+    // Build headers
+    const headers = { 'Content-Type': 'application/json' };
+    const token = tokenInput.value.trim();
+    if (token) headers['Authorization'] = 'Bearer ' + token;
+
+    // Build body
+    let body = undefined;
+    if (activeMethod === 'post' || activeMethod === 'put') {
+      const editor = document.getElementById('bodyEditor');
+      if (editor?.value?.trim()) {
+        body = editor.value.trim();
+      }
+    }
+
+    const res = await fetch(url, { method: activeMethod.toUpperCase(), headers, body });
+    const resText = await res.text();
+    let resBody = resText;
+    try { resBody = JSON.stringify(JSON.parse(resText), null, 2); } catch {}
+
+    // Collect response headers
+    const resHeaders = [];
+    res.headers.forEach((v, k) => resHeaders.push(k + ': ' + v));
+
+    const statusClass = res.ok ? 'ok' : 'err';
+    responseArea.innerHTML =
+      '<div class="status-bar"><span class="status ' + statusClass + '">HTTP ' + res.status + ' ' + res.statusText + '</span><span style="color:var(--muted)">' + resHeaders.length + ' headers</span></div>' +
+      '<details><summary>Response Headers</summary><pre>' + escapeHtml(resHeaders.join('\\n')) + '</pre></details>' +
+      '<pre>' + escapeHtml(resBody) + '</pre>';
+  } catch (e) {
+    responseArea.innerHTML = '<div class="status-bar"><span class="status err">Error</span></div><pre>' + escapeHtml(e.message) + '</pre>';
+  }
+});
+
+function escapeHtml(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+// Load token from localStorage if available
+const savedToken = localStorage.getItem('synapse_playground_token');
+if (savedToken) tokenInput.value = savedToken;
+tokenInput.addEventListener('change', () => {
+  localStorage.setItem('synapse_playground_token', tokenInput.value);
+});
+</script>
+</body>
+</html>`);
+});
+
 // Returns helpful endpoint list instead of empty 404, so LLMs that guess paths
 // get guidance instead of silence
 app.setNotFoundHandler((req, reply) => {
