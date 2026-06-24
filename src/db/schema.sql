@@ -48,8 +48,15 @@ CREATE TABLE IF NOT EXISTS memories (
 CREATE INDEX IF NOT EXISTS idx_memories_mind ON memories(mind_id);
 CREATE INDEX IF NOT EXISTS idx_memories_category ON memories(mind_id, category);
 CREATE INDEX IF NOT EXISTS idx_memories_priority ON memories(mind_id, priority);
-CREATE INDEX IF NOT EXISTS idx_memories_unverified ON memories(mind_id, verified_at) WHERE verified_at IS NULL;
-CREATE INDEX IF NOT EXISTS idx_memories_source ON memories(mind_id, source);
+-- NOTE: idx_memories_unverified and idx_memories_source are intentionally
+-- NOT created here. They reference columns (verified_at, source) that only
+-- exist on fresh databases (via CREATE TABLE above) OR after the runtime
+-- migrations in db/index.ts run (via ALTER TABLE). On an existing database
+-- the CREATE TABLE IF NOT EXISTS is a no-op, so those columns are absent
+-- when db.exec(schema) reaches these index statements and SQLite throws
+-- "no such column: verified_at" — aborting the whole schema exec before
+-- the migrations ever run. The migrations create these indexes after the
+-- columns exist.
 
 -- FTS5 full-text search over memory content
 CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(

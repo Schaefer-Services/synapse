@@ -17,10 +17,75 @@ db.pragma('foreign_keys = ON');
 const schema = readFileSync(join(__dirname, 'schema.sql'), 'utf-8');
 db.exec(schema);
 
-// Migration: add reply_to_id column if not exists (for existing installs)
-try { db.exec('ALTER TABLE chat_messages ADD COLUMN reply_to_id INTEGER'); } catch {}
-// Migration: create chat_files table if not exists
-try { db.exec(`CREATE TABLE IF NOT EXISTS chat_files (
+// === Migration helpers ===
+// Explicit, loggable, idempotent. We deliberately avoid the old
+// `try { db.exec('ALTER TABLE ... ADD COLUMN ...') } catch {}` pattern
+// because it swallows ALL errors (database locked, disk full, permissions,
+// SQL syntax errors in the migration itself) — not just the benign
+// "duplicate column" case. That makes migrations silently fail in
+// production and the failure only surfaces later as a confusing
+// "no such column" runtime error.
+//
+// These helpers check the actual schema state before mutating, so they:
+//   1. Never throw on the happy path (column/index already exists)
+//   2. Still throw on real errors (disk I/O, bad SQL, locked DB)
+//   3. Log exactly what they did, so startup logs show migration progress
+
+function columnExists(table: string, column: string): boolean {
+  const rows = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+  return rows.some(r => r.name === column);
+}
+
+function tableExists(name: string): boolean {
+  const row = db.prepare(
+    `SELECT name FROM sqlite_master WHERE type='table' AND name=?`
+  ).get(name) as { name: string } | undefined;
+  return !!row;
+}
+
+function indexExists(name: string): boolean {
+  const row = db.prepare(
+    `SELECT name FROM sqlite_master WHERE type='index' AND name=?`
+  ).get(name) as { name: string } | undefined;
+  return !!row;
+}
+
+/** Add a column only if it does not already exist. Logs the action. */
+function addColumnIfNotExists(table: string, column: string, definition: string): void {
+  if (columnExists(table, column)) {
+    return; // already migrated, nothing to do
+  }
+  const sql = `ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`;
+  console.log(`[migration] ADD COLUMN ${table}.${column} (${definition})`);
+  db.exec(sql);
+  console.log(`[migration] OK: ${table}.${column} added`);
+}
+
+/** Create an index only if it does not already exist. Logs the action. */
+function createIndexIfNotExists(name: string, sql: string): void {
+  if (indexExists(name)) {
+    return; // already exists
+  }
+  console.log(`[migration] CREATE INDEX ${name}`);
+  db.exec(sql);
+  console.log(`[migration] OK: index ${name} created`);
+}
+
+/** Create a table only if it does not already exist. Logs the action. */
+function createTableIfNotExists(name: string, sql: string): void {
+  if (tableExists(name)) {
+    return; // already exists
+  }
+  console.log(`[migration] CREATE TABLE ${name}`);
+  db.exec(sql);
+  console.log(`[migration] OK: table ${name} created`);
+}
+
+// === Migration: chat_messages.reply_to_id (pre-2026) ===
+addColumnIfNotExists('chat_messages', 'reply_to_id', 'INTEGER');
+
+// === Migration: chat_files table (pre-2026) ===
+createTableIfNotExists('chat_files', `CREATE TABLE chat_files (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   message_id INTEGER NOT NULL REFERENCES chat_messages(id) ON DELETE CASCADE,
   filename TEXT NOT NULL,
@@ -29,19 +94,53 @@ try { db.exec(`CREATE TABLE IF NOT EXISTS chat_files (
   file_data BLOB NOT NULL,
   created_at INTEGER NOT NULL
 )`);
-  db.exec('CREATE INDEX IF NOT EXISTS idx_chat_files_msg ON chat_files(message_id)');
-} catch {}
+createIndexIfNotExists('idx_chat_files_msg', 'CREATE INDEX idx_chat_files_msg ON chat_files(message_id)');
 
-// === Migrations: Trust model (2026-01-15) ===
-// Additive column adds — wrapped in try/catch because ALTER TABLE ADD COLUMN
-// errors if the column already exists. Safe to run on every startup.
-try { db.exec("ALTER TABLE memories ADD COLUMN source TEXT NOT NULL DEFAULT 'agent'"); } catch {}
-try { db.exec('ALTER TABLE memories ADD COLUMN confidence REAL NOT NULL DEFAULT 1.0'); } catch {}
-try { db.exec('ALTER TABLE memories ADD COLUMN verified_at INTEGER'); } catch {}
-try { db.exec('ALTER TABLE memories ADD COLUMN verified_by TEXT'); } catch {}
-// Indexes for the new columns (IF NOT EXISTS = idempotent)
-try { db.exec('CREATE INDEX IF NOT EXISTS idx_memories_unverified ON memories(mind_id, verified_at) WHERE verified_at IS NULL'); } catch {}
-try { db.exec('CREATE INDEX IF NOT EXISTS idx_memories_source ON memories(mind_id, source)'); } catch {}
+// === Migration: Trust model (2026-01-15) ===
+// Adds source, confidence, verified_at, verified_by columns to memories.
+// These are referenced by the /memory/unverified, /memory/contradictions,
+// /memory/:id/verify, /memory/:id/unverify endpoints and by recallAsPrompt's
+// trust badges. Without them the server crashes on startup (see schema.sql
+// note about why the indexes for these columns are created here, not there).
+//
+// Defaults are chosen so existing memories remain valid without a backfill:
+//   source      = 'agent'  (we assume existing memories came from LLM agents)
+//   confidence  = 1.0      (we assume existing memories are fully trusted)
+//   verified_at = NULL     (existing memories are not human-verified)
+//   verified_by = NULL
+addColumnIfNotExists('memories', 'source', "TEXT NOT NULL DEFAULT 'agent'");
+addColumnIfNotExists('memories', 'confidence', 'REAL NOT NULL DEFAULT 1.0');
+addColumnIfNotExists('memories', 'verified_at', 'INTEGER');
+addColumnIfNotExists('memories', 'verified_by', 'TEXT');
+// Indexes for the trust-model columns. These MUST come after the ADD COLUMN
+// calls above, otherwise they reference a non-existent column and fail.
+createIndexIfNotExists(
+  'idx_memories_unverified',
+  'CREATE INDEX idx_memories_unverified ON memories(mind_id, verified_at) WHERE verified_at IS NULL'
+);
+createIndexIfNotExists(
+  'idx_memories_source',
+  'CREATE INDEX idx_memories_source ON memories(mind_id, source)'
+);
+
+// === Migration: audit_log table (2026-01-15, Trust Model) ===
+// Transparent record of state-changing operations on a Mind. The table
+// definition also lives in schema.sql for fresh installs; this handles
+// existing installs that predate the table.
+createTableIfNotExists('audit_log', `CREATE TABLE audit_log (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  mind_id      TEXT    NOT NULL REFERENCES minds(id) ON DELETE CASCADE,
+  action       TEXT    NOT NULL,
+  target_id    TEXT,
+  target_type  TEXT    DEFAULT 'memory',
+  details      TEXT    DEFAULT '{}',
+  ip           TEXT,
+  user_agent   TEXT,
+  actor        TEXT    DEFAULT 'unknown',
+  created_at   INTEGER NOT NULL DEFAULT (unixepoch())
+)`);
+createIndexIfNotExists('idx_audit_mind', 'CREATE INDEX idx_audit_mind ON audit_log(mind_id, created_at DESC)');
+createIndexIfNotExists('idx_audit_action', 'CREATE INDEX idx_audit_action ON audit_log(mind_id, action)');
 
 // === User operations ===
 export function createUser(email: string, password: string, displayName?: string) {
