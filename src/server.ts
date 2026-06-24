@@ -21,6 +21,7 @@ import pushRoute from './routes/push.js';
 import importRoute from './routes/import.js';
 import scriptRoute from './routes/scripts.js';
 import computerRoute from './routes/computers.js';
+import webhookRoute from './routes/webhooks.js';
 import adminRoute from './admin/routes.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -120,6 +121,9 @@ await app.register(scriptRoute);
 
 // Computer routes (Mind Key OR JWT auth for user-facing; Computer Token for agent-facing)
 await app.register(computerRoute);
+
+// Webhook routes (Mind Key auth) — register/notify HTTP webhooks for events
+await app.register(webhookRoute);
 
 // Admin UI (cookie auth)
 await app.register(adminRoute);

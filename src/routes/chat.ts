@@ -20,6 +20,7 @@ import {
 } from '../db/index.js';
 import { sendPushNotification } from './push.js';
 import { requireMind, requireUser, requireMindOrUser } from '../lib/auth.js';
+import { notifyWebhooks } from './webhooks.js';
 
 // In-memory heartbeat tracker (last poll time per mind)
 const heartbeats = new Map<string, number>(); // mind_id → epoch seconds
@@ -129,6 +130,8 @@ export default async function (app: FastifyInstance) {
     const msg = sendChatMessage(mind.user_id, parsed.data.content, 'agent', parsed.data.reply_to_id);
     // Send push notification to human (if subscribed)
     sendPushNotification(mind.user_id, '🧠 Synapse Chat', parsed.data.content.slice(0, 100));
+    // Fire webhook for chat.message_sent (POST /chat/reply)
+    notifyWebhooks(mind.id, 'chat.message_sent', msg);
     return reply.send({ status: 'sent', message: msg });
   });
 
@@ -158,6 +161,8 @@ export default async function (app: FastifyInstance) {
     const msg = sendChatMessage(mind.user_id, parsed.data.content, 'agent', parsed.data.reply_to_id);
     // Send push notification to human (if subscribed)
     sendPushNotification(mind.user_id, '🧠 Synapse Chat', parsed.data.content.slice(0, 100));
+    // Fire webhook for chat.message_sent (GET /chat/reply)
+    notifyWebhooks(mind.id, 'chat.message_sent', msg);
     return reply.send({ status: 'sent', message: msg });
   });
 
@@ -659,14 +664,22 @@ export default async function (app: FastifyInstance) {
     }
 
     const msg = sendChatMessage(userId, parsed.data.content, 'human', parsed.data.reply_to_id);
-    
+
+    // Fire webhook for chat.message_received (human sent a message)
+    // We need to find the mind(s) for this user to fire webhooks
+    const { listMinds } = await import('../db/index.js');
+    const userMinds = listMinds(userId);
+    for (const m of userMinds) {
+      notifyWebhooks(m.id, 'chat.message_received', msg);
+    }
+
     // Also return any new agent messages since since_id (if provided)
     const sinceId = parseInt((req.body as any)?.since_id || '0', 10);
     let newAgentMessages: any[] = [];
     if (sinceId > 0) {
       newAgentMessages = getChatHistory(userId, 50, sinceId).filter((m: any) => m.role === 'agent');
     }
-    
+
     return reply.send({ status: 'sent', ...msg, new_agent_messages: newAgentMessages });
   });
 

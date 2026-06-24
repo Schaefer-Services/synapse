@@ -13,6 +13,7 @@ import {
 } from '../db/index.js';
 import { requireMind, requireUser, requireMindOrUser } from '../lib/auth.js';
 import { generateEmbedding, generateEmbeddings } from '../lib/embeddings.js';
+import { notifyWebhooks } from './webhooks.js';
 
 const StoreSchema = z.object({
   category: z.enum(CATEGORIES as [string, ...string[]]),
@@ -304,6 +305,16 @@ export default async function (app: FastifyInstance) {
         actor: 'agent',
       });
 
+      // Fire webhooks for memory.created / memory.updated
+      notifyWebhooks(mind.id, result.updated ? 'memory.updated' : 'memory.created', {
+        id: result.id,
+        category: parsed.data.category,
+        key: parsed.data.key || null,
+        content: parsed.data.content,
+        priority: parsed.data.priority || 'normal',
+        source: parsed.data.source || 'agent',
+      });
+
       // Fire-and-forget: generate embedding for semantic search.
       // Non-blocking — the response is sent immediately. If Ollama is
       // unavailable, this silently does nothing (graceful degradation).
@@ -376,6 +387,12 @@ export default async function (app: FastifyInstance) {
       actor: 'agent',
     });
 
+    // Fire webhook for memory.updated
+    notifyWebhooks(mind.id, 'memory.updated', {
+      id: req.params.id,
+      changes: parsed.data,
+    });
+
     return reply.send({ status: 'updated', id: req.params.id, _meta: META_HINT });
   });
 
@@ -395,6 +412,9 @@ export default async function (app: FastifyInstance) {
       ...reqMeta(req),
       actor: 'agent',
     });
+
+    // Fire webhook for memory.deleted
+    notifyWebhooks(mind.id, 'memory.deleted', { id: req.params.id });
 
     return reply.send({ status: 'deleted', id: req.params.id });
   });
