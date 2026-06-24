@@ -839,7 +839,7 @@ export function disableComputer(userId: string, computerId: string): boolean {
 }
 
 // === Screen Remote Agent: commands ===
-const VALID_COMMAND_TYPES = new Set(['screenshot', 'click', 'move', 'type', 'key', 'scroll', 'drag']);
+const VALID_COMMAND_TYPES = new Set(['screenshot', 'click', 'move', 'type', 'key', 'scroll', 'drag', 'cdp_eval', 'cdp_click', 'cdp_type', 'cdp_screenshot', 'cdp_get_text']);
 
 export function createCommand(userId: string, computerId: string, type: string, payload: any): any {
   if (!VALID_COMMAND_TYPES.has(type)) {
