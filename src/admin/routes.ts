@@ -1372,10 +1372,10 @@ python install.py --synapse ${proto}://${host} --code ${escapeHtml(installCode)}
             </div>
             <div style="display:flex;gap:4px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end">
               <a class="btn secondary" href="/computers/${c.id}/view" style="font-size:0.75em;padding:3px 8px">View</a>
-              ${!c.disabled ? `<form method="POST" action="/computers/${c.id}/disable" style="display:inline" onsubmit="return confirm('Disable this computer? It will lose access immediately.')">
+              ${!c.disabled ? `<form method="POST" action="/computers/${c.id}/disable-ui" style="display:inline" onsubmit="return confirm('Disable this computer? It will lose access immediately.')">
                 <button type="submit" class="btn secondary" style="font-size:0.75em;padding:3px 8px">Disable</button>
               </form>` : ''}
-              <form method="POST" action="/computers/${c.id}/delete" style="display:inline" onsubmit="return confirm('Delete this computer permanently? Command history will be lost.')">
+              <form method="POST" action="/computers/${c.id}/delete-ui" style="display:inline" onsubmit="return confirm('Delete this computer permanently? Command history will be lost.')">
                 <button type="submit" class="danger" style="font-size:0.75em;padding:3px 8px">Delete</button>
               </form>
             </div>
@@ -1500,15 +1500,17 @@ python install.py --synapse ${proto}://${host} --code ${escapeHtml(installCode)}
     }
   });
 
-  // POST /computers/:id/disable
-  app.post<{ Params: { id: string } }>('/computers/:id/disable', async (req, reply) => {
+  // POST /computers/:id/disable-ui (WebUI form action — redirects to /computers)
+  // NOTE: The JSON API endpoint POST /computers/:id/disable is registered in
+  // routes/computers.ts. We use a different path here to avoid Fastify duplicate-route error.
+  app.post<{ Params: { id: string } }>('/computers/:id/disable-ui', async (req, reply) => {
     const userId = (req as any).userId;
     disableComputer(userId, req.params.id);
     return reply.redirect('/computers', 303);
   });
 
-  // POST /computers/:id/delete
-  app.post<{ Params: { id: string } }>('/computers/:id/delete', async (req, reply) => {
+  // POST /computers/:id/delete-ui (WebUI form action — redirects to /computers)
+  app.post<{ Params: { id: string } }>('/computers/:id/delete-ui', async (req, reply) => {
     const userId = (req as any).userId;
     deleteComputer(userId, req.params.id);
     return reply.redirect('/computers', 303);
