@@ -733,5 +733,189 @@ export function listAllUsers() {
 export const CATEGORIES = VALID_CATEGORIES;
 export const PRIORITIES = VALID_PRIORITIES;
 export const SOURCES = VALID_SOURCES;
+
+// === Screen Remote Agent: install codes ===
+const INSTALL_CODE_LIFETIME = 24 * 3600; // 24 hours
+
+function generateInstallCode(): string {
+  // 12-char base32 (no ambiguous chars: 0/O, 1/I/L)
+  const alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  let code = '';
+  const bytes = require('node:crypto').randomBytes(12);
+  for (let i = 0; i < 12; i++) {
+    code += alphabet[bytes[i] % alphabet.length];
+  }
+  return code;
+}
+
+export function createInstallCode(userId: string): { code: string; expires_at: number } {
+  // Invalidate all unused codes for this user (only one valid at a time)
+  db.prepare('UPDATE computer_install_codes SET expires_at = ? WHERE user_id = ? AND used_at IS NULL')
+    .run(Math.floor(Date.now() / 1000), userId);
+
+  const code = generateInstallCode();
+  const now = Math.floor(Date.now() / 1000);
+  const expires = now + INSTALL_CODE_LIFETIME;
+  db.prepare('INSERT INTO computer_install_codes (user_id, code, created_at, expires_at) VALUES (?, ?, ?, ?)')
+    .run(userId, code, now, expires);
+  return { code, expires_at: expires };
+}
+
+export function redeemInstallCode(code: string, computerInfo: {
+  name: string;
+  platform: string;
+  platform_release: string;
+  python: string;
+}): { computer_id: string; computer_token: string; name: string } | null {
+  const row = db.prepare(`
+    SELECT * FROM computer_install_codes
+    WHERE code = ? AND used_at IS NULL AND expires_at > ?
+  `).get(code, Math.floor(Date.now() / 1000)) as any;
+  if (!row) return null;
+
+  const computerId = randomUUID();
+  const computerToken = randomUUID() + randomUUID().replace(/-/g, '');
+  const now = Math.floor(Date.now() / 1000);
+
+  // Create the computer record
+  db.prepare(`
+    INSERT INTO computers (id, user_id, name, platform, platform_release, python_version, computer_token, created_at, last_seen)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(computerId, row.user_id, computerInfo.name, computerInfo.platform,
+        computerInfo.platform_release, computerInfo.python, computerToken, now, now);
+
+  // Mark code as used
+  db.prepare('UPDATE computer_install_codes SET used_at = ?, computer_id = ? WHERE id = ?')
+    .run(now, computerId, row.id);
+
+  return { computer_id: computerId, computer_token: computerToken, name: computerInfo.name };
+}
+
+// === Screen Remote Agent: computers ===
+export function getComputerByToken(token: string): any | null {
+  const computer = db.prepare('SELECT * FROM computers WHERE computer_token = ? AND disabled = 0').get(token) as any;
+  if (!computer) return null;
+  // Update last_seen
+  const now = Math.floor(Date.now() / 1000);
+  db.prepare('UPDATE computers SET last_seen = ?, online = 1 WHERE id = ?').run(now, computer.id);
+  return computer;
+}
+
+export function listComputers(userId: string) {
+  const now = Math.floor(Date.now() / 1000);
+  // Mark as offline if last_seen > 90s ago
+  db.prepare('UPDATE computers SET online = 0 WHERE user_id = ? AND last_seen < ?')
+    .run(userId, now - 90);
+
+  return db.prepare(`
+    SELECT id, name, platform, platform_release, python_version, created_at, last_seen, online, disabled
+    FROM computers WHERE user_id = ?
+    ORDER BY created_at DESC
+  `).all(userId) as any[];
+}
+
+export function getComputer(userId: string, computerId: string) {
+  return db.prepare('SELECT * FROM computers WHERE id = ? AND user_id = ?').get(computerId, userId) as any;
+}
+
+export function deleteComputer(userId: string, computerId: string): boolean {
+  const result = db.prepare('DELETE FROM computers WHERE id = ? AND user_id = ?').run(computerId, userId);
+  return result.changes > 0;
+}
+
+export function disableComputer(userId: string, computerId: string): boolean {
+  const result = db.prepare('UPDATE computers SET disabled = 1 WHERE id = ? AND user_id = ?').run(computerId, userId);
+  return result.changes > 0;
+}
+
+// === Screen Remote Agent: commands ===
+const VALID_COMMAND_TYPES = new Set(['screenshot', 'click', 'move', 'type', 'key', 'scroll', 'drag']);
+
+export function createCommand(userId: string, computerId: string, type: string, payload: any): any {
+  if (!VALID_COMMAND_TYPES.has(type)) {
+    throw new Error(`Invalid command type. Must be one of: ${Array.from(VALID_COMMAND_TYPES).join(', ')}`);
+  }
+  // Verify computer belongs to user
+  const computer = getComputer(userId, computerId);
+  if (!computer) throw new Error('Computer not found');
+
+  const id = randomUUID();
+  const now = Math.floor(Date.now() / 1000);
+  db.prepare(`
+    INSERT INTO computer_commands (id, computer_id, user_id, type, payload, status, created_at)
+    VALUES (?, ?, ?, ?, ?, 'pending', ?)
+  `).run(id, computerId, userId, type, JSON.stringify(payload), now);
+
+  return { id, computer_id: computerId, type, payload, status: 'pending', created_at: now };
+}
+
+export function pollCommands(computerId: string, waitSeconds: number = 60): any[] {
+  // Long-poll: wait up to waitSeconds for new pending commands
+  const deadline = Date.now() + waitSeconds * 1000;
+  while (Date.now() < deadline) {
+    const pending = db.prepare(`
+      SELECT * FROM computer_commands
+      WHERE computer_id = ? AND status = 'pending'
+      ORDER BY created_at ASC
+    `).all(computerId) as any[];
+
+    if (pending.length > 0) {
+      // Mark as running + set dispatched_at
+      const now = Math.floor(Date.now() / 1000);
+      const ids = pending.map(c => c.id);
+      const placeholders = ids.map(() => '?').join(',');
+      db.prepare(`UPDATE computer_commands SET status = 'running', dispatched_at = ? WHERE id IN (${placeholders})`)
+        .run(now, ...ids);
+      // Parse payload for each
+      return pending.map(c => ({ ...c, payload: JSON.parse(c.payload || '{}') }));
+    }
+    // Sleep 1s, retry
+    const sleepMs = Math.min(1000, deadline - Date.now());
+    if (sleepMs > 0) {
+      // Use Atomics.wait for synchronous sleep (better-sqlite3 is sync)
+      const buf = new Int32Array(new SharedArrayBuffer(4));
+      Atomics.wait(buf, 0, 0, sleepMs);
+    }
+  }
+  return [];
+}
+
+export function postCommandResult(computerId: string, commandId: string, result: any): boolean {
+  const now = Math.floor(Date.now() / 1000);
+  const status = result.ok ? 'done' : 'error';
+  const resultJson = JSON.stringify(result);
+  const r = db.prepare(`
+    UPDATE computer_commands
+    SET status = ?, result = ?, completed_at = ?
+    WHERE id = ? AND computer_id = ? AND status = 'running'
+  `).run(status, resultJson, now, commandId, computerId);
+  return r.changes > 0;
+}
+
+export function listCommands(userId: string, computerId: string, limit: number = 50): any[] {
+  const rows = db.prepare(`
+    SELECT * FROM computer_commands
+    WHERE user_id = ? AND computer_id = ?
+    ORDER BY created_at DESC LIMIT ?
+  `).all(userId, computerId, limit) as any[];
+  return rows.map(r => ({
+    ...r,
+    payload: JSON.parse(r.payload || '{}'),
+    result: r.result ? JSON.parse(r.result) : null,
+  }));
+}
+
+export function getCommand(userId: string, commandId: string): any | null {
+  const row = db.prepare('SELECT * FROM computer_commands WHERE id = ? AND user_id = ?').get(commandId, userId) as any;
+  if (!row) return null;
+  return {
+    ...row,
+    payload: JSON.parse(row.payload || '{}'),
+    result: row.result ? JSON.parse(row.result) : null,
+  };
+}
+
+export { VALID_COMMAND_TYPES };
+
 export { db };
 export default db;

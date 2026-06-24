@@ -12,6 +12,9 @@ import {
   CATEGORIES, PRIORITIES, SOURCES,
   verifyMemory, unverifyMemory, getUnverifiedMemories,
   getContradictions, getAuditLog, writeAudit, storeMemory,
+  // Screen Remote Agent
+  createInstallCode, listComputers, getComputer, deleteComputer, disableComputer,
+  createCommand, listCommands,
 } from '../db/index.js';
 import { sendPasswordResetEmail, isSmtpConfigured } from '../lib/smtp.js';
 
@@ -33,6 +36,7 @@ function shell(title: string, body: string, userId?: string): string {
       <a href="/admin/minds">Minds</a>
       <a href="/tasks">📋 Tasks</a>
       <a href="/audit">📜 Audit</a>
+      <a href="/computers">💻 Computers</a>
       <a href="/admin/scripts">📜 Scripts</a>
       <a href="/chat">💬 Chat</a>
       <a href="/settings">⚙️ Settings</a>
@@ -1306,6 +1310,208 @@ To search your memories:
     } catch (e: any) {
       return reply.type('text/html').send(shell('Upload Error', `<div class="card err">Failed to upload: ${escapeHtml(e.message)}</div><p><a class="btn" href="/admin/scripts/import">Try again</a></p>`, userId));
     }
+  });
+
+  // ===========================================================================
+  // Screen Remote Agent — /computers (computers.html)
+  // ===========================================================================
+  app.get('/computers', async (req, reply) => {
+    const userId = (req as any).userId;
+    const computers = listComputers(userId);
+    const installCode = (req.query as any).code;
+
+    let installCodeCard = '';
+    if (installCode) {
+      // Code was just generated — show it prominently
+      const host = req.headers.host;
+      const proto = req.protocol;
+      installCodeCard = `
+        <div class="card ok" style="border-left:4px solid var(--acc2)">
+          <h2 style="margin-top:0;color:var(--acc2)">✅ Install Code Created</h2>
+          <p class="muted">Use this code within 24h to register a new computer.</p>
+          <pre style="font-size:1.5em;letter-spacing:0.1em;text-align:center;background:#0a1a0a;padding:20px;border-radius:6px">${escapeHtml(installCode)}</pre>
+          <h3>On the target computer, run:</h3>
+          <pre># 1. Install Python 3.10+ (Windows: winget install Python.Python.3.12)
+# 2. Clone the agent
+git clone https://gitlab.com/schaefer-services/screen-remote-agent.git
+cd screen-remote-agent
+pip install -r requirements.txt
+
+# 3. Register with this Synapse
+python install.py --synapse ${proto}://${host} --code ${escapeHtml(installCode)}</pre>
+          <p class="muted">After install completes, the computer appears below automatically.</p>
+        </div>
+      `;
+    }
+
+    const computersHtml = computers.length === 0
+      ? '<p class="muted" style="text-align:center;padding:40px">No computers registered yet. Create an install code above.</p>'
+      : computers.map(c => {
+        const lastSeen = c.last_seen ? new Date(c.last_seen * 1000).toISOString().slice(0, 19) : 'never';
+        const onlineBadge = c.disabled
+          ? '<span class="badge" style="background:#4a1a1a;color:var(--err)">DISABLED</span>'
+          : c.online
+            ? '<span class="badge" style="background:#1a3a26;color:var(--acc2)">● ONLINE</span>'
+            : '<span class="badge" style="background:#4a3a1a;color:var(--warn)">● OFFLINE</span>';
+        return `
+        <div class="card" style="margin-bottom:8px">
+          <div style="display:flex;justify-content:space-between;align-items:start;gap:12px">
+            <div style="flex:1">
+              <div style="display:flex;gap:8px;align-items:center;margin-bottom:4px;flex-wrap:wrap">
+                ${onlineBadge}
+                <strong>${escapeHtml(c.name)}</strong>
+                <span class="badge cat">${escapeHtml(c.platform || '?')}</span>
+              </div>
+              <div class="muted" style="font-size:0.85em">
+                ID: <code>${escapeHtml(c.id)}</code><br>
+                Last seen: ${lastSeen}<br>
+                Created: ${new Date(c.created_at * 1000).toISOString().slice(0, 19)}
+                ${c.platform_release ? `<br>OS: ${escapeHtml(c.platform)} ${escapeHtml(c.platform_release)}` : ''}
+                ${c.python_version ? `<br>Python: ${escapeHtml(c.python_version)}` : ''}
+              </div>
+            </div>
+            <div style="display:flex;gap:4px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end">
+              <a class="btn secondary" href="/computers/${c.id}/view" style="font-size:0.75em;padding:3px 8px">View</a>
+              ${!c.disabled ? `<form method="POST" action="/computers/${c.id}/disable" style="display:inline" onsubmit="return confirm('Disable this computer? It will lose access immediately.')">
+                <button type="submit" class="btn secondary" style="font-size:0.75em;padding:3px 8px">Disable</button>
+              </form>` : ''}
+              <form method="POST" action="/computers/${c.id}/delete" style="display:inline" onsubmit="return confirm('Delete this computer permanently? Command history will be lost.')">
+                <button type="submit" class="danger" style="font-size:0.75em;padding:3px 8px">Delete</button>
+              </form>
+            </div>
+          </div>
+        </div>`;
+      }).join('');
+
+    return reply.type('text/html').send(shell('Computers', `
+      <h1>💻 Computers</h1>
+      <p class="muted">Register computers running <a href="https://gitlab.com/schaefer-services/screen-remote-agent" target="_blank">screen-remote-agent</a> for remote screenshot + mouse + keyboard control.</p>
+
+      <h2>+ Add Computer</h2>
+      <form method="POST" action="/computers/install-code" style="margin-bottom:16px">
+        <button type="submit">🎲 Generate Install Code</button>
+      </form>
+
+      ${installCodeCard}
+
+      <h2>Registered Computers (${computers.length})</h2>
+      ${computersHtml}
+    `, userId));
+  });
+
+  // POST /computers/install-code — generate code (WebUI form action)
+  app.post('/computers/install-code', async (req, reply) => {
+    const userId = (req as any).userId;
+    const result = createInstallCode(userId);
+    return reply.redirect(`/computers?code=${encodeURIComponent(result.code)}`, 303);
+  });
+
+  // GET /computers/:id/view — computer detail + command history + send command UI
+  app.get<{ Params: { id: string } }>('/computers/:id/view', async (req, reply) => {
+    const userId = (req as any).userId;
+    const computer = getComputer(userId, req.params.id);
+    if (!computer) return reply.code(404).send(shell('Not Found', '<div class="card err">Computer not found.</div>', userId));
+
+    const commands = listCommands(userId, computer.id, 50);
+
+    const statusColors: Record<string, string> = {
+      pending: '#fbbf24', running: '#7c9cff', done: '#4ade80', error: '#f87171',
+    };
+
+    const commandsHtml = commands.length === 0
+      ? '<p class="muted" style="padding:20px;text-align:center">No commands sent yet.</p>'
+      : commands.map(c => {
+        const created = new Date(c.created_at * 1000).toISOString().slice(0, 19);
+        const completed = c.completed_at ? new Date(c.completed_at * 1000).toISOString().slice(0, 19) : null;
+        const isImage = c.result?.image;
+        return `
+        <div class="card" style="margin-bottom:6px">
+          <div style="display:flex;justify-content:space-between;gap:8px;align-items:start">
+            <div style="flex:1">
+              <div style="display:flex;gap:8px;align-items:center;margin-bottom:4px">
+                <span class="badge" style="background:#232834;color:${statusColors[c.status] || '#8b94a3'}">${c.status}</span>
+                <code style="background:transparent;padding:0">${escapeHtml(c.type)}</code>
+                <span class="muted" style="font-size:0.8em">${created}${completed ? ' → ' + completed : ''}</span>
+              </div>
+              <details>
+                <summary class="muted" style="cursor:pointer;font-size:0.85em">Payload + Result</summary>
+                <pre style="font-size:0.85em;margin-top:6px">${escapeHtml(JSON.stringify(c.payload, null, 2))}</pre>
+                ${c.result ? (isImage
+                  ? `<details><summary class="muted" style="cursor:pointer">Screenshot (click to view)</summary><img src="data:image/png;base64,${escapeHtml(c.result.image)}" style="max-width:100%;border:1px solid #232834;border-radius:6px;margin-top:6px"></details>`
+                  : `<pre style="font-size:0.85em">${escapeHtml(JSON.stringify(c.result, null, 2))}</pre>`
+                ) : ''}
+              </details>
+            </div>
+          </div>
+        </div>`;
+      }).join('');
+
+    const onlineBadge = computer.disabled
+      ? '<span class="badge" style="background:#4a1a1a;color:var(--err)">DISABLED</span>'
+      : computer.online
+        ? '<span class="badge" style="background:#1a3a26;color:var(--acc2)">● ONLINE</span>'
+        : '<span class="badge" style="background:#4a3a1a;color:var(--warn)">● OFFLINE</span>';
+
+    return reply.type('text/html').send(shell(`Computer: ${computer.name}`, `
+      <p><a href="/computers">← Back to Computers</a></p>
+      <h1>${escapeHtml(computer.name)} ${onlineBadge}</h1>
+      <div class="card">
+        <table>
+          <tr><th>ID</th><td><code>${escapeHtml(computer.id)}</code></td></tr>
+          <tr><th>Platform</th><td>${escapeHtml(computer.platform || '?')} ${escapeHtml(computer.platform_release || '')}</td></tr>
+          <tr><th>Python</th><td>${escapeHtml(computer.python_version || '?')}</td></tr>
+          <tr><th>Created</th><td>${new Date(computer.created_at * 1000).toISOString()}</td></tr>
+          <tr><th>Last seen</th><td>${computer.last_seen ? new Date(computer.last_seen * 1000).toISOString() : 'never'}</td></tr>
+        </table>
+      </div>
+
+      <h2>Quick Actions</h2>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px">
+        <form method="POST" action="/computers/${computer.id}/command" style="display:inline">
+          <input type="hidden" name="type" value="screenshot">
+          <button type="submit">📸 Take Screenshot</button>
+        </form>
+      </div>
+
+      <h2>Recent Commands (${commands.length})</h2>
+      ${commandsHtml}
+    `, userId));
+  });
+
+  // POST /computers/:id/command — WebUI form: queue a command
+  app.post<{ Params: { id: string } }>('/computers/:id/command', async (req, reply) => {
+    const userId = (req as any).userId;
+    const body = req.body as any;
+    try {
+      let payload: any = {};
+      if (body.type === 'click' || body.type === 'move') {
+        payload = { x: parseInt(body.x || '0'), y: parseInt(body.y || '0') };
+      } else if (body.type === 'type') {
+        payload = { text: body.text || '' };
+      } else if (body.type === 'key') {
+        payload = body.hotkey ? { hotkey: body.hotkey.split('+') } : { key: body.key || '' };
+      } else if (body.type === 'scroll') {
+        payload = { dx: parseInt(body.dx || '0'), dy: parseInt(body.dy || '0') };
+      }
+      const cmd = createCommand(userId, req.params.id, body.type, payload);
+      return reply.redirect(`/computers/${req.params.id}/view#cmd-${cmd.id}`, 303);
+    } catch (e: any) {
+      return reply.code(400).send(shell('Error', `<div class="card err">${escapeHtml(e.message)}</div>`, userId));
+    }
+  });
+
+  // POST /computers/:id/disable
+  app.post<{ Params: { id: string } }>('/computers/:id/disable', async (req, reply) => {
+    const userId = (req as any).userId;
+    disableComputer(userId, req.params.id);
+    return reply.redirect('/computers', 303);
+  });
+
+  // POST /computers/:id/delete
+  app.post<{ Params: { id: string } }>('/computers/:id/delete', async (req, reply) => {
+    const userId = (req as any).userId;
+    deleteComputer(userId, req.params.id);
+    return reply.redirect('/computers', 303);
   });
 
 };

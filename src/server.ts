@@ -19,6 +19,7 @@ import toolsRoute from './routes/tools.js';
 import pushRoute from './routes/push.js';
 import importRoute from './routes/import.js';
 import scriptRoute from './routes/scripts.js';
+import computerRoute from './routes/computers.js';
 import adminRoute from './admin/routes.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -111,6 +112,9 @@ await app.register(importRoute);
 
 // Script routes (Mind Key auth) - Persistent script store for LLM agents
 await app.register(scriptRoute);
+
+// Computer routes (Mind Key OR JWT auth for user-facing; Computer Token for agent-facing)
+await app.register(computerRoute);
 
 // Admin UI (cookie auth)
 await app.register(adminRoute);
@@ -225,6 +229,24 @@ const VALID_ENDPOINTS = {
       { method: 'GET', path: '/script/:name/info', description: 'Script metadata without content (Mind Key or JWT)' },
       { method: 'GET', path: '/scripts', description: 'List all scripts (JSON, Mind Key or JWT)' },
       { method: 'DELETE', path: '/script/:name', description: 'Delete a script (Mind Key or JWT)' },
+    ],
+    computers_user: [
+      { method: 'POST', path: '/computers/install-code', description: 'Generate one-time install code for screen-remote-agent (Mind Key or JWT)' },
+      { method: 'GET', path: '/computers', description: 'List your registered computers (Mind Key or JWT)' },
+      { method: 'GET', path: '/computers/:id', description: 'Get one computer (Mind Key or JWT)' },
+      { method: 'DELETE', path: '/computers/:id', description: 'Delete computer (revokes token, Mind Key or JWT)' },
+      { method: 'GET', path: '/computers/:id/delete', description: 'Delete computer via GET (Mind Key or JWT)' },
+      { method: 'POST', path: '/computers/:id/disable', description: 'Disable computer (revokes token but keeps record)' },
+      { method: 'POST', path: '/computers/:id/commands', description: 'Queue command {type, payload} (Mind Key or JWT)' },
+      { method: 'GET', path: '/computers/:id/command', description: 'Queue command via GET (?type=screenshot&x=100&y=200)' },
+      { method: 'GET', path: '/computers/:id/commands', description: 'List recent commands (?limit=50)' },
+      { method: 'GET', path: '/computers/:id/commands/:cid', description: 'Get command status + result' },
+      { method: 'GET', path: '/computers/:id/screenshot', description: 'One-shot: queue screenshot + wait for result (30s timeout)' },
+    ],
+    computers_agent: [
+      { method: 'POST', path: '/computers/register', description: 'Redeem install code → computer_token (agent-facing, no auth)' },
+      { method: 'GET', path: '/computers/me/poll', description: 'Long-poll for commands (?wait=60, Computer Token auth)' },
+      { method: 'POST', path: '/computers/me/commands/:cid/result', description: 'Post command result (Computer Token auth)' },
     ],
     ssh_proxy: [
       { method: 'POST', path: '/ssh/new', description: 'Create SSH session (JSON body: {host, username, privateKey})' },

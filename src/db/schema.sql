@@ -163,3 +163,58 @@ CREATE TABLE IF NOT EXISTS audit_log (
 );
 CREATE INDEX IF NOT EXISTS idx_audit_mind ON audit_log(mind_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_audit_action ON audit_log(mind_id, action);
+
+-- === Screen Remote Agent ===
+-- Multi-user remote control of computers via screen-remote-agent (github: schaefer-services/screen-remote-agent).
+-- Flow:
+--   1. User creates an install code in WebUI ("Add Computer")
+--   2. install.py on the target computer POSTs the code → gets computer_token
+--   3. Agent long-polls /computers/me/poll for commands
+--   4. LLM/User queues commands via POST /computers/:id/commands
+--   5. Agent executes + POSTs result back
+
+-- One-time install codes (created by user in WebUI, redeemed by install.py)
+CREATE TABLE IF NOT EXISTS computer_install_codes (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id      TEXT    NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  code         TEXT    NOT NULL UNIQUE,         -- short opaque code, e.g. 12-char base32
+  created_at   INTEGER NOT NULL DEFAULT (unixepoch()),
+  expires_at   INTEGER NOT NULL,                -- 24h lifetime
+  used_at      INTEGER,                          -- null = unused
+  computer_id  TEXT                              -- set when redeemed
+);
+CREATE INDEX IF NOT EXISTS idx_install_codes_user ON computer_install_codes(user_id);
+CREATE INDEX IF NOT EXISTS idx_install_codes_code ON computer_install_codes(code);
+
+-- Registered computers (one per install)
+CREATE TABLE IF NOT EXISTS computers (
+  id            TEXT    PRIMARY KEY,             -- UUID
+  user_id       TEXT    NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name          TEXT    NOT NULL,                -- user-given or hostname
+  platform      TEXT,                            -- Windows / Linux / Darwin
+  platform_release TEXT,
+  python_version TEXT,
+  computer_token TEXT    NOT NULL UNIQUE,        -- long-lived bearer token for the agent
+  created_at    INTEGER NOT NULL DEFAULT (unixepoch()),
+  last_seen     INTEGER,                         -- updated by agent on every poll
+  online        INTEGER NOT NULL DEFAULT 0,      -- 0 = offline, 1 = online (set from last_seen)
+  disabled      INTEGER NOT NULL DEFAULT 0       -- 1 = revoked by user
+);
+CREATE INDEX IF NOT EXISTS idx_computers_user ON computers(user_id);
+CREATE INDEX IF NOT EXISTS idx_computers_token ON computers(computer_token);
+
+-- Queued commands for a computer (LLM enqueues, agent dequeues via long-poll)
+CREATE TABLE IF NOT EXISTS computer_commands (
+  id            TEXT    PRIMARY KEY,             -- UUID
+  computer_id   TEXT    NOT NULL REFERENCES computers(id) ON DELETE CASCADE,
+  user_id       TEXT    NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  type          TEXT    NOT NULL,                -- screenshot | click | move | type | key | scroll | drag
+  payload       TEXT    NOT NULL DEFAULT '{}',   -- JSON
+  status        TEXT    NOT NULL DEFAULT 'pending',  -- pending | running | done | error
+  result        TEXT,                            -- JSON result from agent
+  created_at    INTEGER NOT NULL DEFAULT (unixepoch()),
+  dispatched_at INTEGER,                         -- when agent picked it up
+  completed_at  INTEGER                          -- when agent posted result
+);
+CREATE INDEX IF NOT EXISTS idx_commands_computer ON computer_commands(computer_id, status, created_at);
+CREATE INDEX IF NOT EXISTS idx_commands_user ON computer_commands(user_id, created_at);
