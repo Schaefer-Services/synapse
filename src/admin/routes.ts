@@ -102,6 +102,11 @@ export function shell(
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0a0c10">
+<link rel="manifest" href="/static/manifest.json">
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.svg">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <title>${escapeHtml(title)} · 🧠 Memory</title>
 <style>
   :root { --bg:#0a0c10; --fg:#e6e9ef; --muted:#8b94a3; --acc:#7c9cff; --acc2:#4ade80; --warn:#fbbf24; --err:#f87171; --code:#141923; }
@@ -124,7 +129,7 @@ export function shell(
   code { background: var(--code); padding: 2px 6px; border-radius: 4px; font-size: 0.9em; }
   pre { background: var(--code); padding: 14px; border-radius: 6px; overflow-x: auto; white-space: pre-wrap; word-wrap: break-word; }
   input, textarea, select { background: var(--code); color: var(--fg); border: 1px solid #232834; padding: 8px 12px; border-radius: 6px; font: inherit; width: 100%; }
-  input[type=submit], button, .btn { background: var(--acc); color: #0a0c10; border: none; padding: 8px 16px; border-radius: 6px; font-weight: 600; cursor: pointer; text-decoration: none; display: inline-block; }
+  input[type=submit], button, .btn { background: var(--acc); color: #0a0c10; border: none; padding: 8px 16px; border-radius: 6px; font-weight: 600; cursor: pointer; text-decoration: none; display: inline-block; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
   button.danger { background: var(--err); }
   button.secondary { background: #2a3142; color: var(--fg); }
   .muted { color: var(--muted); }
@@ -835,9 +840,9 @@ To search your memories:
       <div class="card">
         <h2>${t(lang, 'settings.change_password')}</h2>
         <form method="POST" action="/settings/password" style="max-width:400px">
-          <p><label>${t(lang, 'settings.current_password') || 'Current Password'}</label><input type="password" name="old_password" required></p>
-          <p><label>${t(lang, 'settings.new_password') || 'New Password (min 6 chars)'}</label><input type="password" name="new_password" required minlength="6"></p>
-          <p><label>${t(lang, 'settings.confirm_password') || 'Confirm New Password'}</label><input type="password" name="confirm_password" required></p>
+          <p><label for="settings-old-pw">${t(lang, 'settings.current_password') || 'Current Password'}</label><input type="password" id="settings-old-pw" name="old_password" required autocomplete="current-password"></p>
+          <p><label for="settings-new-pw">${t(lang, 'settings.new_password') || 'New Password (min 6 chars)'}</label><input type="password" id="settings-new-pw" name="new_password" required minlength="6" autocomplete="new-password"></p>
+          <p><label for="settings-confirm-pw">${t(lang, 'settings.confirm_password') || 'Confirm New Password'}</label><input type="password" id="settings-confirm-pw" name="confirm_password" required autocomplete="new-password"></p>
           <button type="submit">${t(lang, 'settings.change_password')}</button>
         </form>
       </div>
@@ -1217,8 +1222,8 @@ To search your memories:
       <h1>${t(lang, 'auth.reset_password')}</h1>
       <form method="POST" action="/reset-password" style="max-width:400px">
         <input type="hidden" name="token" value="${escapeHtml(token)}">
-        <p><label>${t(lang, 'reset.new_password_min')}</label><input type="password" name="new_password" required minlength="6"></p>
-        <p><label>${t(lang, 'auth.confirm_password')}</label><input type="password" name="confirm_password" required></p>
+<p><label for="reset-new-pw">${t(lang, 'reset.new_password_min')}</label><input type="password" id="reset-new-pw" name="new_password" required minlength="6" autocomplete="new-password"></p>
+        <p><label for="reset-confirm-pw">${t(lang, 'auth.confirm_password')}</label><input type="password" id="reset-confirm-pw" name="confirm_password" required autocomplete="new-password"></p>
         <button type="submit">${t(lang, 'auth.reset_password')}</button>
       </form>
     `, undefined, lang));

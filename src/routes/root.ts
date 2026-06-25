@@ -1,12 +1,19 @@
 import type { FastifyInstance } from 'fastify';
 import { getGlobalStats } from '../db/index.js';
+import { detectLang, t, buildLangSelector, LANGUAGES } from '../lib/i18n.js';
 
-const LANDING_HTML = `<!doctype html>
-<html lang="en">
+function buildLandingHtml(lang: string, dir: string): string {
+  return `<!doctype html>
+<html lang="${lang}" dir="${dir}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0a0c10">
+<link rel="manifest" href="/static/manifest.json">
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.svg">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <title>🧠 LLM Memory API</title>
 <style>
   :root { --bg:#0a0c10; --fg:#e6e9ef; --muted:#8b94a3; --acc:#7c9cff; --acc2:#4ade80; --warn:#fbbf24; --err:#f87171; --code:#141923; }
@@ -611,12 +618,14 @@ URL: wss://synapse-mcp.schaefer.zone/ws?mind_key=YOUR_MIND_KEY</code></pre>
 <p class="muted">🧠 Synapse Memory API v1.4.0 · Built by Super Z (Z.ai) for Michael Schäfer · 2026</p>
 
 </body>
-</html>`;
+</html>`; }
 
 export default async function (app: FastifyInstance) {
-  app.get('/', async (_req, reply) => {
+  app.get('/', async (req, reply) => {
+    const lang = detectLang(req);
+    const dir = LANGUAGES[lang]?._rtl ? 'rtl' : 'ltr';
     const stats = getGlobalStats();
-    const html = LANDING_HTML.replace(
+    const html = buildLandingHtml(lang, dir).replace(
       '<p class="muted">Persistent memory for AI agents. Never forget again.</p>',
       `<p class="muted">Persistent memory for AI agents. Never forget again.</p>
        <p class="muted">${stats.users} users · ${stats.minds} minds · ${stats.memories} memories stored</p>`

@@ -242,7 +242,7 @@ export default async function (app: FastifyInstance) {
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0a0c10">
 <link rel="manifest" href="/static/manifest.json">
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
@@ -257,7 +257,7 @@ export default async function (app: FastifyInstance) {
   header { background: #11141c; padding: 12px 20px; border-bottom: 1px solid #232834; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
   header .brand { font-weight: 700; font-size: 1.1em; }
   header .brand span { color: var(--acc); }
-  header .badge { background: var(--err); color: #fff; border-radius: 10px; padding: 1px 8px; font-size: 0.75em; display: none; }
+  header .badge { background: var(--err); color: #0a0c10; border-radius: 10px; padding: 1px 8px; font-size: 0.75em; display: none; font-weight: 600; }
   header .badge.show { display: inline-block; }
   header .status-led { width: 10px; height: 10px; border-radius: 50%; background: #f87171; display: inline-block; margin-left: 8px; transition: background 0.3s; }
   header .status-led.online { background: #4ade80; box-shadow: 0 0 6px #4ade80; }
@@ -277,11 +277,11 @@ export default async function (app: FastifyInstance) {
   #msg-input { flex: 1; background: var(--bg); color: var(--fg); border: 1px solid #232834; padding: 10px 14px; border-radius: 10px; font: inherit; resize: none; max-height: 120px; }
   #send-btn { background: var(--acc); color: #0a0c10; border: none; padding: 0 20px; border-radius: 10px; font-weight: 600; cursor: pointer; font-size: 1em; }
   #send-btn:disabled { opacity: 0.5; }
-  .quote-btn { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 0.7em; padding: 2px 6px; opacity: 0; transition: opacity 0.2s; }
+  .quote-btn { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 0.7em; padding: 2px 6px; opacity: 0; transition: opacity 0.2s; min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
   .msg:hover .quote-btn { opacity: 1; }
   .quote-preview { background: #11141c; padding: 8px 14px; border-left: 3px solid var(--acc); margin-bottom: 4px; font-size: 0.85em; color: var(--muted); display: none; position: relative; }
   .quote-preview.show { display: block; }
-  .quote-preview .cancel { position: absolute; right: 8px; top: 8px; cursor: pointer; color: var(--err); font-size: 1.2em; }
+  .quote-preview .cancel { position: absolute; right: 8px; top: 8px; cursor: pointer; color: var(--err); font-size: 1.2em; background: none; border: none; min-height: 44px; min-width: 44px; display: flex; align-items: center; justify-content: center; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
   .quoted-msg { border-left: 3px solid var(--muted); padding: 4px 8px; margin-bottom: 4px; font-size: 0.85em; color: var(--muted); background: rgba(255,255,255,0.03); border-radius: 4px; max-height: 60px; overflow: hidden; }
   .files { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
   .file-chip { display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px; background: rgba(124,156,255,0.12); border: 1px solid rgba(124,156,255,0.25); border-radius: 8px; text-decoration: none; color: var(--fg); font-size: 0.88em; transition: background 0.15s; max-width: 100%; overflow: hidden; }
@@ -313,20 +313,22 @@ export default async function (app: FastifyInstance) {
 </style>
 </head>
 <body>
+<a href="#input-bar" class="sr-only" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0">Skip to chat input</a>
 <header>
   <div class="brand">🧠 <span>Synapse</span> Chat</div>
-  <span class="status-led" id="status-led"></span>
-  <span class="status-text" id="status-text">${escapeHtml(t(lang, 'chat.last_seen'))}: ${escapeHtml(t(lang, 'chat.never'))}</span>
-  <span class="badge" id="unread-badge">0</span>
-  <button id="push-btn">🔔 Push</button>
+  <span class="status-led" id="status-led" role="status" aria-label="Connection status"></span>
+  <span class="status-text" id="status-text" aria-live="polite">${escapeHtml(t(lang, 'chat.last_seen'))}: ${escapeHtml(t(lang, 'chat.never'))}</span>
+  <span class="badge" id="unread-badge" aria-live="polite" aria-atomic="true">0</span>
+  <button id="push-btn" aria-label="Enable push notifications">🔔 Push</button>
   <a href="/dashboard">← Dashboard</a>
 </header>
-<div id="messages">${history.length === 0 ? `<div class="chat-empty"><h2>${t(lang, 'chat.empty_title')}</h2><p>${t(lang, 'chat.empty_body')}</p><ol><li>${t(lang, 'chat.empty_step1')}</li><li>${t(lang, 'chat.empty_step2')}</li><li>${t(lang, 'chat.empty_step3')}</li></ol></div>` : messagesHtml}<div id="waiting-indicator"><div class="bubble"><span class="spinner"></span><span id="waiting-text">${t(lang, 'chat.waiting')}</span></div></div></div>
-<div id="quote-preview" class="quote-preview"><span id="quote-text"></span><span class="cancel" onclick="cancelQuote()">✕</span></div>
+<div id="messages" role="log" aria-live="polite" aria-relevant="additions">${history.length === 0 ? `<div class="chat-empty"><h2>${t(lang, 'chat.empty_title')}</h2><p>${t(lang, 'chat.empty_body')}</p><ol><li>${t(lang, 'chat.empty_step1')}</li><li>${t(lang, 'chat.empty_step2')}</li><li>${t(lang, 'chat.empty_step3')}</li></ol></div>` : messagesHtml}<div id="waiting-indicator"><div class="bubble"><span class="spinner"></span><span id="waiting-text">${t(lang, 'chat.waiting')}</span></div></div></div>
+<div id="quote-preview" class="quote-preview"><span id="quote-text"></span><span class="cancel" role="button" tabindex="0" aria-label="Cancel quote" onclick="cancelQuote()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();cancelQuote()}">&#10005;</span></div>
 <div id="input-bar">
   <input type="file" id="file-input" multiple>
-  <button id="attach-btn" title="Attach file">📎</button>
-  <textarea id="msg-input" rows="1" placeholder="Message the AI..." autofocus></textarea>
+  <button id="attach-btn" title="Attach file" aria-label="Attach file">📎</button>
+  <label for="msg-input" class="sr-only" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0">Message the AI</label>
+  <textarea id="msg-input" rows="1" placeholder="Message the AI..." aria-label="Message the AI" autofocus></textarea>
   <button id="send-btn" onclick="sendMessage()">Send</button>
   <div id="file-queue"></div>
 </div>
@@ -412,9 +414,9 @@ export default async function (app: FastifyInstance) {
       var div = document.createElement('div');
       div.className = 'queued-file';
       var size = f.size < 1024 ? f.size + ' B' : (f.size < 1048576 ? (f.size/1024).toFixed(1) + ' KB' : (f.size/1048576).toFixed(1) + ' MB');
-      div.innerHTML = '<span>📎</span><span class="fname"></span><span>(' + size + ')</span><span class="rm">✕</span>';
+      div.innerHTML = '<span>📎</span><span class="fname"></span><span>(' + size + ')</span><button type="button" aria-label="Remove ' + f.name + '" style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:1em;padding:4px;min-height:44px;min-width:44px;display:inline-flex;align-items:center;justify-content:center;-webkit-tap-highlight-color:transparent;touch-action:manipulation">&#10005;</button>';
       div.querySelector('.fname').textContent = f.name;
-      div.querySelector('.rm').onclick = function() {
+      div.querySelector('button[aria-label]').onclick = function() {
         pendingFiles.splice(i, 1);
         renderQueue();
       };

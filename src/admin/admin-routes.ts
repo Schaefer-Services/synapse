@@ -191,10 +191,10 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
       <h2>+ Create New User</h2>
       <form method="POST" action="/admin/panel/users/create" style="max-width:600px">
         <div class="grid2">
-          <p><label>Email</label><input type="email" name="email" required></p>
-          <p><label>Display Name (optional)</label><input type="text" name="display_name"></p>
+          <p><label for="admin-email">Email</label><input type="email" id="admin-email" name="email" required autocomplete="email"></p>
+          <p><label for="admin-display">Display Name (optional)</label><input type="text" id="admin-display" name="display_name"></p>
         </div>
-        <p><label>Password (min 6 chars)</label><input type="text" name="password" required minlength="6"></p>
+        <p><label for="admin-password">Password (min 6 chars)</label><input type="password" id="admin-password" name="password" required minlength="6" autocomplete="new-password"></p>
         <p><label><input type="checkbox" name="is_admin" value="1" style="width:auto"> Grant admin privileges (access to this panel)</label></p>
         <button type="submit">Create User</button>
       </form>

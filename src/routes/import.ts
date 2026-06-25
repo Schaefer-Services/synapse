@@ -365,7 +365,7 @@ export default async function (app: FastifyInstance) {
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0a0c10">
 <link rel="manifest" href="/static/manifest.json">
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
@@ -408,11 +408,12 @@ export default async function (app: FastifyInstance) {
 
 <h2>1. Paste content</h2>
 <div class="row">
-  <label>Mind:</label>
-  <select id="mind-select">
+  <label for="mind-select">Mind:</label>
+  <select id="mind-select" aria-label="Select mind">
     ${mindOptions}
   </select>
-  <select id="format">
+  <label for="format-select" class="sr-only" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0">Format</label>
+  <select id="format-select" aria-label="Import format">
     <option value="zai">z.ai (HTML Export)</option>
     <option value="text">Text (Human:/Agent:)</option>
     <option value="html">HTML (generic)</option>
@@ -438,7 +439,7 @@ export default async function (app: FastifyInstance) {
 <script>
   var fileInput = document.getElementById('file-input');
   var contentEl = document.getElementById('content');
-  var formatEl = document.getElementById('format');
+  var formatEl = document.getElementById('format-select');
   var mindSelect = document.getElementById('mind-select');
   var previewEl = document.getElementById('preview');
   var resultEl = document.getElementById('result');

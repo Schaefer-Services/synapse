@@ -45,34 +45,36 @@ export default async function (app: FastifyInstance) {
   .form-section { display: none; }
   .form-section.active { display: block; }
   .tab-row { display: flex; gap: 0; margin-bottom: 24px; border-bottom: 1px solid #232834; }
-  .tab { flex: 1; text-align: center; padding: 10px; color: #8b94a3; cursor: pointer; font-size: 0.9em; border-bottom: 2px solid transparent; }
+  .tab { flex: 1; text-align: center; padding: 10px; color: #8b94a3; cursor: pointer; font-size: 0.9em; border-bottom: 2px solid transparent; min-height: 44px; display: flex; align-items: center; justify-content: center; }
   .tab.active { color: #7c9cff; border-bottom-color: #7c9cff; }
+  .tab:focus-visible { outline: 2px solid #7c9cff; outline-offset: -2px; border-radius: 4px; }
 </style>
 </head>
 <body>
-<div class="modal-overlay">
+<a href="#login-section" class="sr-only" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0">Skip to login form</a>
+<div class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="auth-title">
 <div class="modal">
-  <h1>🧠 <span>Synapse</span></h1>
+  <h1 id="auth-title">🧠 <span>Synapse</span></h1>
   <p class="subtitle">Persistent memory for AI agents</p>
 
-  <div class="tab-row">
-    <div class="tab${initialTab === 'login' ? ' active' : ''}" onclick="switchTab('login')">Login</div>
-    <div class="tab${initialTab === 'register' ? ' active' : ''}" onclick="switchTab('register')">Register</div>
+  <div class="tab-row" role="tablist">
+    <div class="tab${initialTab === 'login' ? ' active' : ''}" role="tab" aria-selected="${initialTab === 'login'}" aria-controls="login-section" tabindex="0" onclick="switchTab('login')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();switchTab('login')}">Login</div>
+    <div class="tab${initialTab === 'register' ? ' active' : ''}" role="tab" aria-selected="${initialTab === 'register'}" aria-controls="register-section" tabindex="0" onclick="switchTab('register')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();switchTab('register')}">Register</div>
   </div>
 
-  <div id="error-msg" class="error-msg"></div>
-  <div id="success-msg" class="success-msg"></div>
+  <div id="error-msg" class="error-msg" role="alert" aria-live="assertive"></div>
+  <div id="success-msg" class="success-msg" role="status" aria-live="polite"></div>
 
   <!-- Login -->
-  <div id="login-section" class="form-section${initialTab === 'login' ? ' active' : ''}">
+  <div id="login-section" class="form-section${initialTab === 'login' ? ' active' : ''}" role="tabpanel" aria-labelledby="auth-title">
     <form id="login-form" onsubmit="return doLogin(event)">
       <div class="form-group">
-        <label>Email</label>
-        <input type="email" name="email" required autocomplete="email">
+        <label for="login-email">Email</label>
+        <input type="email" id="login-email" name="email" required autocomplete="email">
       </div>
       <div class="form-group">
-        <label>Password</label>
-        <input type="password" name="password" required autocomplete="current-password">
+        <label for="login-password">Password</label>
+        <input type="password" id="login-password" name="password" required autocomplete="current-password">
       </div>
       <button type="submit" class="btn-primary">Login</button>
     </form>
@@ -80,31 +82,31 @@ export default async function (app: FastifyInstance) {
   </div>
 
   <!-- Register -->
-  <div id="register-section" class="form-section${initialTab === 'register' ? ' active' : ''}">
+  <div id="register-section" class="form-section${initialTab === 'register' ? ' active' : ''}" role="tabpanel" aria-labelledby="auth-title">
     <form id="register-form" onsubmit="return doRegister(event)">
       <div class="form-group">
-        <label>Email</label>
-        <input type="email" name="email" required autocomplete="email">
+        <label for="reg-email">Email</label>
+        <input type="email" id="reg-email" name="email" required autocomplete="email">
       </div>
       <div class="form-group">
-        <label>Display Name (optional)</label>
-        <input type="text" name="display_name">
+        <label for="reg-display">Display Name (optional)</label>
+        <input type="text" id="reg-display" name="display_name">
       </div>
       <div class="form-group">
-        <label>Password (min 6 chars)</label>
-        <input type="password" name="password" required minlength="6" autocomplete="new-password">
+        <label for="reg-password">Password (min 6 chars)</label>
+        <input type="password" id="reg-password" name="password" required minlength="6" autocomplete="new-password">
       </div>
       <button type="submit" class="btn-primary">Create Account</button>
     </form>
   </div>
 
   <!-- Forgot Password -->
-  <div id="forgot-section" class="form-section${initialTab === 'forgot' ? ' active' : ''}">
+  <div id="forgot-section" class="form-section${initialTab === 'forgot' ? ' active' : ''}" role="tabpanel" aria-labelledby="auth-title">
     ${!smtpOk ? '<div class="error-msg" style="display:block">⚠️ SMTP not configured. Password reset unavailable.</div>' : ''}
     <form id="forgot-form" onsubmit="return doForgot(event)">
       <div class="form-group">
-        <label>Email</label>
-        <input type="email" name="email" required>
+        <label for="forgot-email">Email</label>
+        <input type="email" id="forgot-email" name="email" required autocomplete="email">
       </div>
       <button type="submit" class="btn-primary" ${!smtpOk ? 'disabled' : ''}>Send Reset Link</button>
     </form>
@@ -127,22 +129,38 @@ export default async function (app: FastifyInstance) {
     }
   })();
 
+  // Move focus into the dialog on page load for screen readers and keyboard users
+  (function() {
+    var dialog = document.querySelector('[role="dialog"]');
+    if (dialog) dialog.setAttribute('tabindex', '-1');
+    var firstInput = dialog ? dialog.querySelector('input:not([type="hidden"])') : null;
+    if (firstInput) firstInput.focus(); else if (dialog) dialog.focus();
+  })();
+
   function switchTab(tab) {
-    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.tab').forEach(t => { t.classList.remove('active'); t.setAttribute('aria-selected', 'false'); });
     document.querySelectorAll('.form-section').forEach(s => s.classList.remove('active'));
+    var focusTarget = null;
     if (tab === 'login') {
       document.querySelector('.tab-row').style.display = 'flex';
       document.getElementById('login-section').classList.add('active');
-      document.querySelectorAll('.tab')[0].classList.add('active');
+      const tab0 = document.querySelectorAll('.tab')[0];
+      tab0.classList.add('active');
+      tab0.setAttribute('aria-selected', 'true');
+      focusTarget = document.getElementById('login-email');
     } else if (tab === 'register') {
       document.querySelector('.tab-row').style.display = 'flex';
       document.getElementById('register-section').classList.add('active');
-      document.querySelectorAll('.tab')[1].classList.add('active');
+      const tab1 = document.querySelectorAll('.tab')[1];
+      tab1.classList.add('active');
+      tab1.setAttribute('aria-selected', 'true');
+      focusTarget = document.getElementById('reg-email');
     } else if (tab === 'forgot') {
       document.querySelector('.tab-row').style.display = 'none';
       document.getElementById('forgot-section').classList.add('active');
+      focusTarget = document.getElementById('forgot-email');
     }
-    hideMsg();
+    if (focusTarget) focusTarget.focus();
   }
 
   function showError(msg) {

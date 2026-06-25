@@ -1,11 +1,17 @@
 import type { FastifyInstance } from 'fastify';
-import { detectLang } from '../lib/i18n.js';
+import { detectLang, LANGUAGES } from '../lib/i18n.js';
 
-const HELP_HTML = `<!doctype html>
-<html lang="en">
+function buildHelpHtml(lang: string, dir: string): string { return `<!doctype html>
+<html lang="${lang}" dir="${dir}">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0c10">
+<link rel="manifest" href="/static/manifest.json">
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.svg">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <title>🧠 Synapse API · Help</title>
 <style>
   :root { --bg:#0a0c10; --fg:#e6e9ef; --muted:#8b94a3; --acc:#7c9cff; --acc2:#4ade80; --warn:#fbbf24; --err:#f87171; --code:#141923; }
@@ -401,7 +407,7 @@ The <code>?key=</code> parameter works on ALL endpoints. In <code>/memory/store<
 </p>
 
 </body>
-</html>`;
+</html>`; }
 
 const HELP_TEXT = `# Synapse Memory API - Help
 
@@ -848,6 +854,8 @@ export default async function (app: FastifyInstance) {
     if (req.query?.format === 'text') {
       return reply.type('text/plain').send(HELP_TEXT);
     }
-    reply.type('text/html').send(HELP_HTML);
+    const lang = detectLang(req);
+    const dir = LANGUAGES[lang]?._rtl ? 'rtl' : 'ltr';
+    reply.type('text/html').send(buildHelpHtml(lang, dir));
   });
 }
