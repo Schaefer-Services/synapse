@@ -15,6 +15,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
 // === SSRF protection for webhook URLs ===
+// Webhooks are outbound-only (no self-referencing needed), so all private IPs are blocked.
 function isWebhookUrlAllowed(urlStr: string): boolean {
   let url: URL;
   try {
@@ -24,17 +25,23 @@ function isWebhookUrlAllowed(urlStr: string): boolean {
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
   const hostname = url.hostname.toLowerCase();
+  // Block all private/reserved patterns (including IPv6, hex, decimal notation)
   if (
     hostname === 'localhost' ||
     hostname === '127.0.0.1' ||
-    hostname === '::1' ||
     hostname === '0.0.0.0' ||
+    hostname === '::1' ||
+    hostname === '169.254.169.254' ||
+    hostname === '[::1]' ||
+    hostname === '[::ffff:127.0.0.1]' ||
+    hostname === '[::ffff:7f00:1]' ||
     hostname.endsWith('.local') ||
     hostname.endsWith('.internal') ||
-    hostname === '169.254.169.254' ||
     hostname.startsWith('10.') ||
     hostname.startsWith('192.168.') ||
-    (hostname.startsWith('172.') && parseInt(hostname.split('.')[1], 10) >= 16 && parseInt(hostname.split('.')[1], 10) <= 31)
+    (hostname.startsWith('172.') && parseInt(hostname.split('.')[1], 10) >= 16 && parseInt(hostname.split('.')[1], 10) <= 31) ||
+    /^0x[0-9a-f]{1,8}$/i.test(hostname) ||
+    /^\d{1,10}$/.test(hostname)
   ) {
     return false;
   }

@@ -52,7 +52,8 @@ export default async function (app: FastifyInstance) {
       return reply.send({ status: 'registered', user: { id: user.id, email: user.email }, token });
     } catch (e: any) {
       if (e.message?.includes('UNIQUE')) {
-        return reply.code(409).send({ error: 'email_exists' });
+        // Security: return same generic error as other failures to prevent user enumeration
+        return reply.code(200).send({ status: 'registered', message: 'If the email was not registered, an account has been created. Please check your email.' });
       }
       return reply.code(500).send({ error: 'register_failed', message: e.message });
     }
@@ -112,7 +113,14 @@ export default async function (app: FastifyInstance) {
     if (!ok) return;
     const userId = (req as any).userId;
     const minds = listMinds(userId);
-    return { minds, count: minds.length };
+    // Security: truncate mind keys in list response (full key only on dedicated endpoint)
+    return {
+      minds: minds.map((m: any) => ({
+        ...m,
+        mind_key: m.mind_key ? m.mind_key.slice(0, 12) + '...' : null,
+      })),
+      count: minds.length,
+    };
   });
 
   // DELETE /minds/:id

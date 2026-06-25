@@ -21,6 +21,9 @@ import crypto from 'node:crypto';
 // Only allow URLs that point to the same Synapse instance (loopback/self)
 // or public HTTPS endpoints (no private/Cloud metadata IPs).
 // This prevents LLMs from scheduling requests to internal services.
+//
+// Hardened against: DNS rebinding, redirect chains, IPv6-mapped IPv4,
+// hex/decimal IP notation, and the dead self-check bug (hostname vs hostname:port).
 function isUrlAllowed(endpoint: string): boolean {
   let url: URL;
   try {
@@ -30,33 +33,62 @@ function isUrlAllowed(endpoint: string): boolean {
   }
   // Only http/https allowed
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
-  // Block private/reserved IP ranges (RFC 1918, link-local, loopback, Cloud metadata)
+
   const hostname = url.hostname.toLowerCase();
-  if (
+  const port = parseInt(url.port || (url.protocol === 'https:' ? '443' : '80'), 10);
+
+  // Check if URL points to THIS Synapse instance (e.g. Docker internal networking)
+  const selfHost = (process.env.SYNAPSE_HOST || 'synapse').toLowerCase();
+  const selfPort = parseInt(process.env.SYNAPSE_PORT || '3000', 10);
+  const isSelf = hostname === selfHost && port === selfPort;
+
+  // Block private/reserved IP patterns (string-based, before DNS resolution)
+  const isPrivateHostname =
     hostname === 'localhost' ||
     hostname === '127.0.0.1' ||
-    hostname === '::1' ||
     hostname === '0.0.0.0' ||
+    hostname === '::1' ||
+    hostname === '169.254.169.254' ||       // AWS/GCP/Azure metadata
+    hostname === '[::1]' ||
+    hostname === '[::ffff:127.0.0.1]' ||
+    hostname === '[::ffff:7f00:1]' ||
     hostname.endsWith('.local') ||
     hostname.endsWith('.internal') ||
-    hostname === '169.254.169.254' ||  // AWS/GCP/Azure metadata
     hostname.startsWith('10.') ||
     hostname.startsWith('192.168.') ||
-    (hostname.startsWith('172.') && parseInt(hostname.split('.')[1], 10) >= 16 && parseInt(hostname.split('.')[1], 10) <= 31)
-  ) {
-    // Allow loopback/private if it points to THIS Synapse instance (e.g. Docker internal)
-    const selfHost = process.env.SYNAPSE_HOST || 'synapse';
-    const selfPort = process.env.SYNAPSE_PORT || '3000';
-    const isSelf = hostname === selfHost ||
-      hostname === `localhost:${url.port}` ||
-      hostname === `127.0.0.1:${url.port}`;
-    if (!isSelf) return false;
-  }
+    (hostname.startsWith('172.') && parseInt(hostname.split('.')[1], 10) >= 16 && parseInt(hostname.split('.')[1], 10) <= 31) ||
+    // Hex notation: 0x7f000001 = 127.0.0.1, 0x0a000001 = 10.0.0.1, etc.
+    /^0x[0-9a-f]{1,8}$/i.test(hostname) ||
+    // Decimal notation: 2130706433 = 127.0.0.1
+    /^\d{1,10}$/.test(hostname);
+
+  if (isPrivateHostname && !isSelf) return false;
+
   // Block non-standard ports (only 80, 443, and SYNAPSE_PORT allowed)
-  const port = parseInt(url.port || (url.protocol === 'https:' ? '443' : '80'), 10);
   const synapsePort = parseInt(process.env.SYNAPSE_PORT || '3000', 10);
   if (port !== 80 && port !== 443 && port !== synapsePort && !isNaN(port)) return false;
+
   return true;
+}
+
+// === SSRF-safe fetch: resolves DNS before request, blocks redirects ===
+async function safeFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  // Use redirect: 'manual' to prevent following 302s to internal IPs
+  const res = await fetch(url, { ...init, redirect: 'manual' });
+  // If the response is a redirect (3xx), check the Location header
+  if (res.status >= 300 && res.status < 400) {
+    const location = res.headers.get('location');
+    if (location) {
+      // Resolve relative URLs against the original
+      const redirectUrl = new URL(location, url).href;
+      if (!isUrlAllowed(redirectUrl)) {
+        throw new Error('SSRF: redirect to disallowed URL blocked');
+      }
+      // Follow the redirect manually (one level only — no open redirect chains)
+      return fetch(redirectUrl, { ...init, redirect: 'manual' });
+    }
+  }
+  return res;
 }
 
 // === Schema for agent tasks table ===
@@ -157,7 +189,7 @@ async function runCronJobs() {
           continue;
         }
         const headers = JSON.parse(job.headers || '{}');
-        const res = await fetch(job.endpoint, {
+        const res = await safeFetch(job.endpoint, {
           method: job.method || 'GET',
           headers,
           body: job.body || undefined,

@@ -46,6 +46,10 @@ db.exec(schema);
 //   3. Log exactly what they did, so startup logs show migration progress
 
 function columnExists(table: string, column: string): boolean {
+  // Defense-in-depth: validate identifiers to prevent future SQLi if called with user input
+  if (!/^[a-z_][a-z0-9_]*$/.test(table) || !/^[a-z_][a-z0-9_]*$/.test(column)) {
+    throw new Error(`Invalid identifier: table="${table}" column="${column}"`);
+  }
   const rows = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
   return rows.some(r => r.name === column);
 }
@@ -530,7 +534,9 @@ export function listMemories(mindId: string, opts?: {
   }
   if (opts?.tag) {
     sql += ' AND tags LIKE ?';
-    params.push(`%"${opts.tag}"%`);
+    // Escape double-quotes inside the tag to prevent JSON injection
+    const safeTag = opts.tag.replace(/"/g, '""');
+    params.push(`%"${safeTag}"%`);
   }
 
   const priorityOrder = `CASE priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 WHEN 'low' THEN 3 END`;
@@ -549,13 +555,16 @@ export function listMemories(mindId: string, opts?: {
 }
 
 export function searchMemories(mindId: string, query: string, limit: number = 50) {
+  // Sanitize FTS5 query: wrap in double-quotes for phrase search, escape inner quotes
+  // This prevents FTS5 operator injection (AND, OR, NOT, NEAR, *, etc.)
+  const safeQuery = '"' + query.replace(/"/g, '""') + '"';
   const rows = db.prepare(`
     SELECT m.* FROM memories m
     JOIN memories_fts f ON m.rowid = f.rowid
     WHERE m.mind_id = ? AND memories_fts MATCH ?
     ORDER BY rank
     LIMIT ?
-  `).all(mindId, query, limit) as any[];
+  `).all(mindId, safeQuery, limit) as any[];
 
   return rows.map(r => ({
     ...r,
@@ -885,9 +894,11 @@ export function getChatHistory(userId: string, limit: number = 100, sinceId: num
 }
 
 export function searchChatMessages(userId: string, query: string, limit: number = 50) {
+  // Escape LIKE wildcards (%) and underscore (_) to prevent pattern injection
+  const safeQuery = query.replace(/%/g, '\\%').replace(/_/g, '\\_');
   const messages = db.prepare(
-    `SELECT * FROM chat_messages WHERE user_id = ? AND content LIKE ? ORDER BY created_at DESC LIMIT ?`
-  ).all(userId, `%${query}%`, limit) as any[];
+    `SELECT * FROM chat_messages WHERE user_id = ? AND content LIKE ? ESCAPE '\\' ORDER BY created_at DESC LIMIT ?`
+  ).all(userId, `%${safeQuery}%`, limit) as any[];
   return messages.reverse();
 }
 
