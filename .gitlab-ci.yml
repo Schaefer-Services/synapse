@@ -1,3 +1,22 @@
 # =============================================================================
 # Synapse – LLM Memory API
 # CI pipeline using universal master.yml template + Docker Swarm deploy
+
+
+read_stack:
+  stage: migrate
+  image: python:3.12-slim
+  tags:
+    - linux
+    - docker
+  needs: []
+  when: manual
+  allow_failure: true
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq openssh-client
+    - eval 
+    - cp "" /tmp/key && echo "" >> /tmp/key && chmod 600 /tmp/key
+    - ssh-add /tmp/key && rm /tmp/key
+    - ssh-keyscan vps1.schaefer.zone >> ~/.ssh/known_hosts 2>/dev/null
+  script:
+    - ssh root@vps1.schaefer.zone "cat '/mnt/rackstationms/projects/docker-swarm_files/cl01.schaefer.zone/stack-file_schaefer.yml'"
