@@ -2,10 +2,12 @@
 # Synapse – LLM Memory API
 # CI pipeline using universal master.yml template + Docker Swarm deploy
 
-
-read_stack:
-  stage: migrate
-  image: python:3.12-slim
+# ============================================================
+# One-shot: update_config start-first in stack-file_schaefer.yml
+# ============================================================
+update_stack_start_first:
+  stage: deploy
+  image: alpine:latest
   tags:
     - linux
     - docker
@@ -13,10 +15,25 @@ read_stack:
   when: manual
   allow_failure: true
   before_script:
-    - apt-get update -qq && apt-get install -y -qq openssh-client
-    - eval 
-    - cp "" /tmp/key && echo "" >> /tmp/key && chmod 600 /tmp/key
-    - ssh-add /tmp/key && rm /tmp/key
+    - apk add --no-cache openssh-client
+    - eval $(ssh-agent -s)
+    - cp "$VPS1_SSH_KEY" /tmp/deploy_key
+    - echo "" >> /tmp/deploy_key
+    - chmod 600 /tmp/deploy_key
+    - ssh-add /tmp/deploy_key
+    - rm -f /tmp/deploy_key
+    - mkdir -p ~/.ssh && chmod 700 ~/.ssh
     - ssh-keyscan vps1.schaefer.zone >> ~/.ssh/known_hosts 2>/dev/null
   script:
-    - ssh root@vps1.schaefer.zone "cat '/mnt/rackstationms/projects/docker-swarm_files/cl01.schaefer.zone/stack-file_schaefer.yml'"
+    - |
+      ssh -o StrictHostKeyChecking=no root@vps1.schaefer.zone '
+        FILE="/mnt/rackstationms/projects/docker-swarm_files/cl01.schaefer.zone/stack-file_schaefer.yml"
+        echo "=== Aktueller update_config Block ==="
+        grep -A5 "update_config" "$FILE" || echo "(kein update_config gefunden)"
+        echo ""
+        echo "=== Inhalt memory-api Service Block ==="
+        grep -A20 "memory-api:" "$FILE" | head -25
+        echo ""
+        echo "=== Alle Services ==="
+        grep "^  [a-z]" "$FILE"
+      '
