@@ -55,7 +55,7 @@ async function checkOllama(): Promise<boolean> {
 checkOllama();
 
 // Re-check every 5 minutes in case Ollama comes online later
-setInterval(() => { ollamaEnabled = null; }, 5 * 60 * 1000);
+setInterval(() => { ollamaEnabled = null; }, 5 * 60 * 1000).unref();
 
 export interface EmbeddingResult {
   embedding: Float32Array;

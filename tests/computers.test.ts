@@ -5,7 +5,7 @@ import {
   createInstallCode, redeemInstallCode,
   listComputers, getComputer, deleteComputer, disableComputer,
   createCommand, listCommands, getCommand,
-  postCommandResult, pollCommands,
+  postCommandResult, pollCommandsAsync,
   VALID_COMMAND_TYPES,
 } from '../src/db/index.js';
 
@@ -153,7 +153,7 @@ describe('Computer commands', () => {
     expect(() => createCommand(userId, 'nonexistent-comp', 'screenshot', {})).toThrow();
   });
 
-  it('polls pending commands and marks them as running', () => {
+  it('polls pending commands and marks them as running', async () => {
     // Use a fresh computer so we don't pick up commands from other tests
     const code = createInstallCode(userId);
     const { computer_id } = redeemInstallCode(code.code, {
@@ -162,9 +162,8 @@ describe('Computer commands', () => {
     createCommand(userId, computer_id, 'screenshot', { region: 'fullscreen' });
     createCommand(userId, computer_id, 'click', { x: 100, y: 200 });
 
-    // pollCommands(computerId, waitSeconds) — with waitSeconds=1, the loop
-    // runs at least once (deadline = now + 1000ms).
-    const polled = pollCommands(computer_id, 1);
+    // pollCommandsAsync with minimal wait — one loop iteration to find pending commands
+    const polled = await pollCommandsAsync(computer_id, 0.01);
     expect(polled.length).toBe(2);
     // After polling, the records in DB should be marked as 'running'
     const cmds = listCommands(userId, computer_id);
@@ -172,17 +171,17 @@ describe('Computer commands', () => {
     expect(ourCmds.length).toBe(2);
   });
 
-  it('returns empty when no pending commands', () => {
+  it('returns empty when no pending commands', async () => {
     // Fresh computer, no commands yet
     const code = createInstallCode(userId);
     const { computer_id } = redeemInstallCode(code.code, {
       name: 'empty-poll', platform: 'linux', platform_release: '6.0', python: '3.12',
     })!;
-    const polled = pollCommands(computer_id, 1);
+    const polled = await pollCommandsAsync(computer_id, 0.01);
     expect(polled.length).toBe(0);
   });
 
-  it('posts a command result', () => {
+  it('posts a command result', async () => {
     // Fresh computer, single command
     const code = createInstallCode(userId);
     const { computer_id } = redeemInstallCode(code.code, {
@@ -190,7 +189,7 @@ describe('Computer commands', () => {
     })!;
     const cmd = createCommand(userId, computer_id, 'screenshot', {});
     // Poll to mark as running first
-    pollCommands(computer_id, 1);
+    await pollCommandsAsync(computer_id, 0.01);
     const ok = postCommandResult(computer_id, cmd.id, { ok: true, data: 'base64...' });
     expect(ok).toBe(true);
 

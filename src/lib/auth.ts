@@ -98,7 +98,7 @@ setInterval(() => {
   for (const [id, entry] of bearerRateLimit) {
     if (now > entry.resetAt) bearerRateLimit.delete(id);
   }
-}, 300_000);
+}, 300_000).unref();
 
 // Auth via JWT (for human users / admin)
 export async function requireUser(req: FastifyRequest, reply: FastifyReply): Promise<boolean> {

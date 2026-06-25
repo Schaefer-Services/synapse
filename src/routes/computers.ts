@@ -28,7 +28,6 @@ import db, {
   deleteComputer,
   disableComputer,
   createCommand,
-  pollCommands,
   pollCommandsAsync,
   postCommandResult,
   listCommands,
@@ -57,6 +56,14 @@ const COMMAND_TIMEOUT_MS = 30_000; // wait max 30s for command result
 const computerRegRateLimit = new Map<string, { count: number; resetAt: number }>();
 const COMPUTER_REG_LIMIT = 5;       // max registrations per window
 const COMPUTER_REG_WINDOW = 60_000; // 1 minute window
+
+// Evict expired rate-limit entries every 5 minutes (prevent unbounded growth)
+setInterval(() => {
+  const now = Date.now();
+  for (const [key, entry] of computerRegRateLimit) {
+    if (now >= entry.resetAt) computerRegRateLimit.delete(key);
+  }
+}, 300_000).unref();
 
 export default async function computerRoutes(app: FastifyInstance) {
   // ---------------------------------------------------------------------------

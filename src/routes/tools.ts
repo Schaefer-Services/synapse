@@ -210,7 +210,7 @@ async function runCronJobs() {
 }
 
 // Start cron runner (every 10 seconds)
-setInterval(runCronJobs, 10_000);
+setInterval(runCronJobs, 10_000).unref();
 
 const CronSchema = z.object({
   name: z.string().min(1).max(100),

@@ -26,6 +26,15 @@ import { detectLang, t, LANGUAGES } from '../lib/i18n.js';
 // In-memory heartbeat tracker (last poll time per mind)
 const heartbeats = new Map<string, number>(); // mind_id → epoch seconds
 
+// Evict stale heartbeat entries every 5 minutes (prevent unbounded memory growth)
+const HEARTBEAT_TTL = 300; // 5 minutes in seconds
+setInterval(() => {
+  const cutoff = Math.floor(Date.now() / 1000) - HEARTBEAT_TTL;
+  for (const [key, ts] of heartbeats) {
+    if (ts < cutoff) heartbeats.delete(key);
+  }
+}, 300_000).unref();
+
 const SendSchema = z.object({
   content: z.string().min(1).max(10000),
   reply_to_id: z.number().int().positive().optional(),

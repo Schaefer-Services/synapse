@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Performance
+
+#### Cycle E — Performance & Architecture (2026-06-26)
+
+**Planned (documented before implementation per CHANGELOG-First rule):**
+- E-1: Remove dead `pollCommands` (sync) with `Atomics.wait` — catastrophic event loop freeze if ever called from request handler
+- E-2: Add eviction to `heartbeats` Map — unbounded memory growth on every chat poll
+- E-3: Document async bcrypt conversion as architecture task (6 sync bcrypt calls block event loop 100-250ms each)
+- E-4: Add LIMIT to `semanticSearch` embedding join query
+- E-5: Add LIMIT to `/mind/export` queries
+- E-6: Add 10 composite indexes for better query coverage, drop 4 redundant indexes
+- E-8: Add cleanup interval to `computerRegRateLimit` Map
+- E-10: Replace string concatenation with Array.join() in `recallAsPrompt`
+- E-11: Add `.unref()` to 4 server-side `setInterval` calls
+
 ### Security
 
 #### Cycle D — Security Audit (2026-06-26)

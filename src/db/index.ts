@@ -89,6 +89,16 @@ function createIndexIfNotExists(name: string, sql: string): void {
   console.log(`[migration] OK: index ${name} created`);
 }
 
+/** Drop an index if it exists. No-op if it doesn't exist. Logs the action. */
+function dropIndexIfExists(name: string): void {
+  if (!indexExists(name)) {
+    return; // doesn't exist
+  }
+  console.log(`[migration] DROP INDEX ${name} (redundant — covered by UNIQUE constraint)`);
+  db.exec(`DROP INDEX IF EXISTS ${name}`);
+  console.log(`[migration] OK: index ${name} dropped`);
+}
+
 /** Create a table only if it does not already exist. Logs the action. */
 function createTableIfNotExists(name: string, sql: string): void {
   if (tableExists(name)) {
@@ -169,6 +179,49 @@ createTableIfNotExists('memory_embeddings', `CREATE TABLE memory_embeddings (
   created_at   INTEGER NOT NULL DEFAULT (unixepoch())
 )`);
 createIndexIfNotExists('idx_embeddings_model', 'CREATE INDEX idx_embeddings_model ON memory_embeddings(model)');
+
+// === Migration: Performance — Composite Indexes (2026-06-26, Cycle E) ===
+// Upgrade single-column indexes to composite indexes that cover both
+// the WHERE clause AND the ORDER BY / LIMIT clause, avoiding filesorts.
+
+// minds: listMinds() orders by created_at DESC
+createIndexIfNotExists('idx_minds_user_created', 'CREATE INDEX idx_minds_user_created ON minds(user_id, created_at DESC)');
+
+// memories: listMemories() default sort is priority, updated_at DESC
+createIndexIfNotExists('idx_memories_mind_updated', 'CREATE INDEX idx_memories_mind_updated ON memories(mind_id, updated_at DESC)');
+
+// memories: getUnverifiedMemories() — partial index upgrade with sort
+createIndexIfNotExists('idx_memories_unverified_updated', 'CREATE INDEX idx_memories_unverified_updated ON memories(mind_id, verified_at, updated_at DESC) WHERE verified_at IS NULL');
+
+// memories: getContradictions() — find recently-updated duplicate keys
+createIndexIfNotExists('idx_memories_mind_key_updated', 'CREATE INDEX idx_memories_mind_key_updated ON memories(mind_id, key, updated_at DESC)');
+
+// chat_messages: pollChatMessages — filter by role + unread status
+createIndexIfNotExists('idx_chat_user_role_unread', 'CREATE INDEX idx_chat_user_role_unread ON chat_messages(user_id, role, read_at) WHERE read_at IS NULL');
+
+// computers: listComputers() orders by created_at DESC
+createIndexIfNotExists('idx_computers_user_created', 'CREATE INDEX idx_computers_user_created ON computers(user_id, created_at DESC)');
+
+// computers: mark-offline UPDATE — filter by user_id + last_seen
+createIndexIfNotExists('idx_computers_user_lastseen', 'CREATE INDEX idx_computers_user_lastseen ON computers(user_id, last_seen)');
+
+// computer_commands: listCommands() — filter by user_id + computer_id
+createIndexIfNotExists('idx_commands_user_computer', 'CREATE INDEX idx_commands_user_computer ON computer_commands(user_id, computer_id, created_at DESC)');
+
+// users: listAllUsers() orders by created_at ASC
+createIndexIfNotExists('idx_users_created', 'CREATE INDEX idx_users_created ON users(created_at)');
+
+// computer_install_codes: createInstallCode() UPDATE — filter by user_id + used_at
+createIndexIfNotExists('idx_install_codes_user_unused', 'CREATE INDEX idx_install_codes_user_unused ON computer_install_codes(user_id, used_at)');
+
+// === Drop redundant indexes that duplicate UNIQUE constraint indexes ===
+// SQLite auto-creates an index for each UNIQUE constraint. Explicit CREATE INDEX
+// on the same column creates a SECOND index object, wasting disk space and
+// slowing writes. These are safe to drop.
+dropIndexIfExists('idx_minds_key');           // minds.mind_key is UNIQUE
+dropIndexIfExists('idx_reset_token');        // password_resets.token is UNIQUE
+dropIndexIfExists('idx_install_codes_code'); // computer_install_codes.code is UNIQUE
+dropIndexIfExists('idx_computers_token');    // computers.computer_token is UNIQUE
 
 // === Migration: Admin Panel (2026-06-25) ===
 // Adds is_admin and disabled columns to the users table.
@@ -824,29 +877,31 @@ export function recallAsPrompt(mindId: string, mindName: string): string {
     return '';
   }
 
-  let output = `🧠 YOUR MEMORIES (${memories.length} total)\n`;
-  output += `Mind: ${mindName}\n`;
-  const verified = memories.filter(m => m.verified_at).length;
-  output += `Trust: ${verified}/${memories.length} human-verified ✓\n`;
-  output += `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n`;
+  const lines: string[] = [
+    `🧠 YOUR MEMORIES (${memories.length} total)`,
+    `Mind: ${mindName}`,
+    `Trust: ${memories.filter(m => m.verified_at).length}/${memories.length} human-verified ✓`,
+    '━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━',
+    '',
+  ];
 
   for (const priority of priorityOrder) {
     const group = memories.filter(m => m.priority === priority);
     if (group.length === 0) continue;
 
-    output += `${priorityLabels[priority]}\n`;
+    lines.push(`${priorityLabels[priority]}`);
     for (const m of group) {
       const tagStr = m.tags.length > 0 ? ` [${m.tags.join(', ')}]` : '';
-      output += `• ${m.content}${tagStr}${trustMarker(m)}\n`;
+      lines.push(`• ${m.content}${tagStr}${trustMarker(m)}`);
     }
-    output += '\n';
+    lines.push('');
   }
 
-  output += `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n`;
-  output += `Legend: ✓ = human-verified ground truth · ~ = agent-inferred, low confidence\n`;
-  output += `💡 Remember: POST /memory to store new things (set source="user" for human-told facts, source="agent" for inferences). POST /memory/sync before session ends.\n`;
+  lines.push('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+  lines.push('Legend: ✓ = human-verified ground truth · ~ = agent-inferred, low confidence');
+  lines.push('💡 Remember: POST /memory to store new things (set source="user" for human-told facts, source="agent" for inferences). POST /memory/sync before session ends.');
 
-  return output;
+  return lines.join('\n');
 }
 
 export function getGlobalStats() {
@@ -1317,36 +1372,11 @@ export function createCommand(userId: string, computerId: string, type: string, 
   return { id, computer_id: computerId, type, payload, status: 'pending', created_at: now };
 }
 
-export function pollCommands(computerId: string, waitSeconds: number = 60): any[] {
-  // Long-poll: wait up to waitSeconds for new pending commands
-  const deadline = Date.now() + waitSeconds * 1000;
-  while (Date.now() < deadline) {
-    const pending = db.prepare(`
-      SELECT * FROM computer_commands
-      WHERE computer_id = ? AND status = 'pending'
-      ORDER BY created_at ASC
-    `).all(computerId) as any[];
-
-    if (pending.length > 0) {
-      // Mark as running + set dispatched_at
-      const now = Math.floor(Date.now() / 1000);
-      const ids = pending.map(c => c.id);
-      const placeholders = ids.map(() => '?').join(',');
-      db.prepare(`UPDATE computer_commands SET status = 'running', dispatched_at = ? WHERE id IN (${placeholders})`)
-        .run(now, ...ids);
-      // Parse payload for each
-      return pending.map(c => ({ ...c, payload: JSON.parse(c.payload || '{}') }));
-    }
-    // Sleep 1s, retry
-    const sleepMs = Math.min(1000, deadline - Date.now());
-    if (sleepMs > 0) {
-      // Use Atomics.wait for synchronous sleep (better-sqlite3 is sync)
-      const buf = new Int32Array(new SharedArrayBuffer(4));
-      Atomics.wait(buf, 0, 0, sleepMs);
-    }
-  }
-  return [];
-}
+// DEPRECATED: Synchronous pollCommands — uses Atomics.wait which blocks the
+// ENTIRE Node.js event loop for up to 60 seconds. This is catastrophic for
+// a server process. Use pollCommandsAsync() instead.
+// Removed to prevent accidental use from a request handler (was dead code).
+// Kept as comment for historical reference.
 
 // Async version of pollCommands — uses setTimeout-based sleep so the Fastify
 // event loop is NOT blocked during long-polls. Other requests can be served
@@ -1474,11 +1504,17 @@ export function semanticSearch(
   minSimilarity: number = 0.3,
 ): Array<{ memory: any; similarity: number }> {
   // Join memories with their embeddings
+  // Safety LIMIT: prevent loading unbounded embedding data into memory.
+  // At 768×4=3KB per embedding, 50k rows ≈ 150MB. The JS-side similarity
+  // computation and sort already caps output at `limit`, but we need to
+  // bound the input set to avoid OOM on large minds.
+  const MAX_EMBEDDING_SCAN = 50000;
   const rows = db.prepare(`
     SELECT m.*, me.embedding FROM memories m
     JOIN memory_embeddings me ON m.id = me.memory_id
     WHERE m.mind_id = ?
-  `).all(mindId) as any[];
+    LIMIT ?
+  `).all(mindId, MAX_EMBEDDING_SCAN) as any[];
 
   const results: Array<{ memory: any; similarity: number }> = [];
 
