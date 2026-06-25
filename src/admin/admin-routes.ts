@@ -168,13 +168,13 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
           <td class="muted">${fmtDate(u.created_at)}</td>
           <td>${statusBadge}</td>
           <td>
-            <a class="btn secondary" href="/admin/panel/impersonate/${encodeURIComponent(u.id)}" style="font-size:0.75em;padding:3px 8px" title="Log in as this user">🕵️ Impersonate</a>
+            <a class="btn secondary" href="/admin/panel/impersonate/${encodeURIComponent(u.id)}" title="Log in as this user">🕵️ Impersonate</a>
             ${u.disabled === 1
-              ? `<form method="POST" action="/admin/panel/users/${encodeURIComponent(u.id)}/enable" style="display:inline"><button type="submit" class="btn secondary" style="font-size:0.75em;padding:3px 8px">Enable</button></form>`
-              : `<form method="POST" action="/admin/panel/users/${encodeURIComponent(u.id)}/disable" style="display:inline" onsubmit="return confirm('Disable user ${escapeHtml(u.email)}? They will be logged out immediately.')"><button type="submit" class="btn secondary" style="font-size:0.75em;padding:3px 8px">Disable</button></form>`
+              ? `<form method="POST" action="/admin/panel/users/${encodeURIComponent(u.id)}/enable" style="display:inline"><button type="submit" class="btn secondary">Enable</button></form>`
+              : `<form method="POST" action="/admin/panel/users/${encodeURIComponent(u.id)}/disable" style="display:inline" onsubmit="return confirm('Disable user ${escapeHtml(u.email)}? They will be logged out immediately.')"><button type="submit" class="btn secondary">Disable</button></form>`
             }
             ${!isSelf
-              ? `<form method="POST" action="/admin/panel/users/${encodeURIComponent(u.id)}/delete" style="display:inline" onsubmit="return confirm('PERMANENTLY DELETE user ${escapeHtml(u.email)} and ALL their data? This cannot be undone.')"><button type="submit" class="danger" style="font-size:0.75em;padding:3px 8px">Delete</button></form>`
+              ? `<form method="POST" action="/admin/panel/users/${encodeURIComponent(u.id)}/delete" style="display:inline" onsubmit="return confirm('PERMANENTLY DELETE user ${escapeHtml(u.email)} and ALL their data? This cannot be undone.')"><button type="submit" class="danger">Delete</button></form>`
               : '<span class="muted" style="font-size:0.75em">(self)</span>'
             }
           </td>
@@ -305,8 +305,8 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
           <td class="muted">${fmtDate(m.created_at)}</td>
           <td class="muted">${fmtDate(m.last_access)}</td>
           <td>
-            <a class="btn secondary" href="/admin/panel/minds/${encodeURIComponent(m.id)}" style="font-size:0.75em;padding:3px 8px">View</a>
-            <a class="btn secondary" href="/admin/panel/minds/${encodeURIComponent(m.id)}/export" style="font-size:0.75em;padding:3px 8px">Export</a>
+            <a class="btn secondary" href="/admin/panel/minds/${encodeURIComponent(m.id)}">View</a>
+            <a class="btn secondary" href="/admin/panel/minds/${encodeURIComponent(m.id)}/export">Export</a>
           </td>
         </tr>
       `).join('');
@@ -325,8 +325,8 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
       </table>
       <h2>📥 Import Mind (JSON)</h2>
       <form method="POST" action="/admin/panel/minds/import" style="max-width:800px">
-        <p><label>Paste exported mind JSON here</label><textarea name="json" rows="10" placeholder='{"name":"...","description":"...","memories":[...]}' required></textarea></p>
-        <p><label>Owner user ID (the new mind will be owned by this user)</label><input type="text" name="user_id" required placeholder="UUID of the target user"></p>
+        <p><label for="admin-import-json">Paste exported mind JSON here</label><textarea id="admin-import-json" name="json" rows="10" placeholder='{"name":"...","description":"...","memories":[...]}' required></textarea></p>
+        <p><label for="admin-import-owner">Owner user ID (the new mind will be owned by this user)</label><input id="admin-import-owner" type="text" name="user_id" required placeholder="UUID of the target user"></p>
         <button type="submit">📥 Import as New Mind</button>
       </form>
       <p style="margin-top:16px"><a class="btn secondary" href="/admin/panel">← Back to Admin Panel</a></p>
@@ -385,7 +385,7 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
       </div>
       <h2>📥 Import Into This Mind</h2>
       <form method="POST" action="/admin/panel/minds/${encodeURIComponent(mind.id)}/import" style="max-width:800px">
-        <p><label>Paste memories JSON array here</label><textarea name="json" rows="8" placeholder='[{"category":"fact","content":"...","priority":"normal"}]' required></textarea></p>
+        <p><label for="admin-mem-import-json">Paste memories JSON array here</label><textarea id="admin-mem-import-json" name="json" rows="8" placeholder='[{"category":"fact","content":"...","priority":"normal"}]' required></textarea></p>
         <button type="submit">📥 Add Memories</button>
       </form>
       <h2>Memories (${memories.length})</h2>

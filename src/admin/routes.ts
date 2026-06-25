@@ -291,8 +291,8 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
       </div>
       <h2>${t(lang, 'dash.create_mind')}</h2>
       <form method="POST" action="/minds/new" style="max-width:500px">
-        <p><label>${t(lang, 'dash.name_label')}</label><input type="text" name="name" required></p>
-        <p><label>${t(lang, 'dash.desc_label')}</label><input type="text" name="description"></p>
+        <p><label for="a11y-dash.name-label-2">${t(lang, 'dash.name_label')}</label><input id="a11y-dash.name-label-2" type="text" name="name" required></p>
+        <p><label for="a11y-dash.desc-label-2">${t(lang, 'dash.desc_label')}</label><input id="a11y-dash.desc-label-2" type="text" name="description"></p>
         <button type="submit">${t(lang, 'dash.create_mind')}</button>
       </form>
     `, userId, lang, buildImpersonationBanner(req), isAdmin(userId)));
@@ -434,10 +434,10 @@ To search your memories:
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap">
               ${verifyBtn}
-              <a class="btn secondary" href="/memories/${m.id}/edit?mind=${mind.id}" style="font-size:0.75em;padding:3px 8px">${t(lang, 'common.edit')}</a>
+              <a class="btn secondary" href="/memories/${m.id}/edit?mind=${mind.id}">${t(lang, 'common.edit')}</a>
               <form method="POST" action="/memories/${m.id}/delete?mind=${mind.id}" style="display:inline"
                     onsubmit="return confirm(${JSON.stringify(t(lang, 'mem.delete_confirm'))})">
-                <button type="submit" class="danger" style="font-size:0.75em;padding:3px 8px">${t(lang, 'mem.del_button')}</button>
+                <button type="submit" class="danger">${t(lang, 'mem.del_button')}</button>
               </form>
             </div>
           </div>
@@ -448,18 +448,18 @@ To search your memories:
       }).join('')}
       <h2>${t(lang, 'mem.add_memory')}</h2>
       <form method="POST" action="/memories/new?mind=${mind.id}" style="max-width:600px">
-        <p><label>${t(lang, 'mem.category')}</label>
-          <select name="category">${CATEGORIES.map(c => `<option value="${c}">${c}</option>`).join('')}</select>
+        <p><label for="a11y-mem.category-1">${t(lang, 'mem.category')}</label>
+          <select id="a11y-mem.category-1" name="category">${CATEGORIES.map(c => `<option value="${c}">${c}</option>`).join('')}</select>
         </p>
-        <p><label>${t(lang, 'mem.key_optional')}</label><input type="text" name="key"></p>
-        <p><label>${t(lang, 'mem.content')}</label><textarea name="content" rows="3" required></textarea></p>
-        <p><label>${t(lang, 'mem.tags_comma')}</label><input type="text" name="tags" placeholder="${t(lang, 'mem.tags_placeholder')}"></p>
+        <p><label for="a11y-mem.key-optional-2">${t(lang, 'mem.key_optional')}</label><input id="a11y-mem.key-optional-2" type="text" name="key"></p>
+        <p><label for="a11y-mem.content-2">${t(lang, 'mem.content')}</label><textarea id="a11y-mem.content-2" name="content" rows="3" required></textarea></p>
+        <p><label for="a11y-mem.tags-comma-2">${t(lang, 'mem.tags_comma')}</label><input id="a11y-mem.tags-comma-2" type="text" name="tags" placeholder="${t(lang, 'mem.tags_placeholder')}"></p>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
-          <p><label>${t(lang, 'mem.priority')}</label>
-            <select name="priority">${PRIORITIES.map(p => `<option value="${p}">${p}</option>`).join('')}</select>
+          <p><label for="a11y-mem.priority-2">${t(lang, 'mem.priority')}</label>
+            <select id="a11y-mem.priority-2" name="priority">${PRIORITIES.map(p => `<option value="${p}">${p}</option>`).join('')}</select>
           </p>
-          <p><label>${t(lang, 'mem.source_label')}</label>
-            <select name="source">
+          <p><label for="a11y-mem.source-label-3">${t(lang, 'mem.source_label')}</label>
+            <select id="a11y-mem.source-label-3" name="source">
               ${SOURCES.map(s => `<option value="${s}" ${s === 'user' ? 'selected' : ''}>${s}${s === 'user' ? t(lang, 'mem.source_user_hint') : s === 'agent' ? t(lang, 'mem.source_agent_hint') : ''}</option>`).join('')}
             </select>
           </p>
@@ -512,13 +512,13 @@ To search your memories:
     return reply.type('text/html').send(shell(t(lang, 'mem.edit_memory'), `
       <h1>${t(lang, 'mem.edit_memory')}</h1>
       <form method="POST" action="/memories/${mem.id}/update?mind=${mind.id}" style="max-width:600px">
-        <p><label>${t(lang, 'mem.category')}</label>
-          <select name="category">${CATEGORIES.map(c => `<option value="${c}" ${mem.category === c ? 'selected' : ''}>${c}</option>`).join('')}</select>
+        <p><label for="a11y-mem.category-4">${t(lang, 'mem.category')}</label>
+          <select id="a11y-mem.category-4" name="category">${CATEGORIES.map(c => `<option value="${c}" ${mem.category === c ? 'selected' : ''}>${c}</option>`).join('')}</select>
         </p>
-        <p><label>${t(lang, 'mem.content')}</label><textarea name="content" rows="5" required>${escapeHtml(mem.content)}</textarea></p>
-        <p><label>${t(lang, 'mem.tags_comma')}</label><input type="text" name="tags" value="${escapeHtml(mem.tags.join(', '))}"></p>
-        <p><label>${t(lang, 'mem.priority')}</label>
-          <select name="priority">${PRIORITIES.map(p => `<option value="${p}" ${mem.priority === p ? 'selected' : ''}>${p}</option>`).join('')}</select>
+        <p><label for="a11y-mem.content-3">${t(lang, 'mem.content')}</label><textarea id="a11y-mem.content-3" name="content" rows="5" required>${escapeHtml(mem.content)}</textarea></p>
+        <p><label for="a11y-mem.tags-comma-3">${t(lang, 'mem.tags_comma')}</label><input id="a11y-mem.tags-comma-3" type="text" name="tags" value="${escapeHtml(mem.tags.join(', '))}"></p>
+        <p><label for="a11y-mem.priority-5">${t(lang, 'mem.priority')}</label>
+          <select id="a11y-mem.priority-5" name="priority">${PRIORITIES.map(p => `<option value="${p}" ${mem.priority === p ? 'selected' : ''}>${p}</option>`).join('')}</select>
         </p>
         <button type="submit">${t(lang, 'mem.update_button')}</button>
         <a class="btn secondary" href="/memories?mind=${mind.id}">${t(lang, 'common.cancel')}</a>
@@ -651,7 +651,7 @@ To search your memories:
         ${t(lang, 'verify.becomes_ground_truth')}
       </div>
       <form method="GET" action="/verify" style="margin-bottom:16px">
-        <select name="mind" style="width:auto" onchange="this.form.submit()">
+        <select name="mind" style="width:auto" aria-label="Mind" onchange="this.form.submit()">
           ${allMindsOption}
           ${mindSelect}
         </select>
@@ -753,8 +753,8 @@ To search your memories:
     return reply.type('text/html').send(shell(t(lang, 'audit.title'), `
       <h1>${t(lang, 'audit.title_with_name', { name: mind.name })}</h1>
       <form method="GET" action="/audit" style="display:flex;gap:10px;margin-bottom:16px">
-        <select name="mind" style="width:auto" onchange="this.form.submit()">${mindSelect}</select>
-        <select name="action" style="width:auto" onchange="this.form.submit()">
+        <select name="mind" style="width:auto" aria-label="Mind" onchange="this.form.submit()">${mindSelect}</select>
+        <select name="action" style="width:auto" aria-label="Action" onchange="this.form.submit()">
           <option value="">${t(lang, 'audit.all_actions')}</option>
           ${actionTypes.map(a => `<option value="${a}" ${actionFilter === a ? 'selected' : ''}>${a}</option>`).join('')}
         </select>
@@ -805,8 +805,8 @@ To search your memories:
       }).join('')}
       <h2>${t(lang, 'dash.create_mind')}</h2>
       <form method="POST" action="/minds/new" style="max-width:500px">
-        <p><label>${t(lang, 'minds.name')}</label><input type="text" name="name" required></p>
-        <p><label>${t(lang, 'minds.description')}</label><input type="text" name="description"></p>
+        <p><label for="a11y-minds.name-2">${t(lang, 'minds.name')}</label><input id="a11y-minds.name-2" type="text" name="name" required></p>
+        <p><label for="a11y-minds.description-2">${t(lang, 'minds.description')}</label><input id="a11y-minds.description-2" type="text" name="description"></p>
         <button type="submit">${t(lang, 'common.create')}</button>
       </form>
     `, userId, lang));
@@ -850,8 +850,8 @@ To search your memories:
         <h2>⚠️ ${t(lang, 'settings.danger_zone')}</h2>
         <p>${t(lang, 'settings.delete_account_desc')}</p>
         <form method="POST" action="/settings/delete-account" style="max-width:400px;margin-top:12px" onsubmit="return confirm(${JSON.stringify(t(lang, 'settings.delete_account_confirm'))})">
-          <p><label>${t(lang, 'settings.delete_account_password')}</label><input type="password" name="password" required></p>
-          <p><label>${t(lang, 'settings.delete_account_confirm')}</label><input type="text" name="confirm_text" required pattern="DELETE" placeholder="DELETE"></p>
+          <p><label for="a11y-settings.delete-account-passwo-2">${t(lang, 'settings.delete_account_password')}</label><input id="a11y-settings.delete-account-passwo-2" type="password" name="password" required></p>
+          <p><label for="a11y-settings.delete-account-confir-2">${t(lang, 'settings.delete_account_confirm')}</label><input id="a11y-settings.delete-account-confir-2" type="text" name="confirm_text" required pattern="DELETE" placeholder="DELETE"></p>
           <button type="submit" class="danger">${t(lang, 'settings.delete_account_btn')}</button>
         </form>
       </div>
@@ -997,13 +997,13 @@ To search your memories:
               <div class="muted" style="font-size:0.78em;margin-top:4px">${t(lang, 'tasks.created_label')} ${new Date(tk.created_at * 1000).toISOString().slice(0,16)}${tk.completed_at ? ' · ' + t(lang, 'tasks.completed_label') + ' ' + new Date(tk.completed_at * 1000).toISOString().slice(0,16) : ''}</div>
             </div>
             <div style="display:flex;gap:4px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end">
-              ${tk.status === 'pending' ? `<form method="POST" action="/tasks/${tk.id}/status?mind=${tk.mind_id}" style="display:inline"><input type="hidden" name="status" value="in_progress"><button type="submit" class="btn secondary" style="font-size:0.75em;padding:3px 8px">${t(lang, 'tasks.start')}</button></form>` : ''}
-              ${tk.status === 'in_progress' ? `<form method="POST" action="/tasks/${tk.id}/status?mind=${tk.mind_id}" style="display:inline"><input type="hidden" name="status" value="done"><button type="submit" style="font-size:0.75em;padding:3px 8px;background:#4ade80;color:#000">${t(lang, 'tasks.done')}</button></form>` : ''}
-              ${tk.status !== 'done' && tk.status !== 'cancelled' ? `<form method="POST" action="/tasks/${tk.id}/status?mind=${tk.mind_id}" style="display:inline"><input type="hidden" name="status" value="cancelled"><button type="submit" class="btn secondary" style="font-size:0.75em;padding:3px 8px">${t(lang, 'tasks.cancel')}</button></form>` : ''}
-              ${tk.status === 'done' || tk.status === 'cancelled' ? `<form method="POST" action="/tasks/${tk.id}/status?mind=${tk.mind_id}" style="display:inline"><input type="hidden" name="status" value="pending"><button type="submit" class="btn secondary" style="font-size:0.75em;padding:3px 8px">${t(lang, 'tasks.reopen')}</button></form>` : ''}
-              <a class="btn secondary" href="/tasks/${tk.id}/edit?mind=${tk.mind_id}" style="font-size:0.75em;padding:3px 8px">${t(lang, 'common.edit')}</a>
+              ${tk.status === 'pending' ? `<form method="POST" action="/tasks/${tk.id}/status?mind=${tk.mind_id}" style="display:inline"><input type="hidden" name="status" value="in_progress"><button type="submit" class="btn secondary">${t(lang, 'tasks.start')}</button></form>` : ''}
+              ${tk.status === 'in_progress' ? `<form method="POST" action="/tasks/${tk.id}/status?mind=${tk.mind_id}" style="display:inline"><input type="hidden" name="status" value="done"><button type="submit" style="background:#4ade80;color:#000">${t(lang, 'tasks.done')}</button></form>` : ''}
+              ${tk.status !== 'done' && tk.status !== 'cancelled' ? `<form method="POST" action="/tasks/${tk.id}/status?mind=${tk.mind_id}" style="display:inline"><input type="hidden" name="status" value="cancelled"><button type="submit" class="btn secondary">${t(lang, 'tasks.cancel')}</button></form>` : ''}
+              ${tk.status === 'done' || tk.status === 'cancelled' ? `<form method="POST" action="/tasks/${tk.id}/status?mind=${tk.mind_id}" style="display:inline"><input type="hidden" name="status" value="pending"><button type="submit" class="btn secondary">${t(lang, 'tasks.reopen')}</button></form>` : ''}
+              <a class="btn secondary" href="/tasks/${tk.id}/edit?mind=${tk.mind_id}">${t(lang, 'common.edit')}</a>
               <form method="POST" action="/tasks/${tk.id}/delete?mind=${tk.mind_id}" style="display:inline" onsubmit="return confirm(${JSON.stringify(t(lang, 'tasks.delete_confirm'))})">
-                <button type="submit" class="danger" style="font-size:0.75em;padding:3px 8px">${t(lang, 'tasks.del_button')}</button>
+                <button type="submit" class="danger">${t(lang, 'tasks.del_button')}</button>
               </form>
             </div>
           </div>
@@ -1035,18 +1035,18 @@ To search your memories:
       ${tasksHtml}
       <h2>${t(lang, 'tasks.add')}</h2>
       <form method="POST" action="/tasks/new?mind=${addTaskMindId}" style="max-width:600px">
-        <p><label>${t(lang, 'tasks.title_label')}</label><input type="text" name="title" required></p>
-        <p><label>${t(lang, 'tasks.description_optional')}</label><textarea name="description" rows="2"></textarea></p>
+        <p><label for="a11y-tasks.title-label-2">${t(lang, 'tasks.title_label')}</label><input id="a11y-tasks.title-label-2" type="text" name="title" required></p>
+        <p><label for="a11y-tasks.description-optional-2">${t(lang, 'tasks.description_optional')}</label><textarea id="a11y-tasks.description-optional-2" name="description" rows="2"></textarea></p>
         <div style="display:flex;gap:12px">
-          <div style="flex:1"><label>${t(lang, 'tasks.priority')}</label>
-            <select name="priority">
+          <div style="flex:1"><label for="a11y-tasks.priority-6">${t(lang, 'tasks.priority')}</label>
+            <select id="a11y-tasks.priority-6" name="priority">
               <option value="normal">${t(lang, 'tasks.priority_normal')}</option>
               <option value="critical">${t(lang, 'tasks.priority_critical')}</option>
               <option value="high">${t(lang, 'tasks.priority_high')}</option>
               <option value="low">${t(lang, 'tasks.priority_low')}</option>
             </select>
           </div>
-          <div style="flex:1"><label>${t(lang, 'tasks.due_date_optional')}</label><input type="date" name="due_date"></div>
+          <div style="flex:1"><label for="a11y-tasks.due-date-optional-2">${t(lang, 'tasks.due_date_optional')}</label><input id="a11y-tasks.due-date-optional-2" type="date" name="due_date"></div>
         </div>
         <p style="margin-top:12px"><button type="submit">${t(lang, 'tasks.create_task')}</button></p>
       </form>
@@ -1125,20 +1125,20 @@ To search your memories:
     return reply.type('text/html').send(shell(t(lang, 'tasks.edit_task_title'), `
       <h1>${t(lang, 'tasks.edit_task_title')}</h1>
       <form method="POST" action="/tasks/${task.id}/update?mind=${mind.id}" style="max-width:600px">
-        <p><label>${t(lang, 'tasks.title_label')}</label><input type="text" name="title" value="${escapeHtml(task.title)}" required></p>
-        <p><label>${t(lang, 'tasks.description')}</label><textarea name="description" rows="3">${escapeHtml(task.description || '')}</textarea></p>
+        <p><label for="a11y-tasks.title-label-3">${t(lang, 'tasks.title_label')}</label><input id="a11y-tasks.title-label-3" type="text" name="title" value="${escapeHtml(task.title)}" required></p>
+        <p><label for="a11y-tasks.description-2">${t(lang, 'tasks.description')}</label><textarea id="a11y-tasks.description-2" name="description" rows="3">${escapeHtml(task.description || '')}</textarea></p>
         <div style="display:flex;gap:12px">
-          <div style="flex:1"><label>${t(lang, 'tasks.priority')}</label>
-            <select name="priority">
+          <div style="flex:1"><label for="a11y-tasks.priority-7">${t(lang, 'tasks.priority')}</label>
+            <select id="a11y-tasks.priority-7" name="priority">
               ${['critical','high','normal','low'].map(p => `<option value="${p}" ${task.priority === p ? 'selected' : ''}>${priorityLabels[p]}</option>`).join('')}
             </select>
           </div>
-          <div style="flex:1"><label>${t(lang, 'tasks.status')}</label>
-            <select name="status">
+          <div style="flex:1"><label for="a11y-tasks.status-8">${t(lang, 'tasks.status')}</label>
+            <select id="a11y-tasks.status-8" name="status">
               ${['pending','in_progress','done','cancelled'].map(s => `<option value="${s}" ${task.status === s ? 'selected' : ''}>${statusLabels[s]}</option>`).join('')}
             </select>
           </div>
-          <div style="flex:1"><label>${t(lang, 'tasks.due_date_label')}</label><input type="date" name="due_date" value="${dueDate}"></div>
+          <div style="flex:1"><label for="a11y-tasks.due-date-label-2">${t(lang, 'tasks.due_date_label')}</label><input id="a11y-tasks.due-date-label-2" type="date" name="due_date" value="${dueDate}"></div>
         </div>
         <p style="margin-top:12px">
           <button type="submit">${t(lang, 'tasks.update_button')}</button>
@@ -1186,7 +1186,7 @@ To search your memories:
       <h1>${t(lang, 'forgot.title')}</h1>
       ${!smtpOk ? `<div class="card warn">${t(lang, 'forgot.smtp_warning')}</div>` : ''}
       <form method="POST" action="/forgot-password" style="max-width:400px">
-        <p><label>${t(lang, 'auth.email')}</label><input type="email" name="email" required></p>
+        <p><label for="a11y-auth.email-2">${t(lang, 'auth.email')}</label><input id="a11y-auth.email-2" type="email" name="email" required></p>
         <button type="submit" ${!smtpOk ? 'disabled' : ''}>${t(lang, 'forgot.send_reset_link')}</button>
       </form>
       <p class="muted" style="margin-top:14px"><a href="/login" style="color:var(--acc)">${t(lang, 'forgot.back_to_login')}</a></p>
@@ -1298,10 +1298,10 @@ To search your memories:
               <div class="muted" style="font-size:0.78em;margin-top:4px">${t(lang, 'mem.created_prefix')} ${new Date(s.created_at * 1000).toISOString().slice(0,16)} · ${t(lang, 'mem.updated_prefix')} ${new Date(s.updated_at * 1000).toISOString().slice(0,16)}</div>
             </div>
             <div style="display:flex;gap:4px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end">
-              <a class="btn secondary" href="/admin/scripts/${encodeURIComponent(s.name)}/edit" style="font-size:0.75em;padding:3px 8px">${t(lang, 'common.edit')}</a>
-              <a class="btn secondary" href="/admin/scripts/${encodeURIComponent(s.name)}/view" style="font-size:0.75em;padding:3px 8px">${t(lang, 'comp.view')}</a>
+              <a class="btn secondary" href="/admin/scripts/${encodeURIComponent(s.name)}/edit">${t(lang, 'common.edit')}</a>
+              <a class="btn secondary" href="/admin/scripts/${encodeURIComponent(s.name)}/view">${t(lang, 'comp.view')}</a>
               <form method="POST" action="/admin/scripts/${encodeURIComponent(s.name)}/delete" style="display:inline" onsubmit="return confirm(${JSON.stringify(t(lang, 'scripts.delete_confirm'))})">
-                <button type="submit" class="danger" style="font-size:0.75em;padding:3px 8px">${t(lang, 'scripts.del_button')}</button>
+                <button type="submit" class="danger">${t(lang, 'scripts.del_button')}</button>
               </form>
             </div>
           </div>
@@ -1326,16 +1326,16 @@ To search your memories:
     return reply.type('text/html').send(shell(t(lang, 'scripts.new_script_title'), `
       <h1>${t(lang, 'scripts.add')}</h1>
       <form method="POST" action="/admin/scripts/new" style="max-width:800px">
-        <p><label>${t(lang, 'scripts.name')} <span class="muted">${t(lang, 'scripts.name_hint')}</span></label><input type="text" name="name" required pattern="[a-zA-Z0-9._-]+" maxlength="128" placeholder="worker.sh" style="width:300px"></p>
-        <p><label>${t(lang, 'scripts.description_optional')}</label><input type="text" name="description" maxlength="1024" placeholder="${t(lang, 'scripts.description_placeholder')}"></p>
-        <p><label>${t(lang, 'scripts.language')}</label>
-          <select name="language" style="width:auto">
+        <p><label for="a11y-scripts.name-2">${t(lang, 'scripts.name')} <span class="muted">${t(lang, 'scripts.name_hint')}</span></label><input id="a11y-scripts.name-2" type="text" name="name" required pattern="[a-zA-Z0-9._-]+" maxlength="128" placeholder="worker.sh" style="width:300px"></p>
+        <p><label for="a11y-scripts.description-optional-2">${t(lang, 'scripts.description_optional')}</label><input id="a11y-scripts.description-optional-2" type="text" name="description" maxlength="1024" placeholder="${t(lang, 'scripts.description_placeholder')}"></p>
+        <p><label for="a11y-scripts.language-9">${t(lang, 'scripts.language')}</label>
+          <select id="a11y-scripts.language-9" name="language" style="width:auto">
             <option value="bash">bash</option>
             <option value="python">python</option>
             <option value="text">text</option>
           </select>
         </p>
-        <p><label>${t(lang, 'scripts.content')}</label><textarea name="content" rows="20" required style="font-family:monospace;font-size:0.9em" placeholder="${t(lang, 'scripts.content_placeholder')}"></textarea></p>
+        <p><label for="a11y-scripts.content-2">${t(lang, 'scripts.content')}</label><textarea id="a11y-scripts.content-2" name="content" rows="20" required style="font-family:monospace;font-size:0.9em" placeholder="${t(lang, 'scripts.content_placeholder')}"></textarea></p>
         <p><button type="submit">${t(lang, 'scripts.save_script')}</button> <a class="btn secondary" href="/admin/scripts">${t(lang, 'common.cancel')}</a></p>
       </form>
     `, userId, lang));
@@ -1370,14 +1370,14 @@ To search your memories:
     return reply.type('text/html').send(shell(t(lang, 'scripts.edit_title'), `
       <h1>${t(lang, 'scripts.edit_script_title', { name: script.name })}</h1>
       <form method="POST" action="/admin/scripts/${encodeURIComponent(script.name)}/edit" style="max-width:800px">
-        <p><label>${t(lang, 'scripts.name')}</label><input type="text" value="${escapeHtml(script.name)}" disabled style="width:300px;background:#1a1f2a"></p>
-        <p><label>${t(lang, 'scripts.description')}</label><input type="text" name="description" value="${escapeHtml(script.description || '')}" maxlength="1024"></p>
-        <p><label>${t(lang, 'scripts.language')}</label>
-          <select name="language" style="width:auto">
+        <p><label for="a11y-scripts.name-3">${t(lang, 'scripts.name')}</label><input id="a11y-scripts.name-3" type="text" value="${escapeHtml(script.name)}" disabled style="width:300px;background:#1a1f2a"></p>
+        <p><label for="a11y-scripts.description-2">${t(lang, 'scripts.description')}</label><input id="a11y-scripts.description-2" type="text" name="description" value="${escapeHtml(script.description || '')}" maxlength="1024"></p>
+        <p><label for="a11y-scripts.language-10">${t(lang, 'scripts.language')}</label>
+          <select id="a11y-scripts.language-10" name="language" style="width:auto">
             ${['bash', 'python', 'text'].map(l => `<option value="${l}" ${script.language === l ? 'selected' : ''}>${l}</option>`).join('')}
           </select>
         </p>
-        <p><label>${t(lang, 'scripts.content')}</label><textarea name="content" rows="20" required style="font-family:monospace;font-size:0.9em">${escapeHtml(script.content)}</textarea></p>
+        <p><label for="a11y-scripts.content-3">${t(lang, 'scripts.content')}</label><textarea id="a11y-scripts.content-3" name="content" rows="20" required style="font-family:monospace;font-size:0.9em">${escapeHtml(script.content)}</textarea></p>
         <p><button type="submit">${t(lang, 'scripts.save_button')}</button> <a class="btn secondary" href="/admin/scripts">${t(lang, 'common.cancel')}</a></p>
       </form>
     `, userId, lang));
@@ -1428,10 +1428,10 @@ To search your memories:
       <h1>${t(lang, 'scripts.import')}</h1>
       <h2>${t(lang, 'scripts.from_url')}</h2>
       <form method="POST" action="/admin/scripts/import/url" style="max-width:800px">
-        <p><label>${t(lang, 'scripts.url_label')}</label><input type="url" name="url" required placeholder="${t(lang, 'scripts.url_placeholder')}" style="width:100%"></p>
-        <p><label>${t(lang, 'scripts.save_as_name')}</label><input type="text" name="name" required pattern="[a-zA-Z0-9._-]+" maxlength="128" placeholder="${t(lang, 'scripts.save_as_name_placeholder')}" style="width:300px"></p>
-        <p><label>${t(lang, 'scripts.language')}</label>
-          <select name="language" style="width:auto">
+        <p><label for="a11y-scripts.url-label-2">${t(lang, 'scripts.url_label')}</label><input id="a11y-scripts.url-label-2" type="url" name="url" required placeholder="${t(lang, 'scripts.url_placeholder')}" style="width:100%"></p>
+        <p><label for="a11y-scripts.save-as-name-2">${t(lang, 'scripts.save_as_name')}</label><input id="a11y-scripts.save-as-name-2" type="text" name="name" required pattern="[a-zA-Z0-9._-]+" maxlength="128" placeholder="${t(lang, 'scripts.save_as_name_placeholder')}" style="width:300px"></p>
+        <p><label for="a11y-scripts.language-11">${t(lang, 'scripts.language')}</label>
+          <select id="a11y-scripts.language-11" name="language" style="width:auto">
             <option value="bash">bash</option>
             <option value="python">python</option>
             <option value="text">text</option>
@@ -1441,10 +1441,10 @@ To search your memories:
       </form>
       <h2>${t(lang, 'scripts.from_file_upload')}</h2>
       <form method="POST" action="/admin/scripts/import/upload" enctype="multipart/form-data" style="max-width:800px">
-        <p><label>${t(lang, 'scripts.file_label')}</label><input type="file" name="file" required></p>
-        <p><label>${t(lang, 'scripts.save_as_name_optional')}</label><input type="text" name="name" pattern="[a-zA-Z0-9._-]+" maxlength="128" placeholder="${t(lang, 'scripts.save_as_name_placeholder')}" style="width:300px"></p>
-        <p><label>${t(lang, 'scripts.language')}</label>
-          <select name="language" style="width:auto">
+        <p><label for="a11y-scripts.file-label-2">${t(lang, 'scripts.file_label')}</label><input id="a11y-scripts.file-label-2" type="file" name="file" required></p>
+        <p><label for="a11y-scripts.save-as-name-optional-2">${t(lang, 'scripts.save_as_name_optional')}</label><input id="a11y-scripts.save-as-name-optional-2" type="text" name="name" pattern="[a-zA-Z0-9._-]+" maxlength="128" placeholder="${t(lang, 'scripts.save_as_name_placeholder')}" style="width:300px"></p>
+        <p><label for="a11y-scripts.language-12">${t(lang, 'scripts.language')}</label>
+          <select id="a11y-scripts.language-12" name="language" style="width:auto">
             <option value="bash">bash</option>
             <option value="python">python</option>
             <option value="text">text</option>
@@ -1575,12 +1575,12 @@ python install.py --synapse ${proto}://${host} --code ${escapeHtml(installCode)}
               </div>
             </div>
             <div style="display:flex;gap:4px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end">
-              <a class="btn secondary" href="/computers/${c.id}/view" style="font-size:0.75em;padding:3px 8px">${t(lang, 'comp.view')}</a>
+              <a class="btn secondary" href="/computers/${c.id}/view">${t(lang, 'comp.view')}</a>
               ${!c.disabled ? `<form method="POST" action="/computers/${c.id}/disable-ui" style="display:inline" onsubmit="return confirm(${JSON.stringify(t(lang, 'comp.disable_confirm'))})">
-                <button type="submit" class="btn secondary" style="font-size:0.75em;padding:3px 8px">${t(lang, 'comp.disable')}</button>
+                <button type="submit" class="btn secondary">${t(lang, 'comp.disable')}</button>
               </form>` : ''}
               <form method="POST" action="/computers/${c.id}/delete-ui" style="display:inline" onsubmit="return confirm(${JSON.stringify(t(lang, 'comp.delete_confirm'))})">
-                <button type="submit" class="danger" style="font-size:0.75em;padding:3px 8px">${t(lang, 'common.delete')}</button>
+                <button type="submit" class="danger">${t(lang, 'common.delete')}</button>
               </form>
             </div>
           </div>

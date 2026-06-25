@@ -249,9 +249,9 @@ function buildHumanPage(lang: string): string {
   nav .spacer { flex: 1; }
   nav a { color: var(--muted); text-decoration: none; font-size: 0.9em; }
   nav a:hover { color: var(--fg); }
-  nav .btn-login { background: var(--acc); color: #0a0c10; padding: 6px 16px; border-radius: 6px; font-weight: 600; }
-  nav .btn-register { border: 1px solid #2a3142; padding: 6px 16px; border-radius: 6px; }
-  nav select { background: #11141c; color: var(--fg); border: 1px solid #2a3142; padding: 4px 8px; border-radius: 6px; font-size: 0.85em; cursor: pointer; }
+  nav .btn-login { background: var(--acc); color: #0a0c10; padding: 6px 16px; border-radius: 6px; font-weight: 600; min-height: 44px; display: inline-flex; align-items: center; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+  nav .btn-register { border: 1px solid #2a3142; padding: 6px 16px; border-radius: 6px; min-height: 44px; display: inline-flex; align-items: center; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+  nav select { background: #11141c; color: var(--fg); border: 1px solid #2a3142; padding: 8px 12px; border-radius: 6px; font-size: 0.85em; cursor: pointer; min-height: 44px; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
   .hero { padding: 120px 20px 60px; text-align: center; max-width: 800px; margin: 0 auto; }
   .hero h1 { font-size: 3rem; margin-bottom: 16px; }
   .hero h1 span { color: var(--acc); }
@@ -275,7 +275,7 @@ function buildHumanPage(lang: string): string {
 <nav>
   <div class="brand">🧠 <span>Synapse</span></div>
   <div class="spacer"></div>
-  <select id="lang-select" onchange="changeLang(this.value)">
+  <select id="lang-select" aria-label="Language" onchange="changeLang(this.value)">
     <optgroup label="Top Languages">
       ${langOptions}
     </optgroup>
