@@ -10,7 +10,9 @@ CREATE TABLE IF NOT EXISTS users (
   email         TEXT    NOT NULL UNIQUE,
   password_hash TEXT    NOT NULL,             -- bcrypt
   display_name  TEXT,
-  created_at    INTEGER NOT NULL
+  created_at    INTEGER NOT NULL,
+  is_admin      INTEGER NOT NULL DEFAULT 0,   -- 0 = normal user, 1 = admin (can access /admin/panel/*)
+  disabled      INTEGER NOT NULL DEFAULT 0    -- 0 = active, 1 = locked out (cannot log in)
 );
 
 -- Minds (one per LLM / agent instance)

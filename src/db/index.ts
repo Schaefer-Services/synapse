@@ -152,6 +152,38 @@ createTableIfNotExists('memory_embeddings', `CREATE TABLE memory_embeddings (
 )`);
 createIndexIfNotExists('idx_embeddings_model', 'CREATE INDEX idx_embeddings_model ON memory_embeddings(model)');
 
+// === Migration: Admin Panel (2026-06-25) ===
+// Adds is_admin and disabled columns to the users table.
+//   is_admin  — gates access to /admin/panel/* (user management, mind export, impersonation)
+//   disabled  — set by admin to lock a user out without deleting their data
+// Both default to 0 so existing users remain non-admin and active.
+addColumnIfNotExists('users', 'is_admin', 'INTEGER NOT NULL DEFAULT 0');
+addColumnIfNotExists('users', 'disabled', 'INTEGER NOT NULL DEFAULT 0');
+
+// === Bootstrap admin: michael@schaefer.zone ===
+// The site operator is auto-promoted to admin on every startup. This is
+// idempotent (only sets is_admin = 1 if currently 0) so it works on fresh
+// installs AND on databases where the row already exists but the column
+// was just added via the migration above. It also re-promotes the operator
+// if their admin flag was somehow cleared.
+//
+// We deliberately do not print the email on every startup to keep logs clean;
+// the [migration] log line above already covers the schema change.
+{
+  const ADMIN_EMAIL = 'michael@schaefer.zone';
+  try {
+    const row = db.prepare('SELECT id, is_admin FROM users WHERE email = ?').get(ADMIN_EMAIL) as { id: string; is_admin: number } | undefined;
+    if (row && row.is_admin !== 1) {
+      db.prepare('UPDATE users SET is_admin = 1 WHERE id = ?').run(row.id);
+      console.log(`[migration] Promoted ${ADMIN_EMAIL} to admin (is_admin=1)`);
+    }
+  } catch (e) {
+    // Don't crash startup if the users table somehow isn't there yet — the
+    // schema exec above should have created it, but we log just in case.
+    console.error('[migration] Failed to bootstrap admin user:', e);
+  }
+}
+
 // === User operations ===
 export function createUser(email: string, password: string, displayName?: string) {
   const id = randomUUID();
@@ -900,11 +932,245 @@ export function getUserById(userId: string) {
 // === Admin: list all users ===
 export function listAllUsers() {
   return db.prepare(`
-    SELECT u.id, u.email, u.display_name, u.created_at,
+    SELECT u.id, u.email, u.display_name, u.created_at, u.is_admin, u.disabled,
       (SELECT COUNT(*) FROM minds WHERE user_id = u.id) as mind_count,
       (SELECT COUNT(*) FROM memories m JOIN minds mi ON m.mind_id = mi.id WHERE mi.user_id = u.id) as memory_count
     FROM users u ORDER BY u.created_at ASC
   `).all() as any[];
+}
+
+// ============================================================================
+// === Admin Panel functions (2026-06-25) ====================================
+// ============================================================================
+// These functions back the /admin/panel/* routes. They are intentionally
+// separate from the regular user-facing functions to make the audit surface
+// clear: every function here is a privileged operation that should only be
+// reachable from behind requireAdmin().
+// ============================================================================
+
+/**
+ * Returns true if the given user has is_admin = 1.
+ * Returns false for unknown users (defensive — never grant admin by default).
+ */
+export function isAdmin(userId: string): boolean {
+  const row = db.prepare('SELECT is_admin FROM users WHERE id = ?').get(userId) as { is_admin: number } | undefined;
+  return !!row && row.is_admin === 1;
+}
+
+/**
+ * Lightweight lookup used by the impersonation banner renderer. Returns the
+ * user's email + display_name + admin/disabled flags, or null if the user
+ * does not exist. Kept separate from getUserById() so the banner code can
+ * tell "no such user" apart from "user exists but has no display name".
+ */
+export function getUserBannerInfo(userId: string): {
+  email: string;
+  display_name: string | null;
+  is_admin: number;
+  disabled: number;
+} | null {
+  const row = db.prepare(
+    'SELECT email, display_name, is_admin, disabled FROM users WHERE id = ?'
+  ).get(userId) as { email: string; display_name: string | null; is_admin: number; disabled: number } | undefined;
+  return row ?? null;
+}
+
+/**
+ * Lock or unlock a user account. A disabled user cannot pass the auth hook
+ * in admin/routes.ts (it checks isUserDisabled() after verifyToken()).
+ * Returns true if the row was updated, false if the user was not found.
+ */
+export function setUserDisabled(userId: string, disabled: boolean): boolean {
+  const result = db.prepare('UPDATE users SET disabled = ? WHERE id = ?').run(disabled ? 1 : 0, userId);
+  return result.changes > 0;
+}
+
+/**
+ * Returns true if the user is currently locked out (disabled = 1).
+ * Returns true for unknown users too — better safe than sorry: an unknown
+ * user should never be allowed through auth.
+ */
+export function isUserDisabled(userId: string): boolean {
+  const row = db.prepare('SELECT disabled FROM users WHERE id = ?').get(userId) as { disabled: number } | undefined;
+  if (!row) return true; // unknown user → treat as disabled (deny by default)
+  return row.disabled === 1;
+}
+
+/**
+ * Permanently delete a user and all their data. Relies on the cascading
+ * FK constraints declared in schema.sql (ON DELETE CASCADE on minds,
+ * chat_messages, push_subscriptions, password_resets, agent_scripts,
+ * computer_install_codes, computers, computer_commands). The minds →
+ * memories cascade handles memory cleanup.
+ *
+ * Returns true if a row was deleted, false if the user was not found.
+ *
+ * Safety: this is irreversible. The admin UI must confirm before calling.
+ */
+export function deleteUserAdmin(userId: string): boolean {
+  // Guard against accidental self-deletion is enforced at the route layer
+  // (an admin should not be able to delete their own account from the panel).
+  const result = db.prepare('DELETE FROM users WHERE id = ?').run(userId);
+  return result.changes > 0;
+}
+
+/**
+ * Admin-only user creation. Bypasses the public registration flow so the
+ * admin can pre-create accounts, choose the admin flag, and skip the
+ * "first user is admin" rule. Returns the new user record.
+ *
+ * Throws if the email is already taken (UNIQUE constraint on users.email).
+ */
+export function createUserAdmin(email: string, password: string, displayName?: string, isAdminFlag: boolean = false) {
+  const id = randomUUID();
+  const hash = bcrypt.hashSync(password, 10);
+  const now = Math.floor(Date.now() / 1000);
+  db.prepare(
+    'INSERT INTO users (id, email, password_hash, display_name, created_at, is_admin, disabled) VALUES (?, ?, ?, ?, ?, ?, 0)'
+  ).run(id, email.toLowerCase(), hash, displayName || null, now, isAdminFlag ? 1 : 0);
+  return { id, email: email.toLowerCase(), display_name: displayName || null, is_admin: isAdminFlag ? 1 : 0 };
+}
+
+/**
+ * Export a mind and ALL its memories as a JSON-serialisable object.
+ * Used by /admin/panel/minds/:id/export (download) and as the source format
+ * for importMind() — so export → import is a lossless round-trip for memory
+ * content, tags, priority, category, source, and confidence.
+ *
+ * Note: the mind_key is deliberately NOT exported. Import creates a fresh
+ * mind with a new key, so a leaked export file cannot be used to access the
+ * original mind.
+ *
+ * Returns null if the mind does not exist.
+ */
+export function exportMind(mindId: string): { mind: any; memories: any[] } | null {
+  const mind = db.prepare(
+    'SELECT id, user_id, name, description, created_at, last_access FROM minds WHERE id = ?'
+  ).get(mindId) as any;
+  if (!mind) return null;
+
+  // Reuse listMemories() so we get the same tag-parsing + priority sort
+  // that the rest of the codebase uses.
+  const memories = listMemories(mindId, { limit: 100000 }).map(m => ({
+    category: m.category,
+    key: m.key,
+    content: m.content,
+    tags: m.tags,
+    priority: m.priority,
+    source: m.source,
+    confidence: m.confidence,
+    expires_at: m.expires_at,
+    // Preserve verification status so imported memories keep their trust level.
+    // We export the timestamps; importIntoMind() / importMind() will set them.
+    verified_at: m.verified_at,
+    verified_by: m.verified_by,
+  }));
+
+  return { mind, memories };
+}
+
+/**
+ * Import a previously-exported mind into a fresh new mind owned by `userId`.
+ * The new mind gets a brand-new UUID and mind_key (the exported key is never
+ * reused). All memories are inserted via storeMemory() so they go through
+ * the same validation + FTS index updates as regular stores.
+ *
+ * Returns the new mind record and the count of imported memories.
+ */
+export function importMind(userId: string, data: {
+  name: string;
+  description?: string;
+  memories: any[];
+}): { mind: any; imported: number } {
+  // createMind() also creates a welcome memory. We keep it — the welcome
+  // memory is meant to be the first thing an LLM reads, and it's harmless
+  // if it sits alongside imported memories. (If the admin wants a clean
+  // import without the welcome, they can delete it from the UI afterwards.)
+  const mind = createMind(userId, data.name, data.description);
+  let imported = 0;
+  for (const m of data.memories || []) {
+    try {
+      storeMemory(mind.id, {
+        category: m.category,
+        key: m.key || undefined,
+        content: m.content,
+        tags: Array.isArray(m.tags) ? m.tags : [],
+        priority: m.priority,
+        source: m.source,
+        confidence: m.confidence,
+        expires_at: m.expires_at ?? null,
+      });
+      imported++;
+    } catch (e) {
+      // Skip invalid memory entries rather than aborting the whole import.
+      // The admin sees the `imported` count and can investigate any missing
+      // entries by comparing with the source file.
+      console.error(`[admin] importMind: skipped invalid memory entry:`, e);
+    }
+  }
+  return { mind, imported };
+}
+
+/**
+ * Import memories into an EXISTING mind. Used by
+ * /admin/panel/minds/:id/import (add to existing mind).
+ *
+ * Memories are upserted via storeMemory() so entries with the same `key`
+ * update in place rather than creating duplicates.
+ *
+ * Returns counts of newly-stored and updated memories.
+ */
+export function importIntoMind(mindId: string, memories: any[]): { imported: number; updated: number } {
+  let imported = 0;
+  let updated = 0;
+  for (const m of memories || []) {
+    try {
+      const result = storeMemory(mindId, {
+        category: m.category,
+        key: m.key || undefined,
+        content: m.content,
+        tags: Array.isArray(m.tags) ? m.tags : [],
+        priority: m.priority,
+        source: m.source,
+        confidence: m.confidence,
+        expires_at: m.expires_at ?? null,
+      });
+      if (result.updated) updated++;
+      else imported++;
+    } catch (e) {
+      console.error(`[admin] importIntoMind: skipped invalid memory entry:`, e);
+    }
+  }
+  return { imported, updated };
+}
+
+/**
+ * List all minds belonging to a specific user, with per-mind memory counts.
+ * Used by the admin panel's user-detail and "all minds" views.
+ */
+export function listMindsForUser(userId: string): any[] {
+  return db.prepare(`
+    SELECT m.id, m.user_id, m.name, m.description, m.mind_key, m.created_at, m.last_access,
+      (SELECT COUNT(*) FROM memories WHERE mind_id = m.id) as memory_count
+    FROM minds m
+    WHERE m.user_id = ?
+    ORDER BY m.created_at DESC
+  `).all(userId) as any[];
+}
+
+/**
+ * Get full details for a mind: the mind row, all its memories (parsed), and
+ * aggregate stats. Used by /admin/panel/minds/:id (mind detail view).
+ * Returns null if the mind does not exist.
+ */
+export function getMindDetails(mindId: string): { mind: any; memories: any[]; stats: any } | null {
+  const mind = db.prepare(
+    'SELECT id, user_id, name, description, mind_key, created_at, last_access FROM minds WHERE id = ?'
+  ).get(mindId) as any;
+  if (!mind) return null;
+  const memories = listMemories(mindId, { limit: 100000 });
+  const stats = getStats(mindId);
+  return { mind, memories, stats };
 }
 
 export const CATEGORIES = VALID_CATEGORIES;

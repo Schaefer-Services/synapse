@@ -26,6 +26,7 @@ import compactRoute from './routes/compact.js';
 import sharingRoute from './routes/sharing.js';
 import visualizationRoute from './routes/visualization.js';
 import adminRoute from './admin/routes.js';
+import adminPanelRoute from './admin/admin-routes.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PORT = parseInt(process.env.PORT || '12800', 10);
@@ -139,6 +140,8 @@ await app.register(visualizationRoute);
 
 // Admin UI (cookie auth)
 await app.register(adminRoute);
+// Admin Panel (privileged operations: user management, mind export/import, impersonation)
+await app.register(adminPanelRoute);
 
 // ===== Endpoint Discovery (no auth) =====
 // Machine-readable list of ALL valid endpoints for LLMs that guess paths

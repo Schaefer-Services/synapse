@@ -9,6 +9,7 @@ import {
   listMemories, searchMemories, deleteMemory, getStats, updateMemory,
   changePassword, createPasswordReset, verifyPasswordReset, usePasswordReset,
   getUserById, listAllUsers, db,
+  isAdmin, isUserDisabled, getUserBannerInfo,
   CATEGORIES, PRIORITIES, SOURCES,
   verifyMemory, unverifyMemory, getUnverifiedMemories,
   getContradictions, getAuditLog, writeAudit, storeMemory,
@@ -27,10 +28,55 @@ function escapeHtml(s: string): string {
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
-function shell(title: string, body: string, userId?: string, lang?: string): string {
+/**
+ * Build the impersonation banner HTML for the current request, or return
+ * undefined if the request is not an impersonated session.
+ *
+ * Detection: the `admin_impersonate` cookie (set by /admin/panel/impersonate/:userId)
+ * holds the original admin's user_id. If it's present AND differs from the
+ * current session userId, we render a yellow banner with a "Zurück zum Admin"
+ * link to /admin/panel/impersonate/exit.
+ *
+ * Exported so admin-routes.ts (the admin-panel plugin) can reuse the exact
+ * same banner markup, ensuring visual consistency across all pages.
+ */
+export function buildImpersonationBanner(req: any): string | undefined {
+  const adminUserId = req?.cookies?.['admin_impersonate'];
+  const currentUserId = req?.userId as string | undefined;
+  if (!adminUserId || !currentUserId || adminUserId === currentUserId) return undefined;
+  // Look up the impersonated user's display info for the banner text.
+  const info = getUserBannerInfo(currentUserId);
+  const displayName = info?.display_name || info?.email || currentUserId;
+  return `<span>⚠️ Sie sind als <strong>${escapeHtml(displayName)}</strong> angemeldet (Impersonation).</span>` +
+    `<a href="/admin/panel/impersonate/exit" style="background:var(--warn);color:#0a0c10;padding:4px 10px;border-radius:4px;text-decoration:none;font-weight:700">↩ Zurück zum Admin</a>`;
+}
+
+/**
+ * Shared page shell — dark-themed SSR wrapper used by every admin UI page.
+ *
+ * `banner` (5th arg, optional) is used by the impersonation feature: when an
+ * admin is impersonating a user, a yellow banner is rendered at the top of
+ * every page so the admin can never forget they're acting as someone else.
+ * Existing callers don't pass it, so the default is "no banner" — backwards
+ * compatible.
+ *
+ * `isAdmin` (6th arg, optional) controls whether the 👑 Admin Panel link is
+ * shown in the nav. The route layer checks isAdmin(userId) once per request
+ * and threads the result through, so the shell doesn't have to query the DB
+ * for every nav render.
+ */
+export function shell(
+  title: string,
+  body: string,
+  userId?: string,
+  lang?: string,
+  banner?: string,
+  showAdminLink?: boolean,
+): string {
   const l = lang || 'en';
   const dir = LANGUAGES[l]?._rtl ? 'rtl' : 'ltr';
   const langSelector = userId ? buildLangSelector(l) : '';
+  const adminLink = (userId && showAdminLink) ? `<a href="/admin/panel" style="color:var(--warn);font-weight:600">👑 Admin Panel</a>` : '';
   const nav = userId ? `
     <nav>
       <div class="brand">🧠 <span>${t(l, 'nav.brand')}</span></div>
@@ -44,9 +90,11 @@ function shell(title: string, body: string, userId?: string, lang?: string): str
       <a href="/admin/scripts">${t(l, 'nav.scripts')}</a>
       <a href="/chat">${t(l, 'nav.chat')}</a>
       <a href="/settings">${t(l, 'nav.settings')}</a>
+      ${adminLink}
       ${langSelector}
       <a href="/logout" style="color:var(--err)">${t(l, 'nav.logout')}</a>
     </nav>` : '';
+  const bannerHtml = banner ? `<div style="background:#4a3a1a;color:var(--warn);padding:10px 24px;border-bottom:1px solid #6a5a2a;font-weight:600;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">${banner}</div>` : '';
   return `<!doctype html>
 <html lang="${l}" dir="${dir}">
 <head>
@@ -92,6 +140,7 @@ function shell(title: string, body: string, userId?: string, lang?: string): str
 </head>
 <body>
 ${nav}
+${bannerHtml}
 <main>
 ${body}
 </main>
@@ -129,6 +178,14 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
     if (!cookie) return reply.redirect('/login', 303);
     const payload = verifyToken(cookie);
     if (!payload) return reply.redirect('/login', 303);
+    // Disabled-user lockout: an admin who locked a user must not be able to
+    // keep using their existing session. We clear the cookie and bounce them
+    // to /login so the next login attempt sees the disabled error. This runs
+    // AFTER verifyToken (so we have a userId) and BEFORE any route handler.
+    if (isUserDisabled(payload.userId)) {
+      reply.clearCookie(SESSION_COOKIE, { path: '/' });
+      return reply.redirect('/login?error=disabled', 303);
+    }
     (req as any).userId = payload.userId;
   });
 
@@ -206,6 +263,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
           <a class="btn secondary" href="/import">${t(lang, 'dash.import_export')}</a>
           <a class="btn secondary" href="/memories">🔍 ${t(lang, 'dash.view_memories')}</a>
           <a class="btn secondary" href="/audit">${t(lang, 'dash.view_audit')}</a>
+          ${isAdmin(userId) ? '<a class="btn secondary" href="/admin/panel" style="background:#4a3a1a;color:var(--warn)">👑 Admin Panel</a>' : ''}
         </p>
         <p class="muted" style="margin-top:8px;font-size:0.85em">
           ${t(lang, 'dash.import_hint')}
@@ -218,7 +276,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
         <p><label>${t(lang, 'dash.desc_label')}</label><input type="text" name="description"></p>
         <button type="submit">${t(lang, 'dash.create_mind')}</button>
       </form>
-    `, userId, lang));
+    `, userId, lang, buildImpersonationBanner(req), isAdmin(userId)));
   });
 
   // POST /minds/new (form)
