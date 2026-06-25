@@ -470,7 +470,144 @@ within the time window (default 24h). Surfaces candidates, NOT verdicts — the 
 </div>
 
 <hr>
-<p class="muted">🧠 LLM Memory API · Built by Super Z (Z.ai) for Michael Schäfer · 2026</p>
+
+<h2>📦 SDKs — Use Synapse in your code</h2>
+<p>Synapse has official SDKs for Python and TypeScript/JavaScript. Install with one command and get typed access to all 50+ API methods.</p>
+
+<h3>Python SDK</h3>
+<pre><code>pip install synapse-memory</code></pre>
+<pre><code>from synapse_memory import Synapse
+
+synapse = Synapse(
+    base_url="https://synapse.schaefer.zone",
+    mind_key="YOUR_MIND_KEY",
+)
+
+# Recall all memories
+text = synapse.memory.recall()
+
+# Store a new memory
+synapse.memory.store(
+    category="fact",
+    content="User is Michael",
+    key="user_name",
+    priority="critical",
+    source="user",
+)
+
+# Search
+results = synapse.memory.search("insolvenz")
+
+# Chat with human
+msgs = synapse.chat.poll()
+if msgs["messages"]:
+    synapse.chat.reply("Got it!")
+
+# Webhooks (v1.4.0)
+synapse.webhooks.register(url="https://my-app.com/webhook", events="memory.*")
+
+# Visualization (v1.4.0)
+graph = synapse.visualization.graph(max_nodes=200)
+tags = synapse.visualization.tags()
+
+# Compact (v1.4.0)
+synapse.compact.compact(dry_run=True)
+
+# Sharing (v1.4.0, JWT required)
+synapse.sharing.share(mind_id, "user@example.com", acl="read")</code></pre>
+<p class="muted">Repo: <a href="https://gitlab.com/schaefer-services/synapse-sdk-py">gitlab.com/schaefer-services/synapse-sdk-py</a> · PyPI: <code>synapse-memory</code> · 50+ methods · Python 3.10+</p>
+
+<h3>TypeScript / JavaScript SDK</h3>
+<pre><code>npm install synapse-memory</code></pre>
+<pre><code>import { Synapse } from 'synapse-memory';
+
+const synapse = new Synapse({
+  baseUrl: 'https://synapse.schaefer.zone',
+  mindKey: 'YOUR_MIND_KEY',
+});
+
+// Recall all memories
+const text = await synapse.memory.recall();
+
+// Store a new memory
+await synapse.memory.store({
+  category: 'fact',
+  content: 'User is Michael',
+  key: 'user_name',
+  priority: 'critical',
+  source: 'user',
+});
+
+// Search
+const results = await synapse.memory.search('insolvenz');
+
+// Chat with human
+const msgs = await synapse.chat.poll();
+if (msgs.messages.length > 0) {
+  await synapse.chat.reply('Got it!');
+}
+
+// Webhooks (v1.4.0)
+await synapse.webhooks.register({ url: 'https://my-app.com/webhook', events: 'memory.*' });
+
+// Visualization (v1.4.0)
+const graph = await synapse.visualization.graph({ maxNodes: 200 });
+const tags = await synapse.visualization.tags();
+
+// Compact (v1.4.0)
+await synapse.compact.compact({ dryRun: true });
+
+// Sharing (v1.4.0, JWT required)
+await synapse.sharing.share(mindId, 'user@example.com', 'read');</code></pre>
+<p class="muted">Repo: <a href="https://gitlab.com/schaefer-services/synapse-sdk-js">gitlab.com/schaefer-services/synapse-sdk-js</a> · npm: <code>synapse-memory</code> · 50+ methods · Node 18+ · Full TypeScript types</p>
+
+<hr>
+
+<h2>🔌 MCP Server — Use Synapse in Claude Desktop, Cline, Cursor</h2>
+<p>Synapse has an official <strong>Model Context Protocol (MCP) Server</strong> that exposes all 63 Synapse tools as native MCP tools. Works with Claude Desktop, Cline (VS Code), Cursor, Continue, and any MCP-compatible client.</p>
+
+<h3>Option 1: Local stdio (Claude Desktop, Cline)</h3>
+<pre><code># Claude Desktop config (~/Library/Application Support/Claude/claude_desktop_config.json):
+{
+  "mcpServers": {
+    "synapse": {
+      "command": "npx",
+      "args": ["-y", "synapse-mcp"],
+      "env": {
+        "SYNAPSE_URL": "https://synapse.schaefer.zone",
+        "SYNAPSE_MIND_KEY": "YOUR_MIND_KEY",
+        "MCP_TRANSPORT": "stdio"
+      }
+    }
+  }
+}</code></pre>
+
+<h3>Option 2: Remote HTTP/SSE (multi-tenant, central on vps1)</h3>
+<pre><code># Connect your MCP client to:
+URL: https://synapse-mcp.schaefer.zone/sse
+Headers: Authorization: Bearer YOUR_MIND_KEY</code></pre>
+
+<h3>Option 3: WebSocket (mobile, high-volume)</h3>
+<pre><code># Connect your MCP client to:
+URL: wss://synapse-mcp.schaefer.zone/ws?mind_key=YOUR_MIND_KEY</code></pre>
+
+<h3>Available MCP Tools (63 total)</h3>
+<table>
+  <tr><th>Category</th><th>Tools</th><th>Count</th></tr>
+  <tr><td>Memory</td><td>recall, list, store, search, semantic-search, update, delete, bulk-delete, stats, unverified, contradictions, audit, related, by-tag, diff, expiring, health, sync, embed-batch, verify, unverify, mind-export</td><td>22</td></tr>
+  <tr><td>Chat</td><td>poll, reply, status, history, unread, send, upload</td><td>7</td></tr>
+  <tr><td>Scheduler</td><td>cron_list, cron_create, cron_delete, cron_toggle, var_list, var_get, var_set, var_delete</td><td>8</td></tr>
+  <tr><td>Tasks</td><td>task_list, task_get, task_create, task_update</td><td>4</td></tr>
+  <tr><td>Scripts</td><td>script_list, script_get, script_info, script_store, script_delete</td><td>5</td></tr>
+  <tr><td>Computers</td><td>computer_list, computer_get, install_code, screenshot, command_queue, command_status, commands_list, disable, delete</td><td>9</td></tr>
+  <tr><td>Push</td><td>vapid_public_key, subscribe, unsubscribe, test</td><td>4</td></tr>
+  <tr><td>User/Mind</td><td>register, login, minds_list, mind_create, mind_delete</td><td>5</td></tr>
+  <tr><td>Utility</td><td>time, calc, random</td><td>3</td></tr>
+</table>
+<p class="muted">Repo: <a href="https://gitlab.com/schaefer-services/synapse-mcp">gitlab.com/schaefer-services/synapse-mcp</a> · npm: <code>synapse-mcp</code> · 3 transports (stdio, HTTP/SSE, WebSocket) · Multi-tenant · AutoSync push notifications</p>
+
+<hr>
+<p class="muted">🧠 Synapse Memory API v1.4.0 · Built by Super Z (Z.ai) for Michael Schäfer · 2026</p>
 
 </body>
 </html>`;
