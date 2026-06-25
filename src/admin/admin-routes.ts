@@ -30,7 +30,7 @@ import {
   exportMind, importMind, importIntoMind, db,
 } from '../db/index.js';
 import { shell, buildImpersonationBanner } from './routes.js';
-import { detectLang, t } from '../lib/i18n.js';
+import { detectLang } from '../lib/i18n.js';
 
 const SESSION_COOKIE = 'memory_session';
 const ADMIN_IMPERSONATE_COOKIE = 'admin_impersonate';
@@ -93,7 +93,6 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
     const adminOk = await requireAdmin(req, reply);
     if (!adminOk) return;
     const userId = (req as any).userId as string;
-    const lang = detectLang(req);
 
     const stats = getGlobalStats();
     const users = listAllUsers();
@@ -103,31 +102,31 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
     // Recent users (last 5)
     const recentUsers = [...users].reverse().slice(0, 5);
 
-    return reply.type('text/html').send(shell(t(lang, 'admin.panel.title.dashboard'), `
-      <h1>${escapeHtml(t(lang, 'admin.panel.h1'))}</h1>
-      <p class="muted">${escapeHtml(t(lang, 'admin.panel.intro'))}</p>
+    return reply.type('text/html').send(shell('Admin Panel', `
+      <h1>👑 Admin Panel</h1>
+      <p class="muted">Privileged operations on users, minds, and memories. Use with care — actions here affect real user data.</p>
       <div class="grid2" style="grid-template-columns:repeat(4,1fr);margin-bottom:16px">
-        <div class="card" style="text-align:center"><strong style="font-size:1.6em;color:var(--acc)">${stats.users}</strong><br><span class="muted">${escapeHtml(t(lang, 'admin.panel.stat.users'))}</span></div>
-        <div class="card" style="text-align:center"><strong style="font-size:1.6em;color:var(--acc2)">${stats.minds}</strong><br><span class="muted">${escapeHtml(t(lang, 'admin.panel.stat.minds'))}</span></div>
-        <div class="card" style="text-align:center"><strong style="font-size:1.6em;color:var(--warn)">${stats.memories}</strong><br><span class="muted">${escapeHtml(t(lang, 'admin.panel.stat.memories'))}</span></div>
-        <div class="card" style="text-align:center"><strong style="font-size:1.6em;color:var(--err)">${disabledCount}</strong><br><span class="muted">${escapeHtml(t(lang, 'admin.panel.stat.disabled'))}</span></div>
+        <div class="card" style="text-align:center"><strong style="font-size:1.6em;color:var(--acc)">${stats.users}</strong><br><span class="muted">Users</span></div>
+        <div class="card" style="text-align:center"><strong style="font-size:1.6em;color:var(--acc2)">${stats.minds}</strong><br><span class="muted">Minds</span></div>
+        <div class="card" style="text-align:center"><strong style="font-size:1.6em;color:var(--warn)">${stats.memories}</strong><br><span class="muted">Memories</span></div>
+        <div class="card" style="text-align:center"><strong style="font-size:1.6em;color:var(--err)">${disabledCount}</strong><br><span class="muted">Disabled</span></div>
       </div>
-      <h2>${escapeHtml(t(lang, 'admin.panel.quick_links'))}</h2>
+      <h2>Quick Links</h2>
       <div class="card">
         <p>
-          <a class="btn" href="/admin/panel/users">${escapeHtml(t(lang, 'admin.panel.link.user_management'))}</a>
-          <a class="btn secondary" href="/admin/panel/minds">${escapeHtml(t(lang, 'admin.panel.link.all_minds'))}</a>
+          <a class="btn" href="/admin/panel/users">👥 User Management</a>
+          <a class="btn secondary" href="/admin/panel/minds">🧠 All Minds</a>
         </p>
       </div>
-      <h2>${escapeHtml(t(lang, 'admin.panel.admins_count', { count: String(adminCount) }))}</h2>
+      <h2>Admins (${adminCount})</h2>
       <div class="card">
         ${users.filter((u: any) => u.is_admin === 1).map((u: any) =>
           `<div>👑 <strong>${escapeHtml(u.email)}</strong> ${u.display_name ? `<span class="muted">(${escapeHtml(u.display_name)})</span>` : ''}</div>`
-        ).join('') || `<p class="muted">${escapeHtml(t(lang, 'admin.panel.no_admins'))}</p>`}
+        ).join('') || '<p class="muted">No admins.</p>'}
       </div>
-      <h2>${escapeHtml(t(lang, 'admin.panel.recent_users'))}</h2>
+      <h2>Recent Users</h2>
       <table>
-        <tr><th>${escapeHtml(t(lang, 'admin.panel.col.email'))}</th><th>${escapeHtml(t(lang, 'admin.panel.col.name'))}</th><th>${escapeHtml(t(lang, 'admin.panel.col.minds'))}</th><th>${escapeHtml(t(lang, 'admin.panel.col.memories'))}</th><th>${escapeHtml(t(lang, 'admin.panel.col.created'))}</th><th>${escapeHtml(t(lang, 'admin.panel.col.status'))}</th></tr>
+        <tr><th>Email</th><th>Name</th><th>Minds</th><th>Memories</th><th>Created</th><th>Status</th></tr>
         ${recentUsers.map((u: any) => `
           <tr>
             <td><strong>${escapeHtml(u.email)}</strong></td>
@@ -135,12 +134,12 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
             <td>${u.mind_count}</td>
             <td>${u.memory_count}</td>
             <td class="muted">${fmtDate(u.created_at)}</td>
-            <td>${u.disabled === 1 ? `<span class="badge" style="background:#4a1a1a;color:var(--err)">${escapeHtml(t(lang, 'admin.panel.badge.disabled'))}</span>` : `<span class="badge" style="background:#1a3a26;color:var(--acc2)">${escapeHtml(t(lang, 'admin.panel.badge.active'))}</span>`}</td>
+            <td>${u.disabled === 1 ? '<span class="badge" style="background:#4a1a1a;color:var(--err)">DISABLED</span>' : '<span class="badge" style="background:#1a3a26;color:var(--acc2)">active</span>'}</td>
           </tr>
         `).join('')}
       </table>
-      <p style="margin-top:16px"><a class="btn secondary" href="/dashboard">${escapeHtml(t(lang, 'admin.panel.back_to_dashboard'))}</a></p>
-    `, userId, lang, buildImpersonationBanner(req), true));
+      <p style="margin-top:16px"><a class="btn secondary" href="/dashboard">← Back to User Dashboard</a></p>
+    `, userId, detectLang(req), buildImpersonationBanner(req), true));
   });
 
   // ===================================================================
@@ -150,16 +149,15 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
     const adminOk = await requireAdmin(req, reply);
     if (!adminOk) return;
     const userId = (req as any).userId as string;
-    const lang = detectLang(req);
     const users = listAllUsers();
 
     const usersHtml = users.map((u: any) => {
       const isSelf = u.id === userId;
       const statusBadge = u.disabled === 1
-        ? `<span class="badge" style="background:#4a1a1a;color:var(--err)">${escapeHtml(t(lang, 'admin.panel.badge.disabled'))}</span>`
-        : `<span class="badge" style="background:#1a3a26;color:var(--acc2)">${escapeHtml(t(lang, 'admin.panel.badge.active'))}</span>`;
+        ? '<span class="badge" style="background:#4a1a1a;color:var(--err)">DISABLED</span>'
+        : '<span class="badge" style="background:#1a3a26;color:var(--acc2)">active</span>';
       const adminBadge = u.is_admin === 1
-        ? `<span class="badge" style="background:#4a3a1a;color:var(--warn)">${escapeHtml(t(lang, 'admin.panel.badge.admin'))}</span>`
+        ? '<span class="badge" style="background:#4a3a1a;color:var(--warn)">👑 admin</span>'
         : '';
       return `
         <tr>
@@ -170,38 +168,38 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
           <td class="muted">${fmtDate(u.created_at)}</td>
           <td>${statusBadge}</td>
           <td>
-            <a class="btn secondary" href="/admin/panel/impersonate/${encodeURIComponent(u.id)}" style="font-size:0.75em;padding:3px 8px" title="${escapeHtml(t(lang, 'admin.panel.users.action.impersonate_title'))}">${escapeHtml(t(lang, 'admin.panel.users.action.impersonate'))}</a>
+            <a class="btn secondary" href="/admin/panel/impersonate/${encodeURIComponent(u.id)}" style="font-size:0.75em;padding:3px 8px" title="Log in as this user">🕵️ Impersonate</a>
             ${u.disabled === 1
-              ? `<form method="POST" action="/admin/panel/users/${encodeURIComponent(u.id)}/enable" style="display:inline"><button type="submit" class="btn secondary" style="font-size:0.75em;padding:3px 8px">${escapeHtml(t(lang, 'admin.panel.users.action.enable'))}</button></form>`
-              : `<form method="POST" action="/admin/panel/users/${encodeURIComponent(u.id)}/disable" style="display:inline" onsubmit="return confirm('${escapeHtml(t(lang, 'admin.panel.users.confirm.disable', { email: u.email }))}')"><button type="submit" class="btn secondary" style="font-size:0.75em;padding:3px 8px">${escapeHtml(t(lang, 'admin.panel.users.action.disable'))}</button></form>`
+              ? `<form method="POST" action="/admin/panel/users/${encodeURIComponent(u.id)}/enable" style="display:inline"><button type="submit" class="btn secondary" style="font-size:0.75em;padding:3px 8px">Enable</button></form>`
+              : `<form method="POST" action="/admin/panel/users/${encodeURIComponent(u.id)}/disable" style="display:inline" onsubmit="return confirm('Disable user ${escapeHtml(u.email)}? They will be logged out immediately.')"><button type="submit" class="btn secondary" style="font-size:0.75em;padding:3px 8px">Disable</button></form>`
             }
             ${!isSelf
-              ? `<form method="POST" action="/admin/panel/users/${encodeURIComponent(u.id)}/delete" style="display:inline" onsubmit="return confirm('${escapeHtml(t(lang, 'admin.panel.users.confirm.delete', { email: u.email }))}')"><button type="submit" class="danger" style="font-size:0.75em;padding:3px 8px">${escapeHtml(t(lang, 'admin.panel.users.action.delete'))}</button></form>`
-              : `<span class="muted" style="font-size:0.75em">${escapeHtml(t(lang, 'admin.panel.badge.self'))}</span>`
+              ? `<form method="POST" action="/admin/panel/users/${encodeURIComponent(u.id)}/delete" style="display:inline" onsubmit="return confirm('PERMANENTLY DELETE user ${escapeHtml(u.email)} and ALL their data? This cannot be undone.')"><button type="submit" class="danger" style="font-size:0.75em;padding:3px 8px">Delete</button></form>`
+              : '<span class="muted" style="font-size:0.75em">(self)</span>'
             }
           </td>
         </tr>`;
     }).join('');
 
-    return reply.type('text/html').send(shell(t(lang, 'admin.panel.title.users'), `
-      <h1>${escapeHtml(t(lang, 'admin.panel.users.h1'))}</h1>
-      <p class="muted">${escapeHtml(t(lang, 'admin.panel.users.summary', { users: String(users.length), admins: String(users.filter((u: any) => u.is_admin === 1).length), disabled: String(users.filter((u: any) => u.disabled === 1).length) }))}</p>
+    return reply.type('text/html').send(shell('User Management', `
+      <h1>👥 User Management</h1>
+      <p class="muted">${users.length} users total · ${users.filter((u: any) => u.is_admin === 1).length} admins · ${users.filter((u: any) => u.disabled === 1).length} disabled</p>
       <table>
-        <tr><th>${escapeHtml(t(lang, 'admin.panel.col.email'))}</th><th>${escapeHtml(t(lang, 'admin.panel.col.name'))}</th><th>${escapeHtml(t(lang, 'admin.panel.col.minds'))}</th><th>${escapeHtml(t(lang, 'admin.panel.col.memories'))}</th><th>${escapeHtml(t(lang, 'admin.panel.col.created'))}</th><th>${escapeHtml(t(lang, 'admin.panel.col.status'))}</th><th>${escapeHtml(t(lang, 'admin.panel.col.actions'))}</th></tr>
+        <tr><th>Email</th><th>Name</th><th>Minds</th><th>Memories</th><th>Created</th><th>Status</th><th>Actions</th></tr>
         ${usersHtml}
       </table>
-      <h2>${escapeHtml(t(lang, 'admin.panel.users.create_h2'))}</h2>
+      <h2>+ Create New User</h2>
       <form method="POST" action="/admin/panel/users/create" style="max-width:600px">
         <div class="grid2">
-          <p><label>${escapeHtml(t(lang, 'admin.panel.users.email_label'))}</label><input type="email" name="email" required></p>
-          <p><label>${escapeHtml(t(lang, 'admin.panel.users.display_name_label'))}</label><input type="text" name="display_name"></p>
+          <p><label>Email</label><input type="email" name="email" required></p>
+          <p><label>Display Name (optional)</label><input type="text" name="display_name"></p>
         </div>
-        <p><label>${escapeHtml(t(lang, 'admin.panel.users.password_label'))}</label><input type="text" name="password" required minlength="6"></p>
-        <p><label><input type="checkbox" name="is_admin" value="1" style="width:auto"> ${escapeHtml(t(lang, 'admin.panel.users.grant_admin_label'))}</label></p>
-        <button type="submit">${escapeHtml(t(lang, 'admin.panel.users.create_btn'))}</button>
+        <p><label>Password (min 6 chars)</label><input type="text" name="password" required minlength="6"></p>
+        <p><label><input type="checkbox" name="is_admin" value="1" style="width:auto"> Grant admin privileges (access to this panel)</label></p>
+        <button type="submit">Create User</button>
       </form>
-      <p style="margin-top:16px"><a class="btn secondary" href="/admin/panel">${escapeHtml(t(lang, 'admin.panel.back_to_admin'))}</a></p>
-    `, userId, lang, buildImpersonationBanner(req), true));
+      <p style="margin-top:16px"><a class="btn secondary" href="/admin/panel">← Back to Admin Panel</a></p>
+    `, userId, detectLang(req), buildImpersonationBanner(req), true));
   });
 
   // ===================================================================
@@ -211,20 +209,19 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
     const adminOk = await requireAdmin(req, reply);
     if (!adminOk) return;
     const userId = (req as any).userId as string;
-    const lang = detectLang(req);
     const body = req.body as any;
     if (!body?.email || !body?.password) {
-      return reply.type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${escapeHtml(t(lang, 'admin.panel.error.email_password_required'))}</div><p><a class="btn" href="/admin/panel/users">${escapeHtml(t(lang, 'common.back'))}</a></p>`, userId, lang, buildImpersonationBanner(req), true));
+      return reply.type('text/html').send(shell('Error', '<div class="card err">Email and password are required.</div><p><a class="btn" href="/admin/panel/users">Back</a></p>', userId, detectLang(req), buildImpersonationBanner(req), true));
     }
     if (String(body.password).length < 6) {
-      return reply.type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${escapeHtml(t(lang, 'admin.panel.error.password_too_short'))}</div><p><a class="btn" href="/admin/panel/users">${escapeHtml(t(lang, 'common.back'))}</a></p>`, userId, lang, buildImpersonationBanner(req), true));
+      return reply.type('text/html').send(shell('Error', '<div class="card err">Password must be at least 6 characters.</div><p><a class="btn" href="/admin/panel/users">Back</a></p>', userId, detectLang(req), buildImpersonationBanner(req), true));
     }
     try {
       const isAdminFlag = body.is_admin === '1' || body.is_admin === 'on' || body.is_admin === true;
       createUserAdmin(String(body.email), String(body.password), body.display_name || undefined, isAdminFlag);
     } catch (e: any) {
       // Most likely: UNIQUE constraint on email
-      return reply.type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${escapeHtml(t(lang, 'admin.panel.error.create_failed', { message: e.message }))}</div><p><a class="btn" href="/admin/panel/users">${escapeHtml(t(lang, 'common.back'))}</a></p>`, userId, lang, buildImpersonationBanner(req), true));
+      return reply.type('text/html').send(shell('Error', `<div class="card err">Failed to create user: ${escapeHtml(e.message)}</div><p><a class="btn" href="/admin/panel/users">Back</a></p>`, userId, detectLang(req), buildImpersonationBanner(req), true));
     }
     return reply.redirect('/admin/panel/users', 303);
   });
@@ -236,11 +233,10 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
     const adminOk = await requireAdmin(req, reply);
     if (!adminOk) return;
     const userId = (req as any).userId as string;
-    const lang = detectLang(req);
     // Safety: forbid self-deletion — an admin should not be able to lock
     // themselves out of the panel by deleting their own account.
     if (req.params.id === userId) {
-      return reply.type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${escapeHtml(t(lang, 'admin.panel.error.no_self_delete'))}</div><p><a class="btn" href="/admin/panel/users">${escapeHtml(t(lang, 'common.back'))}</a></p>`, userId, lang, buildImpersonationBanner(req), true));
+      return reply.type('text/html').send(shell('Error', '<div class="card err">You cannot delete your own account from the admin panel. Ask another admin.</div><p><a class="btn" href="/admin/panel/users">Back</a></p>', userId, detectLang(req), buildImpersonationBanner(req), true));
     }
     deleteUserAdmin(req.params.id);
     return reply.redirect('/admin/panel/users', 303);
@@ -253,11 +249,10 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
     const adminOk = await requireAdmin(req, reply);
     if (!adminOk) return;
     const userId = (req as any).userId as string;
-    const lang = detectLang(req);
     // Safety: forbid self-disabling. An admin who disables themselves would
     // be logged out immediately and unable to re-enable their account.
     if (req.params.id === userId) {
-      return reply.type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${escapeHtml(t(lang, 'admin.panel.error.no_self_disable'))}</div><p><a class="btn" href="/admin/panel/users">${escapeHtml(t(lang, 'common.back'))}</a></p>`, userId, lang, buildImpersonationBanner(req), true));
+      return reply.type('text/html').send(shell('Error', '<div class="card err">You cannot disable your own account from the admin panel.</div><p><a class="btn" href="/admin/panel/users">Back</a></p>', userId, detectLang(req), buildImpersonationBanner(req), true));
     }
     setUserDisabled(req.params.id, true);
     return reply.redirect('/admin/panel/users', 303);
@@ -280,7 +275,6 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
     const adminOk = await requireAdmin(req, reply);
     if (!adminOk) return;
     const userId = (req as any).userId as string;
-    const lang = detectLang(req);
     const filterUserId = (req.query as any).user_id as string | undefined;
 
     // Get minds — either for a specific user or all users (with user info joined)
@@ -302,7 +296,7 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
     }
 
     const mindsHtml = minds.length === 0
-      ? `<p class="muted" style="padding:20px;text-align:center">${escapeHtml(t(lang, 'admin.panel.minds.no_minds'))}</p>`
+      ? '<p class="muted" style="padding:20px;text-align:center">No minds found.</p>'
       : minds.map(m => `
         <tr>
           <td><strong>${escapeHtml(m.name)}</strong>${m.description ? `<br><span class="muted" style="font-size:0.85em">${escapeHtml(m.description)}</span>` : ''}</td>
@@ -311,32 +305,32 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
           <td class="muted">${fmtDate(m.created_at)}</td>
           <td class="muted">${fmtDate(m.last_access)}</td>
           <td>
-            <a class="btn secondary" href="/admin/panel/minds/${encodeURIComponent(m.id)}" style="font-size:0.75em;padding:3px 8px">${escapeHtml(t(lang, 'admin.panel.minds.action.view'))}</a>
-            <a class="btn secondary" href="/admin/panel/minds/${encodeURIComponent(m.id)}/export" style="font-size:0.75em;padding:3px 8px">${escapeHtml(t(lang, 'admin.panel.minds.action.export'))}</a>
+            <a class="btn secondary" href="/admin/panel/minds/${encodeURIComponent(m.id)}" style="font-size:0.75em;padding:3px 8px">View</a>
+            <a class="btn secondary" href="/admin/panel/minds/${encodeURIComponent(m.id)}/export" style="font-size:0.75em;padding:3px 8px">Export</a>
           </td>
         </tr>
       `).join('');
 
     const filterNotice = filterUserId
-      ? `<div class="card warn">${escapeHtml(t(lang, 'admin.panel.minds.filter_notice'))} <code>${escapeHtml(filterUserId)}</code> · <a href="/admin/panel/minds">${escapeHtml(t(lang, 'admin.panel.minds.show_all'))}</a></div>`
+      ? `<div class="card warn">Filtering by user: <code>${escapeHtml(filterUserId)}</code> · <a href="/admin/panel/minds">Show all</a></div>`
       : '';
 
-    return reply.type('text/html').send(shell(t(lang, 'admin.panel.title.all_minds'), `
-      <h1>${escapeHtml(t(lang, 'admin.panel.minds.h1'))}</h1>
+    return reply.type('text/html').send(shell('All Minds', `
+      <h1>🧠 All Minds</h1>
       ${filterNotice}
-      <p class="muted">${escapeHtml(t(lang, filterUserId ? 'admin.panel.minds.summary_user' : 'admin.panel.minds.summary_all', { count: String(minds.length) }))}</p>
+      <p class="muted">${minds.length} minds${filterUserId ? ' for this user' : ' across all users'}</p>
       <table>
-        <tr><th>${escapeHtml(t(lang, 'admin.panel.col.name'))}</th><th>${escapeHtml(t(lang, 'admin.panel.col.owner'))}</th><th>${escapeHtml(t(lang, 'admin.panel.col.memories'))}</th><th>${escapeHtml(t(lang, 'admin.panel.col.created'))}</th><th>${escapeHtml(t(lang, 'admin.panel.col.last_access'))}</th><th>${escapeHtml(t(lang, 'admin.panel.col.actions'))}</th></tr>
+        <tr><th>Name</th><th>Owner</th><th>Memories</th><th>Created</th><th>Last Access</th><th>Actions</th></tr>
         ${mindsHtml}
       </table>
-      <h2>${escapeHtml(t(lang, 'admin.panel.minds.import_h2'))}</h2>
+      <h2>📥 Import Mind (JSON)</h2>
       <form method="POST" action="/admin/panel/minds/import" style="max-width:800px">
-        <p><label>${escapeHtml(t(lang, 'admin.panel.minds.import_json_label'))}</label><textarea name="json" rows="10" placeholder='{"name":"...","description":"...","memories":[...]}' required></textarea></p>
-        <p><label>${escapeHtml(t(lang, 'admin.panel.minds.import_owner_label'))}</label><input type="text" name="user_id" required placeholder="${escapeHtml(t(lang, 'admin.panel.minds.import_owner_placeholder'))}"></p>
-        <button type="submit">${escapeHtml(t(lang, 'admin.panel.minds.import_btn'))}</button>
+        <p><label>Paste exported mind JSON here</label><textarea name="json" rows="10" placeholder='{"name":"...","description":"...","memories":[...]}' required></textarea></p>
+        <p><label>Owner user ID (the new mind will be owned by this user)</label><input type="text" name="user_id" required placeholder="UUID of the target user"></p>
+        <button type="submit">📥 Import as New Mind</button>
       </form>
-      <p style="margin-top:16px"><a class="btn secondary" href="/admin/panel">${escapeHtml(t(lang, 'admin.panel.back_to_admin'))}</a></p>
-    `, userId, lang, buildImpersonationBanner(req), true));
+      <p style="margin-top:16px"><a class="btn secondary" href="/admin/panel">← Back to Admin Panel</a></p>
+    `, userId, detectLang(req), buildImpersonationBanner(req), true));
   });
 
   // ===================================================================
@@ -346,16 +340,15 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
     const adminOk = await requireAdmin(req, reply);
     if (!adminOk) return;
     const userId = (req as any).userId as string;
-    const lang = detectLang(req);
     const details = getMindDetails(req.params.id);
     if (!details) {
-      return reply.code(404).type('text/html').send(shell(t(lang, 'admin.panel.title.not_found'), `<div class="card err">${escapeHtml(t(lang, 'admin.panel.error.mind_not_found'))}</div><p><a class="btn" href="/admin/panel/minds">${escapeHtml(t(lang, 'common.back'))}</a></p>`, userId, lang, buildImpersonationBanner(req), true));
+      return reply.code(404).type('text/html').send(shell('Not Found', '<div class="card err">Mind not found.</div><p><a class="btn" href="/admin/panel/minds">Back</a></p>', userId, detectLang(req), buildImpersonationBanner(req), true));
     }
     const { mind, memories, stats } = details;
     const owner = getUserById(mind.user_id);
 
     const memoriesHtml = memories.length === 0
-      ? `<p class="muted">${escapeHtml(t(lang, 'admin.panel.mind.no_memories'))}</p>`
+      ? '<p class="muted">No memories in this mind.</p>'
       : memories.map((m: any) => `
         <div class="card" style="margin-bottom:6px">
           <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;margin-bottom:4px">
@@ -363,42 +356,42 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
             <span class="badge ${escapeHtml(m.priority)}">${escapeHtml(m.priority)}</span>
             ${m.key ? `<code style="font-size:0.8em">${escapeHtml(m.key)}</code>` : ''}
             <span class="badge cat">${escapeHtml(m.source || 'agent')}</span>
-            ${m.verified_at ? `<span class="badge" style="background:#1a3a26;color:var(--acc2)">${escapeHtml(t(lang, 'admin.panel.badge.verified'))}</span>` : ''}
+            ${m.verified_at ? '<span class="badge" style="background:#1a3a26;color:var(--acc2)">✓ verified</span>' : ''}
           </div>
           <pre style="margin:4px 0;font-size:0.9em;white-space:pre-wrap">${escapeHtml(m.content)}</pre>
           ${m.tags && m.tags.length > 0 ? `<div>${m.tags.map((t: string) => `<span class="tag">${escapeHtml(t)}</span>`).join('')}</div>` : ''}
         </div>
       `).join('');
 
-    return reply.type('text/html').send(shell(t(lang, 'admin.panel.title.mind', { name: mind.name }), `
-      <h1>${escapeHtml(t(lang, 'admin.panel.mind.h1', { name: mind.name }))}</h1>
+    return reply.type('text/html').send(shell(`Mind: ${mind.name}`, `
+      <h1>🧠 ${escapeHtml(mind.name)}</h1>
       <div class="card">
         <table>
-          <tr><th>${escapeHtml(t(lang, 'admin.panel.col.mind_id'))}</th><td><code>${escapeHtml(mind.id)}</code></td></tr>
-          <tr><th>${escapeHtml(t(lang, 'admin.panel.col.owner'))}</th><td>${escapeHtml(owner?.email || mind.user_id)} ${owner?.display_name ? `(${escapeHtml(owner.display_name)})` : ''}</td></tr>
-          <tr><th>${escapeHtml(t(lang, 'admin.panel.col.description'))}</th><td>${escapeHtml(mind.description || '—')}</td></tr>
-          <tr><th>${escapeHtml(t(lang, 'admin.panel.col.created'))}</th><td>${new Date(mind.created_at * 1000).toISOString()}</td></tr>
-          <tr><th>${escapeHtml(t(lang, 'admin.panel.col.last_access'))}</th><td>${mind.last_access ? new Date(mind.last_access * 1000).toISOString() : escapeHtml(t(lang, 'admin.panel.mind.last_access_never'))}</td></tr>
-          <tr><th>${escapeHtml(t(lang, 'admin.panel.col.memories'))}</th><td><strong>${stats.total}</strong> · ${escapeHtml(t(lang, 'admin.panel.mind.memories_summary', { total: String(stats.total), verified: String(stats.verified || 0), unverified: String(stats.unverified || 0) }))}</td></tr>
+          <tr><th>Mind ID</th><td><code>${escapeHtml(mind.id)}</code></td></tr>
+          <tr><th>Owner</th><td>${escapeHtml(owner?.email || mind.user_id)} ${owner?.display_name ? `(${escapeHtml(owner.display_name)})` : ''}</td></tr>
+          <tr><th>Description</th><td>${escapeHtml(mind.description || '—')}</td></tr>
+          <tr><th>Created</th><td>${new Date(mind.created_at * 1000).toISOString()}</td></tr>
+          <tr><th>Last Access</th><td>${mind.last_access ? new Date(mind.last_access * 1000).toISOString() : 'never'}</td></tr>
+          <tr><th>Memories</th><td><strong>${stats.total}</strong> · ${stats.verified || 0} verified ✓ · ${stats.unverified || 0} pending</td></tr>
         </table>
       </div>
-      <h2>${escapeHtml(t(lang, 'admin.panel.mind.actions_h2'))}</h2>
+      <h2>Actions</h2>
       <div class="card">
         <p>
-          <a class="btn secondary" href="/admin/panel/minds/${encodeURIComponent(mind.id)}/export">${escapeHtml(t(lang, 'admin.panel.mind.action.export_json'))}</a>
-          <a class="btn secondary" href="/memories?mind=${encodeURIComponent(mind.id)}">${escapeHtml(t(lang, 'admin.panel.mind.action.browse_user'))}</a>
-          ${owner ? `<a class="btn secondary" href="/admin/panel/impersonate/${encodeURIComponent(owner.id)}">${escapeHtml(t(lang, 'admin.panel.mind.action.impersonate_owner'))}</a>` : ''}
+          <a class="btn secondary" href="/admin/panel/minds/${encodeURIComponent(mind.id)}/export">📥 Export as JSON</a>
+          <a class="btn secondary" href="/memories?mind=${encodeURIComponent(mind.id)}">🔍 Browse as User</a>
+          ${owner ? `<a class="btn secondary" href="/admin/panel/impersonate/${encodeURIComponent(owner.id)}">🕵️ Impersonate Owner</a>` : ''}
         </p>
       </div>
-      <h2>${escapeHtml(t(lang, 'admin.panel.mind.import_h2'))}</h2>
+      <h2>📥 Import Into This Mind</h2>
       <form method="POST" action="/admin/panel/minds/${encodeURIComponent(mind.id)}/import" style="max-width:800px">
-        <p><label>${escapeHtml(t(lang, 'admin.panel.mind.import_label'))}</label><textarea name="json" rows="8" placeholder='[{"category":"fact","content":"...","priority":"normal"}]' required></textarea></p>
-        <button type="submit">${escapeHtml(t(lang, 'admin.panel.mind.import_btn'))}</button>
+        <p><label>Paste memories JSON array here</label><textarea name="json" rows="8" placeholder='[{"category":"fact","content":"...","priority":"normal"}]' required></textarea></p>
+        <button type="submit">📥 Add Memories</button>
       </form>
-      <h2>${escapeHtml(t(lang, 'admin.panel.mind.memories_h2', { count: String(memories.length) }))}</h2>
+      <h2>Memories (${memories.length})</h2>
       ${memoriesHtml}
-      <p style="margin-top:16px"><a class="btn secondary" href="/admin/panel/minds">${escapeHtml(t(lang, 'admin.panel.back_to_all_minds'))}</a></p>
-    `, userId, lang, buildImpersonationBanner(req), true));
+      <p style="margin-top:16px"><a class="btn secondary" href="/admin/panel/minds">← Back to All Minds</a></p>
+    `, userId, detectLang(req), buildImpersonationBanner(req), true));
   });
 
   // ===================================================================
@@ -407,10 +400,9 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
   app.get<{ Params: { id: string } }>('/admin/panel/minds/:id/export', async (req, reply) => {
     const adminOk = await requireAdmin(req, reply);
     if (!adminOk) return;
-    const lang = detectLang(req);
     const data = exportMind(req.params.id);
     if (!data) {
-      return reply.code(404).type('text/html').send(shell(t(lang, 'admin.panel.title.not_found'), `<div class="card err">${escapeHtml(t(lang, 'admin.panel.error.mind_not_found'))}</div>`, (req as any).userId, lang, buildImpersonationBanner(req), true));
+      return reply.code(404).type('text/html').send(shell('Not Found', '<div class="card err">Mind not found.</div>', (req as any).userId, detectLang(req), buildImpersonationBanner(req), true));
     }
     // Wrap in an export envelope with metadata so the importer can validate it.
     const envelope = {
@@ -439,35 +431,39 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
     const adminOk = await requireAdmin(req, reply);
     if (!adminOk) return;
     const userId = (req as any).userId as string;
-    const lang = detectLang(req);
     const body = req.body as any;
     const targetUserId = String(body?.user_id || '');
     if (!targetUserId) {
-      return reply.type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${escapeHtml(t(lang, 'admin.panel.error.missing_user_id'))}</div><p><a class="btn" href="/admin/panel/minds">${escapeHtml(t(lang, 'common.back'))}</a></p>`, userId, lang, buildImpersonationBanner(req), true));
+      return reply.type('text/html').send(shell('Error', '<div class="card err">Missing target user_id.</div><p><a class="btn" href="/admin/panel/minds">Back</a></p>', userId, detectLang(req), buildImpersonationBanner(req), true));
     }
     let parsed: any;
+    const rawJson = String(body?.json || '');
+    // Defensive size limit: reject unreasonably large imports (5 MB).
+    if (rawJson.length > 5 * 1024 * 1024) {
+      return reply.type('text/html').send(shell('Error', 'Import payload too large (max 5 MB). Split your export into smaller imports.', userId, detectLang(req), buildImpersonationBanner(req), true));
+    }
     try {
-      parsed = JSON.parse(String(body?.json || ''));
+      parsed = JSON.parse(rawJson);
     } catch (e: any) {
-      return reply.type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${escapeHtml(t(lang, 'admin.panel.error.invalid_json', { message: e.message }))}</div><p><a class="btn" href="/admin/panel/minds">${escapeHtml(t(lang, 'common.back'))}</a></p>`, userId, lang, buildImpersonationBanner(req), true));
+      return reply.type('text/html').send(shell('Error', `Invalid JSON: ${escapeHtml(e.message)}`, userId, detectLang(req), buildImpersonationBanner(req), true));
     }
     // Accept both shapes: raw {name, description, memories} or envelope
     // {format: 'synapse-mind-export', mind: {name, description}, memories: [...]}.
-    const name = parsed.name || parsed.mind?.name || `${t(lang, 'admin.panel.import.imported_prefix')} ${new Date().toISOString().slice(0, 10)}`;
+    const name = parsed.name || parsed.mind?.name || `Imported ${new Date().toISOString().slice(0, 10)}`;
     const description = parsed.description || parsed.mind?.description;
     const memories = Array.isArray(parsed.memories) ? parsed.memories : [];
     const result = importMind(targetUserId, { name, description, memories });
-    return reply.type('text/html').send(shell(t(lang, 'admin.panel.title.import_ok'), `
+    return reply.type('text/html').send(shell('Import OK', `
       <div class="card ok">
-        <strong>${escapeHtml(t(lang, 'admin.panel.import.mind_success'))}</strong>
-        <p>${escapeHtml(t(lang, 'admin.panel.import.new_mind'))} <strong>${escapeHtml(result.mind.name)}</strong> (${result.mind.id})</p>
-        <p class="muted">${escapeHtml(t(lang, 'admin.panel.import.memories_count', { imported: String(result.imported), total: String(memories.length) }))}</p>
+        <strong>✅ Mind imported successfully</strong>
+        <p>New mind: <strong>${escapeHtml(result.mind.name)}</strong> (${result.mind.id})</p>
+        <p class="muted">${result.imported} of ${memories.length} memories imported.</p>
       </div>
       <p>
-        <a class="btn" href="/admin/panel/minds/${encodeURIComponent(result.mind.id)}">${escapeHtml(t(lang, 'admin.panel.import.view_mind'))}</a>
-        <a class="btn secondary" href="/admin/panel/minds">${escapeHtml(t(lang, 'admin.panel.import.back_to_all_minds'))}</a>
+        <a class="btn" href="/admin/panel/minds/${encodeURIComponent(result.mind.id)}">View Imported Mind</a>
+        <a class="btn secondary" href="/admin/panel/minds">Back to All Minds</a>
       </p>
-    `, userId, lang, buildImpersonationBanner(req), true));
+    `, userId, detectLang(req), buildImpersonationBanner(req), true));
   });
 
   // ===================================================================
@@ -477,26 +473,29 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
     const adminOk = await requireAdmin(req, reply);
     if (!adminOk) return;
     const userId = (req as any).userId as string;
-    const lang = detectLang(req);
     const body = req.body as any;
     let parsed: any;
+    const rawJson2 = String(body?.json || '');
+    if (rawJson2.length > 5 * 1024 * 1024) {
+      return reply.type('text/html').send(shell('Error', 'Import payload too large (max 5 MB). Split your export into smaller imports.', userId, detectLang(req), buildImpersonationBanner(req), true));
+    }
     try {
-      parsed = JSON.parse(String(body?.json || ''));
+      parsed = JSON.parse(rawJson2);
     } catch (e: any) {
-      return reply.type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${escapeHtml(t(lang, 'admin.panel.error.invalid_json', { message: e.message }))}</div><p><a class="btn" href="/admin/panel/minds/${encodeURIComponent(req.params.id)}">${escapeHtml(t(lang, 'common.back'))}</a></p>`, userId, lang, buildImpersonationBanner(req), true));
+      return reply.type('text/html').send(shell('Error', `<div class="card err">Invalid JSON: ${escapeHtml(e.message)}</div><p><a class="btn" href="/admin/panel/minds/${encodeURIComponent(req.params.id)}">Back</a></p>`, userId, detectLang(req), buildImpersonationBanner(req), true));
     }
     const memories = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.memories) ? parsed.memories : []);
     const result = importIntoMind(req.params.id, memories);
-    return reply.type('text/html').send(shell(t(lang, 'admin.panel.title.import_ok'), `
+    return reply.type('text/html').send(shell('Import OK', `
       <div class="card ok">
-        <strong>${escapeHtml(t(lang, 'admin.panel.import.memories_success'))}</strong>
-        <p class="muted">${escapeHtml(t(lang, 'admin.panel.import.summary', { imported: String(result.imported), updated: String(result.updated), total: String(memories.length) }))}</p>
+        <strong>✅ Memories imported</strong>
+        <p class="muted">${result.imported} new · ${result.updated} updated · ${memories.length} total in input</p>
       </div>
       <p>
-        <a class="btn" href="/admin/panel/minds/${encodeURIComponent(req.params.id)}">${escapeHtml(t(lang, 'admin.panel.mind.back_to_mind'))}</a>
-        <a class="btn secondary" href="/admin/panel/minds">${escapeHtml(t(lang, 'admin.panel.mind.all_minds'))}</a>
+        <a class="btn" href="/admin/panel/minds/${encodeURIComponent(req.params.id)}">Back to Mind</a>
+        <a class="btn secondary" href="/admin/panel/minds">All Minds</a>
       </p>
-    `, userId, lang, buildImpersonationBanner(req), true));
+    `, userId, detectLang(req), buildImpersonationBanner(req), true));
   });
 
   // ===================================================================
@@ -506,7 +505,6 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
     const adminOk = await requireAdmin(req, reply);
     if (!adminOk) return;
     const adminUserId = (req as any).userId as string;
-    const lang = detectLang(req);
     const targetUserId = req.params.userId;
 
     // Verify target user exists BEFORE the disabled check — isUserDisabled()
@@ -515,7 +513,7 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
     // give the admin an accurate error message.
     const target = getUserById(targetUserId);
     if (!target) {
-      return reply.code(404).type('text/html').send(shell(t(lang, 'admin.panel.title.not_found'), `<div class="card err">${escapeHtml(t(lang, 'admin.panel.error.target_user_not_found'))}</div><p><a class="btn" href="/admin/panel/users">${escapeHtml(t(lang, 'common.back'))}</a></p>`, adminUserId, lang, buildImpersonationBanner(req), true));
+      return reply.code(404).type('text/html').send(shell('Not Found', '<div class="card err">Target user not found.</div><p><a class="btn" href="/admin/panel/users">Back</a></p>', adminUserId, detectLang(req), buildImpersonationBanner(req), true));
     }
 
     // Safety: don't allow impersonating a disabled user (would create a
@@ -523,7 +521,7 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
     // /login). The admin should enable the user first if they want to
     // impersonate them.
     if (isUserDisabled(targetUserId)) {
-      return reply.type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${escapeHtml(t(lang, 'admin.panel.error.cannot_impersonate_disabled'))}</div><p><a class="btn" href="/admin/panel/users">${escapeHtml(t(lang, 'common.back'))}</a></p>`, adminUserId, lang, buildImpersonationBanner(req), true));
+      return reply.type('text/html').send(shell('Error', '<div class="card err">Cannot impersonate a disabled user. Enable the account first.</div><p><a class="btn" href="/admin/panel/users">Back</a></p>', adminUserId, detectLang(req), buildImpersonationBanner(req), true));
     }
 
     // Set the admin_impersonate cookie with the original admin's userId.
