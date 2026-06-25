@@ -239,19 +239,21 @@ function parseText(text: string): { role: string; content: string }[] {
 }
 
 // Categorize content for memory
+// Pattern-matching uses both English and German keywords for broad coverage.
+// This is intentionally simple heuristics — not NLP — to avoid external dependencies.
 function categorizeContent(content: string): { category: string; tags: string[]; priority: string } {
   const lower = content.toLowerCase();
   let category = 'note';
   let priority = 'normal';
   const tags: string[] = ['imported'];
 
-  if (lower.match(/todo|aufgabe|muss|soll|nächst/)) { category = 'project'; tags.push('todo'); priority = 'high'; }
-  else if (lower.match(/fehler|bug|kaputt|funktionierte nicht|broken/)) { category = 'mistake'; tags.push('bug'); }
-  else if (lower.match(/ich bin|ich heiße|my name|identität/)) { category = 'identity'; priority = 'critical'; }
-  else if (lower.match(/mag nicht|bevorzugt|will nicht|soll immer/)) { category = 'preference'; priority = 'high'; }
-  else if (lower.match(/server|docker|api|ssh|nginx|port|config/)) { category = 'project'; tags.push('infra'); }
-  else if (lower.match(/gelernt|erkenntnis|wichtig|merke/)) { category = 'skill'; tags.push('learning'); }
-  else if (lower.match(/fühle|emotion|stolz|frustriert|angst|freue/)) { category = 'context'; tags.push('emotion'); }
+  if (lower.match(/todo|to.do|aufgabe|muss|soll|nächst|next.step|task|action.item/)) { category = 'project'; tags.push('todo'); priority = 'high'; }
+  else if (lower.match(/fehler|bug|kaputt|funktionierte nicht|broken|error|crash|fail/)) { category = 'mistake'; tags.push('bug'); }
+  else if (lower.match(/ich bin|ich heiße|my name|i am|i'm|identität|identity/)) { category = 'identity'; priority = 'critical'; }
+  else if (lower.match(/mag nicht|bevorzugt|will nicht|soll immer|prefer|don't.like|always|never/)) { category = 'preference'; priority = 'high'; }
+  else if (lower.match(/server|docker|api|ssh|nginx|port|config|deploy|kubernetes|terraform/)) { category = 'project'; tags.push('infra'); }
+  else if (lower.match(/gelernt|erkenntnis|wichtig|merke|learned|insight|important|remember|note.to.self/)) { category = 'skill'; tags.push('learning'); }
+  else if (lower.match(/fühle|emotion|stolz|frustriert|angst|freue|feel|proud|frustrated|anxious|happy|excited/)) { category = 'context'; tags.push('emotion'); }
 
   return { category, tags, priority };
 }

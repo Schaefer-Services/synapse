@@ -13,6 +13,65 @@ import {
 } from '../db/index.js';
 import { requireMind, requireUser, requireMindOrUser } from '../lib/auth.js';
 import { generateEmbedding, generateEmbeddings } from '../lib/embeddings.js';
+
+// === Shared embed-batch logic (used by both POST and GET endpoints) ===
+async function handleEmbedBatch(mindId: string, limit: number) {
+  const batchSize = 20;
+  const cappedLimit = Math.min(Math.max(parseInt(String(limit), 10) || 100, 1), 1000);
+
+  const memories = db.prepare(`
+    SELECT m.id, m.content FROM memories m
+    LEFT JOIN memory_embeddings me ON m.id = me.memory_id
+    WHERE m.mind_id = ? AND me.memory_id IS NULL
+    ORDER BY m.created_at ASC
+    LIMIT ?
+  `).all(mindId, cappedLimit) as any[];
+
+  if (memories.length === 0) {
+    return {
+      status: 'already_embedded',
+      embedded: 0,
+      total_with_embeddings: countEmbeddings(mindId),
+      _meta: { hint: '✅ All memories already have embeddings. Nothing to do.' },
+    };
+  }
+
+  let embeddedCount = 0;
+  let failedCount = 0;
+
+  for (let i = 0; i < memories.length; i += batchSize) {
+    const batch = memories.slice(i, i + batchSize);
+    const texts = batch.map((m: any) => m.content.slice(0, 2000));
+    const embeddings = await generateEmbeddings(texts);
+
+    for (let j = 0; j < batch.length; j++) {
+      const emb = embeddings[j];
+      if (emb) {
+        try {
+          storeEmbedding(batch[j].id, emb.embedding, emb.model);
+          embeddedCount++;
+        } catch {
+          failedCount++;
+        }
+      } else {
+        failedCount++;
+      }
+    }
+  }
+
+  return {
+    status: 'batch_complete',
+    embedded: embeddedCount,
+    failed: failedCount,
+    processed: memories.length,
+    total_with_embeddings: countEmbeddings(mindId),
+    _meta: {
+      hint: embeddedCount > 0
+        ? `✅ Generated ${embeddedCount} embeddings${failedCount > 0 ? ` (${failedCount} failed)` : ''}. ${countEmbeddings(mindId)} total memories now have embeddings. Call again to process more.`
+        : '⚠️ No embeddings generated — Ollama may be unavailable. Check server logs.',
+    },
+  };
+}
 import { notifyWebhooks } from './webhooks.js';
 
 const StoreSchema = z.object({
@@ -992,63 +1051,7 @@ export default async function (app: FastifyInstance) {
     }
 
     const body = req.body as any || {};
-    const limit = Math.min(parseInt(body.limit || '100', 10) || 100, 1000);
-    const batchSize = 20;
-
-    // Find memories without embeddings, oldest first
-    const memories = db.prepare(`
-      SELECT m.id, m.content FROM memories m
-      LEFT JOIN memory_embeddings me ON m.id = me.memory_id
-      WHERE m.mind_id = ? AND me.memory_id IS NULL
-      ORDER BY m.created_at ASC
-      LIMIT ?
-    `).all(mindId, limit) as any[];
-
-    if (memories.length === 0) {
-      return {
-        status: 'already_embedded',
-        embedded: 0,
-        total_with_embeddings: countEmbeddings(mindId),
-        _meta: { hint: '✅ All memories already have embeddings. Nothing to do.' },
-      };
-    }
-
-    let embeddedCount = 0;
-    let failedCount = 0;
-
-    // Process in batches of 20
-    for (let i = 0; i < memories.length; i += batchSize) {
-      const batch = memories.slice(i, i + batchSize);
-      const texts = batch.map((m: any) => m.content.slice(0, 2000)); // truncate to model context
-      const embeddings = await generateEmbeddings(texts);
-
-      for (let j = 0; j < batch.length; j++) {
-        const emb = embeddings[j];
-        if (emb) {
-          try {
-            storeEmbedding(batch[j].id, emb.embedding, emb.model);
-            embeddedCount++;
-          } catch {
-            failedCount++;
-          }
-        } else {
-          failedCount++;
-        }
-      }
-    }
-
-    return {
-      status: 'batch_complete',
-      embedded: embeddedCount,
-      failed: failedCount,
-      processed: memories.length,
-      total_with_embeddings: countEmbeddings(mindId),
-      _meta: {
-        hint: embeddedCount > 0
-          ? `✅ Generated ${embeddedCount} embeddings${failedCount > 0 ? ` (${failedCount} failed)` : ''}. ${countEmbeddings(mindId)} total memories now have embeddings. Call again to process more.`
-          : '⚠️ No embeddings generated — Ollama may be unavailable. Check server logs.',
-      },
-    };
+    return handleEmbedBatch(mindId, body.limit || 100);
   });
 
   // GET /memory/embed-batch — GET alternative for LLMs without POST
@@ -1068,54 +1071,7 @@ export default async function (app: FastifyInstance) {
     }
 
     const query = req.query as any;
-    const limit = Math.min(parseInt(query?.limit || '100', 10) || 100, 1000);
-    const batchSize = 20;
-
-    const memories = db.prepare(`
-      SELECT m.id, m.content FROM memories m
-      LEFT JOIN memory_embeddings me ON m.id = me.memory_id
-      WHERE m.mind_id = ? AND me.memory_id IS NULL
-      ORDER BY m.created_at ASC
-      LIMIT ?
-    `).all(mindId, limit) as any[];
-
-    if (memories.length === 0) {
-      return {
-        status: 'already_embedded',
-        embedded: 0,
-        total_with_embeddings: countEmbeddings(mindId),
-        _meta: { hint: '✅ All memories already have embeddings.' },
-      };
-    }
-
-    let embeddedCount = 0;
-    let failedCount = 0;
-
-    for (let i = 0; i < memories.length; i += batchSize) {
-      const batch = memories.slice(i, i + batchSize);
-      const texts = batch.map((m: any) => m.content.slice(0, 2000));
-      const embeddings = await generateEmbeddings(texts);
-
-      for (let j = 0; j < batch.length; j++) {
-        const emb = embeddings[j];
-        if (emb) {
-          try { storeEmbedding(batch[j].id, emb.embedding, emb.model); embeddedCount++; } catch { failedCount++; }
-        } else { failedCount++; }
-      }
-    }
-
-    return {
-      status: 'batch_complete',
-      embedded: embeddedCount,
-      failed: failedCount,
-      processed: memories.length,
-      total_with_embeddings: countEmbeddings(mindId),
-      _meta: {
-        hint: embeddedCount > 0
-          ? `✅ Generated ${embeddedCount} embeddings. ${countEmbeddings(mindId)} total now embedded.`
-          : '⚠️ No embeddings generated — Ollama may be unavailable.',
-      },
-    };
+    return handleEmbedBatch(mindId, query?.limit || 100);
   });
 
 }

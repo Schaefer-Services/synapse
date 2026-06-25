@@ -469,3 +469,110 @@ describe('Security headers', () => {
     expect(res.headers['permissions-policy']).toContain('geolocation=()');
   });
 });
+
+// === SSRF protection for cron endpoints ===
+describe('Cron SSRF protection', () => {
+  let app: FastifyInstance;
+  let mindKey: string;
+
+  beforeAll(async () => {
+    const auth = await makeAuthenticatedMind();
+    app = auth.app;
+    mindKey = auth.mindKey;
+    // Register tools route for cron endpoints
+    const toolsRoute = (await import('../src/routes/tools.js')).default;
+    await app.register(toolsRoute);
+  });
+
+  afterAll(async () => { await app.close(); });
+
+  it('blocks cloud metadata endpoint (169.254.169.254)', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/cron',
+      headers: { Authorization: `Bearer ${mindKey}` },
+      payload: {
+        name: 'ssrf-test-metadata',
+        schedule: '60',
+        endpoint: 'http://169.254.169.254/latest/meta-data/',
+      },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toBe('ssrf_blocked');
+  });
+
+  it('blocks localhost', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/cron',
+      headers: { Authorization: `Bearer ${mindKey}` },
+      payload: {
+        name: 'ssrf-test-localhost',
+        schedule: '60',
+        endpoint: 'http://localhost:6379/',
+      },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toBe('ssrf_blocked');
+  });
+
+  it('blocks private IP 192.168.x.x', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/cron',
+      headers: { Authorization: `Bearer ${mindKey}` },
+      payload: {
+        name: 'ssrf-test-private',
+        schedule: '60',
+        endpoint: 'http://192.168.1.1/admin',
+      },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toBe('ssrf_blocked');
+  });
+
+  it('blocks private IP 10.x.x.x', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/cron',
+      headers: { Authorization: `Bearer ${mindKey}` },
+      payload: {
+        name: 'ssrf-test-10',
+        schedule: '60',
+        endpoint: 'http://10.0.0.1:8080/',
+      },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toBe('ssrf_blocked');
+  });
+
+  it('allows public HTTPS endpoint', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/cron',
+      headers: { Authorization: `Bearer ${mindKey}` },
+      payload: {
+        name: 'valid-cron',
+        schedule: '60',
+        endpoint: 'https://synapse.schaefer.zone/memory/health',
+      },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().status).toBe('created');
+  });
+
+  it('blocks non-standard ports', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/cron',
+      headers: { Authorization: `Bearer ${mindKey}` },
+      payload: {
+        name: 'ssrf-test-port',
+        schedule: '60',
+        endpoint: 'https://example.com:8080/',
+      },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toBe('ssrf_blocked');
+  });
+});

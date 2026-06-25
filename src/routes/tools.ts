@@ -17,6 +17,48 @@ import { requireMind } from '../lib/auth.js';
 import { randomUUID, randomInt } from 'node:crypto';
 import crypto from 'node:crypto';
 
+// === SSRF protection for cron endpoints ===
+// Only allow URLs that point to the same Synapse instance (loopback/self)
+// or public HTTPS endpoints (no private/Cloud metadata IPs).
+// This prevents LLMs from scheduling requests to internal services.
+function isUrlAllowed(endpoint: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(endpoint);
+  } catch {
+    return false;
+  }
+  // Only http/https allowed
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
+  // Block private/reserved IP ranges (RFC 1918, link-local, loopback, Cloud metadata)
+  const hostname = url.hostname.toLowerCase();
+  if (
+    hostname === 'localhost' ||
+    hostname === '127.0.0.1' ||
+    hostname === '::1' ||
+    hostname === '0.0.0.0' ||
+    hostname.endsWith('.local') ||
+    hostname.endsWith('.internal') ||
+    hostname === '169.254.169.254' ||  // AWS/GCP/Azure metadata
+    hostname.startsWith('10.') ||
+    hostname.startsWith('192.168.') ||
+    (hostname.startsWith('172.') && parseInt(hostname.split('.')[1], 10) >= 16 && parseInt(hostname.split('.')[1], 10) <= 31)
+  ) {
+    // Allow loopback/private if it points to THIS Synapse instance (e.g. Docker internal)
+    const selfHost = process.env.SYNAPSE_HOST || 'synapse';
+    const selfPort = process.env.SYNAPSE_PORT || '3000';
+    const isSelf = hostname === selfHost ||
+      hostname === `localhost:${url.port}` ||
+      hostname === `127.0.0.1:${url.port}`;
+    if (!isSelf) return false;
+  }
+  // Block non-standard ports (only 80, 443, and SYNAPSE_PORT allowed)
+  const port = parseInt(url.port || (url.protocol === 'https:' ? '443' : '80'), 10);
+  const synapsePort = parseInt(process.env.SYNAPSE_PORT || '3000', 10);
+  if (port !== 80 && port !== 443 && port !== synapsePort && !isNaN(port)) return false;
+  return true;
+}
+
 // === Schema for agent tasks table ===
 db.exec(`
   CREATE TABLE IF NOT EXISTS agent_tasks (
@@ -48,6 +90,7 @@ db.exec(`
     body        TEXT,                    -- JSON body
     enabled     INTEGER DEFAULT 1,
     last_run    INTEGER,
+    last_error  TEXT,
     next_run    INTEGER NOT NULL,
     run_count   INTEGER DEFAULT 0,
     created_at  INTEGER NOT NULL
@@ -55,6 +98,8 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_cron_mind ON cron_jobs(mind_id);
   CREATE INDEX IF NOT EXISTS idx_cron_next ON cron_jobs(next_run) WHERE enabled = 1;
 `);
+// Migration: add last_error column to existing cron_jobs tables
+try { db.exec('ALTER TABLE cron_jobs ADD COLUMN last_error TEXT'); } catch { /* column already exists */ }
 
 // === Schema for variables table ===
 db.exec(`
@@ -105,6 +150,12 @@ async function runCronJobs() {
 
     for (const job of jobs) {
       try {
+        // SSRF protection: validate endpoint before making the request
+        if (!isUrlAllowed(job.endpoint)) {
+          db.prepare('UPDATE cron_jobs SET last_run = ?, last_error = ?, next_run = ? WHERE id = ?')
+            .run(now, 'SSRF blocked: endpoint not allowed', parseSchedule(job.schedule, now), job.id);
+          continue;
+        }
         const headers = JSON.parse(job.headers || '{}');
         const res = await fetch(job.endpoint, {
           method: job.method || 'GET',
@@ -113,12 +164,12 @@ async function runCronJobs() {
           signal: AbortSignal.timeout(30000),
         });
 
-        db.prepare('UPDATE cron_jobs SET last_run = ?, run_count = run_count + 1, next_run = ? WHERE id = ?')
-          .run(now, parseSchedule(job.schedule, now), job.id);
+        db.prepare('UPDATE cron_jobs SET last_run = ?, run_count = run_count + 1, last_status = ?, last_error = null, next_run = ? WHERE id = ?')
+          .run(now, res.status, parseSchedule(job.schedule, now), job.id);
       } catch (e: any) {
         // Log error but continue
-        db.prepare('UPDATE cron_jobs SET last_run = ?, next_run = ? WHERE id = ?')
-          .run(now, parseSchedule(job.schedule, now), job.id);
+        db.prepare('UPDATE cron_jobs SET last_run = ?, last_error = ?, next_run = ? WHERE id = ?')
+          .run(now, (e.message || 'unknown error').slice(0, 500), parseSchedule(job.schedule, now), job.id);
       }
     }
   } finally {
@@ -156,6 +207,14 @@ export default async function (app: FastifyInstance) {
     const parsed = CronSchema.safeParse(req.body);
     if (!parsed.success) {
       return reply.code(400).send({ error: 'invalid_body', details: parsed.error.flatten() });
+    }
+
+    // SSRF protection: validate endpoint at creation time
+    if (!isUrlAllowed(parsed.data.endpoint)) {
+      return reply.code(400).send({
+        error: 'ssrf_blocked',
+        message: 'Endpoint URL not allowed. Cron jobs can only call this Synapse instance or public HTTPS endpoints on standard ports.',
+      });
     }
 
     const id = randomUUID();
