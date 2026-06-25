@@ -99,7 +99,8 @@ export function shell(
 <html lang="${l}" dir="${dir}">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0c10">
 <title>${escapeHtml(title)} · 🧠 Memory</title>
 <style>
   :root { --bg:#0a0c10; --fg:#e6e9ef; --muted:#8b94a3; --acc:#7c9cff; --acc2:#4ade80; --warn:#fbbf24; --err:#f87171; --code:#141923; }
@@ -110,7 +111,9 @@ export function shell(
   nav .brand span { color: var(--acc); }
   nav a { color: var(--muted); text-decoration: none; }
   nav a:hover { color: var(--acc); }
+  nav a:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; border-radius: 4px; }
   main { max-width: 1000px; margin: 0 auto; padding: 24px 20px; }
+  a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
   h1 { font-size: 1.5rem; margin: 0 0 16px; }
   h2 { font-size: 1.1rem; margin: 20px 0 10px; color: var(--acc); }
   .card { background: #11141c; border: 1px solid #232834; border-radius: 8px; padding: 16px 20px; margin-bottom: 14px; }
@@ -135,13 +138,23 @@ export function shell(
   .badge.cat { background: #232834; color: var(--fg); }
   .tag { display: inline-block; padding: 1px 6px; margin: 1px; background: #1a2030; border-radius: 3px; font-size: 0.78em; color: var(--muted); }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-  @media (max-width: 700px) { .grid2 { grid-template-columns: 1fr; } }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+  @media (max-width: 700px) {
+    .grid2 { grid-template-columns: 1fr; }
+    nav { padding: 8px 12px; gap: 8px; }
+    nav a { padding: 6px 10px; font-size: 0.88em; }
+    main { padding: 16px 12px; }
+    input[type=submit], button, .btn { padding: 10px 16px; }
+    table { font-size: 0.85em; }
+    th, td { padding: 6px 8px; }
+  }
 </style>
 </head>
 <body>
+<a href="#main-content" class="sr-only">Skip to main content</a>
 ${nav}
 ${bannerHtml}
-<main>
+<main id="main-content">
 ${body}
 </main>
 </body>
