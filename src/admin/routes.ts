@@ -47,8 +47,9 @@ export function buildImpersonationBanner(req: any): string | undefined {
   // Look up the impersonated user's display info for the banner text.
   const info = getUserBannerInfo(currentUserId);
   const displayName = info?.display_name || info?.email || currentUserId;
-  return `<span>⚠️ Sie sind als <strong>${escapeHtml(displayName)}</strong> angemeldet (Impersonation).</span>` +
-    `<a href="/admin/panel/impersonate/exit" style="background:var(--warn);color:#0a0c10;padding:4px 10px;border-radius:4px;text-decoration:none;font-weight:700">↩ Zurück zum Admin</a>`;
+  const lang = detectLang(req);
+  return `<span>${t(lang, 'imp.banner_text', { name: escapeHtml(displayName) })}</span>` +
+    `<a href="/admin/panel/impersonate/exit" style="background:var(--warn);color:#0a0c10;padding:4px 10px;border-radius:4px;text-decoration:none;font-weight:700">${t(lang, 'imp.back_to_admin')}</a>`;
 }
 
 /**
@@ -76,7 +77,7 @@ export function shell(
   const l = lang || 'en';
   const dir = LANGUAGES[l]?._rtl ? 'rtl' : 'ltr';
   const langSelector = userId ? buildLangSelector(l) : '';
-  const adminLink = (userId && showAdminLink) ? `<a href="/admin/panel" style="color:var(--warn);font-weight:600">👑 Admin Panel</a>` : '';
+  const adminLink = (userId && showAdminLink) ? `<a href="/admin/panel" style="color:var(--warn);font-weight:600">${t(l, 'shell.admin_panel')}</a>` : '';
   const nav = userId ? `
     <nav>
       <div class="brand">🧠 <span>${t(l, 'nav.brand')}</span></div>
@@ -208,7 +209,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
     }
     const mindsBlock = minds.length ? `
       <table>
-        <tr><th>${t(lang, 'dash.your_minds')}</th><th>${t(lang, 'dash.memories')}</th><th>${t(lang, 'dash.verified')}</th><th>${t(lang, 'dash.pending_verification')}</th><th>Mind Key</th><th>${t(lang, 'mem.created')}</th><th></th></tr>
+        <tr><th>${t(lang, 'dash.your_minds')}</th><th>${t(lang, 'dash.memories')}</th><th>${t(lang, 'dash.verified')}</th><th>${t(lang, 'dash.pending_verification')}</th><th>${t(lang, 'minds.mind_key')}</th><th>${t(lang, 'mem.created')}</th><th></th></tr>
         ${minds.map((m: any) => `
           <tr>
             <td><strong>${escapeHtml(m.name)}</strong></td>
@@ -263,7 +264,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
           <a class="btn secondary" href="/import">${t(lang, 'dash.import_export')}</a>
           <a class="btn secondary" href="/memories">🔍 ${t(lang, 'dash.view_memories')}</a>
           <a class="btn secondary" href="/audit">${t(lang, 'dash.view_audit')}</a>
-          ${isAdmin(userId) ? '<a class="btn secondary" href="/admin/panel" style="background:#4a3a1a;color:var(--warn)">👑 Admin Panel</a>' : ''}
+          ${isAdmin(userId) ? `<a class="btn secondary" href="/admin/panel" style="background:#4a3a1a;color:var(--warn)">${t(lang, 'shell.admin_panel')}</a>` : ''}
         </p>
         <p class="muted" style="margin-top:8px;font-size:0.85em">
           ${t(lang, 'dash.import_hint')}
@@ -294,7 +295,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
     const lang = detectLang(req);
     const minds = listMinds(userId);
     const mind = minds.find(m => m.id === req.params.id);
-    if (!mind) return reply.code(404).type('text/html').send(shell('Error', '<div class="card err">Mind not found.</div>', userId, lang));
+    if (!mind) return reply.code(404).type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${t(lang, 'minds.not_found')}</div>`, userId, lang));
     const systemPrompt = `You have an external memory at https://synapse.schaefer.zone.
 Use this Mind Key as Bearer token: ${mind.mind_key}
 
@@ -355,6 +356,7 @@ To search your memories:
   // GET /memories?mind=ID
   app.get('/memories', async (req, reply) => {
     const userId = (req as any).userId;
+    const lang = detectLang(req);
     const minds = listMinds(userId);
     const mindId = (req.query as any).mind || minds[0]?.id;
     const mind = minds.find(m => m.id === mindId);
@@ -374,33 +376,33 @@ To search your memories:
       `<option value="${m.id}" ${m.id === mindId ? 'selected' : ''}>${escapeHtml(m.name)} (${m.id === mindId ? stats.total : getStats(m.id).total})</option>`
     ).join('');
 
-    return reply.type('text/html').send(shell('Memories', `
-      <h1>Memories</h1>
+    return reply.type('text/html').send(shell(t(lang, 'mem.title'), `
+      <h1>${t(lang, 'mem.title')}</h1>
       <form method="GET" action="/memories" style="display:flex;gap:10px;margin-bottom:16px">
         <select name="mind" style="width:auto">${mindSelect}</select>
-        <input type="text" name="q" placeholder="Search..." value="${escapeHtml(q || '')}" style="flex:1">
+        <input type="text" name="q" placeholder="${t(lang, 'mem.search_placeholder')}" value="${escapeHtml(q || '')}" style="flex:1">
         <select name="category" style="width:auto">
-          <option value="">All categories</option>
+          <option value="">${t(lang, 'mem.all_categories')}</option>
           ${CATEGORIES.map(c => `<option value="${c}" ${category === c ? 'selected' : ''}>${c}</option>`).join('')}
         </select>
-        <button type="submit">Filter</button>
+        <button type="submit">${t(lang, 'tasks.filter')}</button>
       </form>
       <div class="card muted" style="font-size:0.9em">
-        ${memories.length} memories · ${stats.total} total · ${stats.verified || 0} verified ✓ · ${stats.unverified || 0} pending
+        ${memories.length} ${t(lang, 'mem.x_memories')} · ${stats.total} ${t(lang, 'mem.x_total')} · ${stats.verified || 0} ${t(lang, 'mem.x_verified')} ✓ · ${stats.unverified || 0} ${t(lang, 'mem.x_pending')}
       </div>
       ${memories.map((m: any) => {
         // Trust badges: source + confidence + verification status
-        const sourceBadge = `<span class="badge cat" title="Source: ${escapeHtml(m.source || 'agent')}">${escapeHtml(m.source || 'agent')}</span>`;
+        const sourceBadge = `<span class="badge cat" title="${t(lang, 'mem.source_colon')} ${escapeHtml(m.source || 'agent')}">${escapeHtml(m.source || 'agent')}</span>`;
         const verifiedBadge = m.verified_at
-          ? `<span class="badge" style="background:#1a3a26;color:var(--acc2)" title="Verified by human on ${new Date(m.verified_at * 1000).toISOString().slice(0,19)}">✓ verified</span>`
-          : `<span class="badge" style="background:#3a2f1f;color:var(--warn)" title="Not yet verified by human">unverified</span>`;
+          ? `<span class="badge" style="background:#1a3a26;color:var(--acc2)" title="${t(lang, 'mem.verified_by_human')} ${new Date(m.verified_at * 1000).toISOString().slice(0,19)}">${t(lang, 'mem.verified_text')}</span>`
+          : `<span class="badge" style="background:#3a2f1f;color:var(--warn)" title="${t(lang, 'mem.not_yet_verified')}">${t(lang, 'mem.unverified_text')}</span>`;
         const confBadge = m.confidence !== undefined && m.confidence !== null
-          ? `<span class="badge cat" title="Confidence">${(m.confidence * 100).toFixed(0)}%</span>`
+          ? `<span class="badge cat" title="${t(lang, 'mem.confidence')}">${(m.confidence * 100).toFixed(0)}%</span>`
           : '';
         // Verify/Unverify button
         const verifyBtn = m.verified_at
-          ? `<form method="POST" action="/memories/${m.id}/unverify?mind=${mind.id}" style="display:inline"><button type="submit" class="secondary" style="font-size:0.72em;padding:3px 8px" title="Revoke verification">Unverify</button></form>`
-          : `<form method="POST" action="/memories/${m.id}/verify?mind=${mind.id}" style="display:inline"><button type="submit" style="font-size:0.72em;padding:3px 8px;background:var(--acc2);color:#0a0c10" title="Mark as verified ground truth">✓ Verify</button></form>`;
+          ? `<form method="POST" action="/memories/${m.id}/unverify?mind=${mind.id}" style="display:inline"><button type="submit" class="secondary" style="font-size:0.72em;padding:3px 8px" title="${t(lang, 'mem.revoke_verification')}">${t(lang, 'mem.unverify')}</button></form>`
+          : `<form method="POST" action="/memories/${m.id}/verify?mind=${mind.id}" style="display:inline"><button type="submit" style="font-size:0.72em;padding:3px 8px;background:var(--acc2);color:#0a0c10" title="${t(lang, 'mem.mark_verified')}">✓ ${t(lang, 'mem.verify')}</button></form>`;
         return `
         <div class="card" style="margin-bottom:8px">
           <div style="display:flex;justify-content:space-between;align-items:start;flex-wrap:wrap;gap:6px">
@@ -414,39 +416,39 @@ To search your memories:
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap">
               ${verifyBtn}
-              <a class="btn secondary" href="/memories/${m.id}/edit?mind=${mind.id}" style="font-size:0.75em;padding:3px 8px">Edit</a>
+              <a class="btn secondary" href="/memories/${m.id}/edit?mind=${mind.id}" style="font-size:0.75em;padding:3px 8px">${t(lang, 'common.edit')}</a>
               <form method="POST" action="/memories/${m.id}/delete?mind=${mind.id}" style="display:inline"
-                    onsubmit="return confirm('Delete this memory?')">
-                <button type="submit" class="danger" style="font-size:0.75em;padding:3px 8px">Del</button>
+                    onsubmit="return confirm(${JSON.stringify(t(lang, 'mem.delete_confirm'))})">
+                <button type="submit" class="danger" style="font-size:0.75em;padding:3px 8px">${t(lang, 'mem.del_button')}</button>
               </form>
             </div>
           </div>
           <pre style="margin:8px 0 4px 0;font-size:0.9em;white-space:pre-wrap">${escapeHtml(m.content)}</pre>
           ${m.tags.length > 0 ? `<div>${m.tags.map((t: string) => `<span class="tag">${escapeHtml(t)}</span>`).join('')}</div>` : ''}
-          <div class="muted" style="font-size:0.78em;margin-top:4px">Updated: ${new Date(m.updated_at * 1000).toISOString().slice(0,19)}${m.verified_at ? ` · Verified: ${new Date(m.verified_at * 1000).toISOString().slice(0,19)}` : ''}</div>
+          <div class="muted" style="font-size:0.78em;margin-top:4px">${t(lang, 'mem.updated_prefix')} ${new Date(m.updated_at * 1000).toISOString().slice(0,19)}${m.verified_at ? ` · ${t(lang, 'mem.verified_prefix')} ${new Date(m.verified_at * 1000).toISOString().slice(0,19)}` : ''}</div>
         </div>`;
       }).join('')}
-      <h2>Add Memory</h2>
+      <h2>${t(lang, 'mem.add_memory')}</h2>
       <form method="POST" action="/memories/new?mind=${mind.id}" style="max-width:600px">
-        <p><label>Category</label>
+        <p><label>${t(lang, 'mem.category')}</label>
           <select name="category">${CATEGORIES.map(c => `<option value="${c}">${c}</option>`).join('')}</select>
         </p>
-        <p><label>Key (optional, for upsert)</label><input type="text" name="key"></p>
-        <p><label>Content</label><textarea name="content" rows="3" required></textarea></p>
-        <p><label>Tags (comma-separated)</label><input type="text" name="tags" placeholder="personal, project"></p>
+        <p><label>${t(lang, 'mem.key_optional')}</label><input type="text" name="key"></p>
+        <p><label>${t(lang, 'mem.content')}</label><textarea name="content" rows="3" required></textarea></p>
+        <p><label>${t(lang, 'mem.tags_comma')}</label><input type="text" name="tags" placeholder="${t(lang, 'mem.tags_placeholder')}"></p>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
-          <p><label>Priority</label>
+          <p><label>${t(lang, 'mem.priority')}</label>
             <select name="priority">${PRIORITIES.map(p => `<option value="${p}">${p}</option>`).join('')}</select>
           </p>
-          <p><label>Source (who/what produced this?)</label>
+          <p><label>${t(lang, 'mem.source_label')}</label>
             <select name="source">
-              ${SOURCES.map(s => `<option value="${s}" ${s === 'user' ? 'selected' : ''}>${s}${s === 'user' ? ' (you told the AI)' : s === 'agent' ? ' (AI inferred)' : ''}</option>`).join('')}
+              ${SOURCES.map(s => `<option value="${s}" ${s === 'user' ? 'selected' : ''}>${s}${s === 'user' ? t(lang, 'mem.source_user_hint') : s === 'agent' ? t(lang, 'mem.source_agent_hint') : ''}</option>`).join('')}
             </select>
           </p>
         </div>
-        <button type="submit">Store Memory</button>
+        <button type="submit">${t(lang, 'mem.store_memory')}</button>
       </form>
-    `, userId));
+    `, userId, lang, buildImpersonationBanner(req), isAdmin(userId)));
   });
 
   // POST /memories/new (form)
@@ -479,6 +481,7 @@ To search your memories:
   // GET /memories/:id/edit
   app.get<{ Params: { id: string } }>('/memories/:id/edit', async (req, reply) => {
     const userId = (req as any).userId;
+    const lang = detectLang(req);
     const minds = listMinds(userId);
     const mindId = (req.query as any).mind;
     const mind = minds.find(m => m.id === mindId);
@@ -486,23 +489,23 @@ To search your memories:
 
     const memories = listMemories(mind.id, { limit: 10000 });
     const mem = memories.find(m => m.id === req.params.id);
-    if (!mem) return reply.code(404).type('text/html').send(shell('Error', '<div class="card err">Memory not found.</div>', userId, detectLang(req)));
+    if (!mem) return reply.code(404).type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${t(lang, 'mem.not_found')}</div>`, userId, lang));
 
-    return reply.type('text/html').send(shell('Edit Memory', `
-      <h1>Edit Memory</h1>
+    return reply.type('text/html').send(shell(t(lang, 'mem.edit_memory'), `
+      <h1>${t(lang, 'mem.edit_memory')}</h1>
       <form method="POST" action="/memories/${mem.id}/update?mind=${mind.id}" style="max-width:600px">
-        <p><label>Category</label>
+        <p><label>${t(lang, 'mem.category')}</label>
           <select name="category">${CATEGORIES.map(c => `<option value="${c}" ${mem.category === c ? 'selected' : ''}>${c}</option>`).join('')}</select>
         </p>
-        <p><label>Content</label><textarea name="content" rows="5" required>${escapeHtml(mem.content)}</textarea></p>
-        <p><label>Tags (comma-separated)</label><input type="text" name="tags" value="${escapeHtml(mem.tags.join(', '))}"></p>
-        <p><label>Priority</label>
+        <p><label>${t(lang, 'mem.content')}</label><textarea name="content" rows="5" required>${escapeHtml(mem.content)}</textarea></p>
+        <p><label>${t(lang, 'mem.tags_comma')}</label><input type="text" name="tags" value="${escapeHtml(mem.tags.join(', '))}"></p>
+        <p><label>${t(lang, 'mem.priority')}</label>
           <select name="priority">${PRIORITIES.map(p => `<option value="${p}" ${mem.priority === p ? 'selected' : ''}>${p}</option>`).join('')}</select>
         </p>
-        <button type="submit">Update</button>
-        <a class="btn secondary" href="/memories?mind=${mind.id}">Cancel</a>
+        <button type="submit">${t(lang, 'mem.update_button')}</button>
+        <a class="btn secondary" href="/memories?mind=${mind.id}">${t(lang, 'common.cancel')}</a>
       </form>
-    `, userId));
+    `, userId, lang));
   });
 
   // POST /memories/:id/update
@@ -589,6 +592,7 @@ To search your memories:
   // ===================================================================
   app.get('/verify', async (req, reply) => {
     const userId = (req as any).userId;
+    const lang = detectLang(req);
     const minds = listMinds(userId);
     const selectedMindId = (req.query as any).mind || minds[0]?.id;
 
@@ -618,15 +622,15 @@ To search your memories:
 
     const mindSelect = minds.map((m: any) => {
       const s = getStats(m.id);
-      return `<option value="${m.id}" ${m.id === selectedMindId ? 'selected' : ''}>${escapeHtml(m.name)} (${s.unverified || 0} pending)</option>`;
+      return `<option value="${m.id}" ${m.id === selectedMindId ? 'selected' : ''}>${escapeHtml(m.name)} (${s.unverified || 0} ${t(lang, 'verify.pending_count')})</option>`;
     }).join('');
-    const allMindsOption = `<option value="" ${!selectedMindId ? 'selected' : ''}>All minds</option>`;
+    const allMindsOption = `<option value="" ${!selectedMindId ? 'selected' : ''}>${t(lang, 'verify.all_minds')}</option>`;
 
-    return reply.type('text/html').send(shell('Verification Queue', `
-      <h1>✓ Verification Queue</h1>
+    return reply.type('text/html').send(shell(t(lang, 'verify.title'), `
+      <h1>${t(lang, 'verify.title')}</h1>
       <div class="card muted" style="font-size:0.9em;margin-bottom:16px">
-        ${unverified.length} unverified memories${selectedMindId ? ` in ${escapeHtml(mindMap.get(selectedMindId).name)}` : ' across all minds'}.
-        Verified memories become ground truth (confidence = 1.0).
+        ${t(lang, 'verify.unverified_count', { count: String(unverified.length) })}${selectedMindId ? ` ${t(lang, 'verify.in_mind')} ${escapeHtml(mindMap.get(selectedMindId).name)}` : ` ${t(lang, 'verify.across_all_minds')}`}.
+        ${t(lang, 'verify.becomes_ground_truth')}
       </div>
       <form method="GET" action="/verify" style="margin-bottom:16px">
         <select name="mind" style="width:auto" onchange="this.form.submit()">
@@ -636,13 +640,13 @@ To search your memories:
       </form>
       ${unverified.length === 0 ? `
         <div class="card ok">
-          <strong>✓ All caught up!</strong>
-          <p class="muted" style="margin:6px 0 0 0">No unverified memories. Your LLM's claims have all been confirmed.</p>
+          <strong>${t(lang, 'verify.all_caught_up')}</strong>
+          <p class="muted" style="margin:6px 0 0 0">${t(lang, 'verify.all_caught_up_body')}</p>
         </div>
       ` : unverified.map((m: any) => {
         const sourceBadge = `<span class="badge cat">${escapeHtml(m.source || 'agent')}</span>`;
         const confBadge = m.confidence !== undefined
-          ? `<span class="badge cat" title="Confidence">${(m.confidence * 100).toFixed(0)}%</span>`
+          ? `<span class="badge cat" title="${t(lang, 'mem.confidence')}">${(m.confidence * 100).toFixed(0)}%</span>`
           : '';
         return `
         <div class="card" style="margin-bottom:8px">
@@ -653,41 +657,39 @@ To search your memories:
               ${m.key ? `<code style="font-size:0.8em">${escapeHtml(m.key)}</code>` : ''}
               ${sourceBadge}
               ${confBadge}
-              <span class="badge" style="background:#3a2f1f;color:var(--warn)">unverified</span>
+              <span class="badge" style="background:#3a2f1f;color:var(--warn)">${t(lang, 'mem.unverified_text')}</span>
               ${!selectedMindId ? `<span class="tag" style="background:#1a2536;color:var(--acc)">${escapeHtml(m.mind_name)}</span>` : ''}
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap">
               <form method="POST" action="/memories/${m.id}/verify?mind=${m.mind_id}" style="display:inline">
-                <button type="submit" style="font-size:0.78em;padding:4px 10px;background:var(--acc2);color:#0a0c10;font-weight:600">✓ Verify</button>
+                <button type="submit" style="font-size:0.78em;padding:4px 10px;background:var(--acc2);color:#0a0c10;font-weight:600">✓ ${t(lang, 'mem.verify')}</button>
               </form>
               <form method="POST" action="/memories/${m.id}/delete?mind=${m.mind_id}" style="display:inline"
-                    onsubmit="return confirm('Delete this memory?')">
-                <button type="submit" class="danger" style="font-size:0.78em;padding:4px 10px">Delete</button>
+                    onsubmit="return confirm(${JSON.stringify(t(lang, 'mem.delete_confirm'))})">
+                <button type="submit" class="danger" style="font-size:0.78em;padding:4px 10px">${t(lang, 'common.delete')}</button>
               </form>
             </div>
           </div>
           <pre style="margin:4px 0;font-size:0.9em;white-space:pre-wrap">${escapeHtml(m.content)}</pre>
           ${m.tags.length > 0 ? `<div>${m.tags.map((t: string) => `<span class="tag">${escapeHtml(t)}</span>`).join('')}</div>` : ''}
-          <div class="muted" style="font-size:0.78em;margin-top:4px">Stored: ${new Date(m.created_at * 1000).toISOString().slice(0,19)} · Updated: ${new Date(m.updated_at * 1000).toISOString().slice(0,19)}</div>
+          <div class="muted" style="font-size:0.78em;margin-top:4px">${t(lang, 'verify.stored_label')} ${new Date(m.created_at * 1000).toISOString().slice(0,19)} · ${t(lang, 'mem.updated_prefix')} ${new Date(m.updated_at * 1000).toISOString().slice(0,19)}</div>
         </div>`;
       }).join('')}
 
       ${contradictions.length > 0 ? `
-        <h2 style="margin-top:32px;color:var(--err)">⚠️ Potential Contradictions (${contradictions.length})</h2>
+        <h2 style="margin-top:32px;color:var(--err)">${t(lang, 'verify.contradictions_count', { count: String(contradictions.length) })}</h2>
         <div class="card err" style="margin-bottom:12px">
           <p style="margin:0;font-size:0.9em">
-            <strong>Heuristic flag:</strong> these memories share the same <code>key</code> but have different content.
-            This doesn't always mean a real contradiction — sometimes the agent legitimately updates a value.
-            Review and resolve manually.
+            ${t(lang, 'verify.contradictions_intro')}
           </p>
         </div>
         ${contradictions.map((c: any) => `
           <div class="card" style="margin-bottom:12px;border-color:#4a1a1a">
-            <h3 style="margin:0 0 8px 0;color:var(--err)">Key: <code>${escapeHtml(c.key)}</code> · ${c.count} variants</h3>
+            <h3 style="margin:0 0 8px 0;color:var(--err)">${t(lang, 'verify.key_count_variants', { key: escapeHtml(c.key), count: String(c.count) })}</h3>
             ${c.variants.map((v: any, i: number) => `
               <div style="margin:6px 0;padding:8px;background:#141923;border-radius:4px">
                 <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px;font-size:0.8em" class="muted">
-                  <span>Variant ${i + 1} · source: ${escapeHtml(v.source)} · confidence: ${(v.confidence * 100).toFixed(0)}%${v.verified ? ' · ✓ verified' : ''}</span>
+                  <span>${t(lang, 'verify.variant_label', { n: String(i + 1) })} · ${t(lang, 'verify.source_colon')} ${escapeHtml(v.source)} · ${t(lang, 'verify.confidence_colon')} ${(v.confidence * 100).toFixed(0)}%${v.verified ? ` ${t(lang, 'verify.verified_suffix')}` : ''}</span>
                   <span>${new Date(v.updated_at * 1000).toISOString().slice(0,19)}</span>
                 </div>
                 <pre style="margin:4px 0;font-size:0.85em;white-space:pre-wrap">${escapeHtml(v.content)}</pre>
@@ -696,7 +698,7 @@ To search your memories:
           </div>
         `).join('')}
       ` : ''}
-    `, userId));
+    `, userId, lang));
   });
 
   // ===================================================================
@@ -705,15 +707,16 @@ To search your memories:
   // ===================================================================
   app.get('/audit', async (req, reply) => {
     const userId = (req as any).userId;
+    const lang = detectLang(req);
     const minds = listMinds(userId);
     const selectedMindId = (req.query as any).mind || minds[0]?.id;
     const actionFilter = (req.query as any).action;
 
     if (!selectedMindId || !minds.find((m: any) => m.id === selectedMindId)) {
-      return reply.type('text/html').send(shell('Audit Log', `
-        <h1>📜 Audit Log</h1>
-        <div class="card muted">Select a mind to view its audit log.</div>
-      `, userId));
+      return reply.type('text/html').send(shell(t(lang, 'audit.title'), `
+        <h1>${t(lang, 'audit.title')}</h1>
+        <div class="card muted">${t(lang, 'audit.select_mind')}</div>
+      `, userId, lang));
     }
 
     const mind = minds.find((m: any) => m.id === selectedMindId);
@@ -729,19 +732,19 @@ To search your memories:
       'memory.bulk_sync', 'memory.bulk_deleted',
     ];
 
-    return reply.type('text/html').send(shell('Audit Log', `
-      <h1>📜 Audit Log · ${escapeHtml(mind.name)}</h1>
+    return reply.type('text/html').send(shell(t(lang, 'audit.title'), `
+      <h1>${t(lang, 'audit.title_with_name', { name: mind.name })}</h1>
       <form method="GET" action="/audit" style="display:flex;gap:10px;margin-bottom:16px">
         <select name="mind" style="width:auto" onchange="this.form.submit()">${mindSelect}</select>
         <select name="action" style="width:auto" onchange="this.form.submit()">
-          <option value="">All actions</option>
+          <option value="">${t(lang, 'audit.all_actions')}</option>
           ${actionTypes.map(a => `<option value="${a}" ${actionFilter === a ? 'selected' : ''}>${a}</option>`).join('')}
         </select>
       </form>
-      <div class="card muted" style="font-size:0.9em">${log.length} entries (max 200 shown)</div>
-      ${log.length === 0 ? '<div class="card muted">No audit entries yet.</div>' : `
+      <div class="card muted" style="font-size:0.9em">${t(lang, 'audit.entries_count', { count: String(log.length) })}</div>
+      ${log.length === 0 ? `<div class="card muted">${t(lang, 'audit.no_entries_yet')}</div>` : `
         <table>
-          <tr><th>Time</th><th>Action</th><th>Target</th><th>Actor</th><th>Source</th><th>Details</th></tr>
+          <tr><th>${t(lang, 'audit.time')}</th><th>${t(lang, 'audit.action')}</th><th>${t(lang, 'audit.target')}</th><th>${t(lang, 'audit.actor')}</th><th>${t(lang, 'audit.source_col')}</th><th>${t(lang, 'audit.details')}</th></tr>
           ${log.map((e: any) => `
             <tr>
               <td class="muted" style="white-space:nowrap">${new Date(e.created_at * 1000).toISOString().slice(0,19)}</td>
@@ -754,40 +757,41 @@ To search your memories:
           `).join('')}
         </table>
       `}
-    `, userId));
+    `, userId, lang));
   });
 
   // GET /minds (list with delete option)
   app.get('/admin/minds', async (req, reply) => {
     const userId = (req as any).userId;
+    const lang = detectLang(req);
     const minds = listMinds(userId);
-    return reply.type('text/html').send(shell('Minds', `
-      <h1>Your Minds</h1>
+    return reply.type('text/html').send(shell(t(lang, 'minds.title'), `
+      <h1>${t(lang, 'dash.your_minds')}</h1>
       ${minds.map((m: any) => {
         const stats = getStats(m.id);
         return `
           <div class="card">
             <h2>${escapeHtml(m.name)}</h2>
             <p class="muted">${escapeHtml(m.description || '')}</p>
-            <p><strong>${stats.total}</strong> memories</p>
+            <p><strong>${stats.total}</strong> ${t(lang, 'mem.x_memories')}</p>
             <p><code style="font-size:0.8em;word-break:break-all">${escapeHtml(m.mind_key)}</code></p>
             <div style="display:flex;gap:8px">
-              <a class="btn secondary" href="/memories?mind=${m.id}">Browse Memories</a>
-              <a class="btn secondary" href="/minds/${m.id}/key">Show Key</a>
-              <form method="POST" action="/minds/${m.id}/delete" onsubmit="return confirm('Delete mind and ALL its memories?')">
-                <button type="submit" class="danger">Delete</button>
+              <a class="btn secondary" href="/memories?mind=${m.id}">${t(lang, 'minds.browse_memories')}</a>
+              <a class="btn secondary" href="/minds/${m.id}/key">${t(lang, 'dash.show_key')}</a>
+              <form method="POST" action="/minds/${m.id}/delete" onsubmit="return confirm(${JSON.stringify(t(lang, 'minds.delete_confirm_short'))})">
+                <button type="submit" class="danger">${t(lang, 'common.delete')}</button>
               </form>
             </div>
           </div>
         `;
       }).join('')}
-      <h2>Create New Mind</h2>
+      <h2>${t(lang, 'dash.create_mind')}</h2>
       <form method="POST" action="/minds/new" style="max-width:500px">
-        <p><label>Name</label><input type="text" name="name" required></p>
-        <p><label>Description</label><input type="text" name="description"></p>
-        <button type="submit">Create</button>
+        <p><label>${t(lang, 'minds.name')}</label><input type="text" name="name" required></p>
+        <p><label>${t(lang, 'minds.description')}</label><input type="text" name="description"></p>
+        <button type="submit">${t(lang, 'common.create')}</button>
       </form>
-    `, userId));
+    `, userId, lang));
   });
 
   // POST /minds/:id/delete
@@ -910,6 +914,7 @@ To search your memories:
   // GET /tasks – List all tasks for all minds (or filter by mind)
   app.get('/tasks', async (req, reply) => {
     const userId = (req as any).userId;
+    const lang = detectLang(req);
     const minds = listMinds(userId);
 
     if (minds.length === 0) return reply.redirect('/dashboard', 303);
@@ -940,7 +945,7 @@ To search your memories:
     const inProgress = tasks.filter(t => t.status === 'in_progress').length;
     const done = tasks.filter(t => t.status === 'done').length;
 
-    const mindSelect = `<option value="all" ${selectedMind === 'all' ? 'selected' : ''}>All Minds (${mindIds.length})</option>`
+    const mindSelect = `<option value="all" ${selectedMind === 'all' ? 'selected' : ''}>${t(lang, 'tasks.all_minds_count', { count: String(mindIds.length) })}</option>`
       + minds.map((m: any) =>
         `<option value="${m.id}" ${m.id === selectedMind ? 'selected' : ''}>${escapeHtml(m.name)}</option>`
       ).join('');
@@ -949,35 +954,38 @@ To search your memories:
       pending: '#fbbf24', in_progress: '#7c9cff', done: '#4ade80', cancelled: '#8b94a3',
     };
     const statusLabels: Record<string, string> = {
-      pending: '⏳ Pending', in_progress: '🔄 In Progress', done: '✅ Done', cancelled: '❌ Cancelled',
+      pending: `⏳ ${t(lang, 'tasks.pending')}`,
+      in_progress: `🔄 ${t(lang, 'tasks.in_progress')}`,
+      done: `✅ ${t(lang, 'tasks.done')}`,
+      cancelled: `❌ ${t(lang, 'tasks.cancelled')}`,
     };
 
     const tasksHtml = tasks.length === 0
-      ? '<p class="muted" style="text-align:center;padding:40px">No tasks yet. Your AI can create tasks via <code>GET /mind/task?title=...</code> or you can add one below.</p>'
-      : tasks.map((t: any) => {
-        const tm = mindById.get(t.mind_id);
+      ? `<p class="muted" style="text-align:center;padding:40px">${t(lang, 'tasks.no_tasks_full')}</p>`
+      : tasks.map((tk: any) => {
+        const tm = mindById.get(tk.mind_id);
         return `
-        <div class="card" style="margin-bottom:8px;border-left:4px solid ${statusColors[t.status] || '#8b94a3'}">
+        <div class="card" style="margin-bottom:8px;border-left:4px solid ${statusColors[tk.status] || '#8b94a3'}">
           <div style="display:flex;justify-content:space-between;align-items:start;gap:12px">
             <div style="flex:1">
               <div style="display:flex;gap:8px;align-items:center;margin-bottom:4px;flex-wrap:wrap">
-                <span class="badge ${t.priority}">${t.priority}</span>
-                <span style="color:${statusColors[t.status]};font-size:0.85em;font-weight:600">${statusLabels[t.status] || t.status}</span>
-                ${tm ? `<span class="badge cat" title="Mind">🧠 ${escapeHtml(tm.name)}</span>` : ''}
-                ${t.due_at ? `<span class="muted" style="font-size:0.78em">Due: ${new Date(t.due_at * 1000).toISOString().slice(0,10)}</span>` : ''}
+                <span class="badge ${tk.priority}">${tk.priority}</span>
+                <span style="color:${statusColors[tk.status]};font-size:0.85em;font-weight:600">${statusLabels[tk.status] || tk.status}</span>
+                ${tm ? `<span class="badge cat" title="${t(lang, 'tasks.mind_badge')}">🧠 ${escapeHtml(tm.name)}</span>` : ''}
+                ${tk.due_at ? `<span class="muted" style="font-size:0.78em">${t(lang, 'tasks.due_label')} ${new Date(tk.due_at * 1000).toISOString().slice(0,10)}</span>` : ''}
               </div>
-              <strong>${escapeHtml(t.title)}</strong>
-              ${t.description ? `<p class="muted" style="margin:4px 0 0;font-size:0.9em;white-space:pre-wrap">${escapeHtml(t.description)}</p>` : ''}
-              <div class="muted" style="font-size:0.78em;margin-top:4px">Created: ${new Date(t.created_at * 1000).toISOString().slice(0,16)}${t.completed_at ? ' · Completed: ' + new Date(t.completed_at * 1000).toISOString().slice(0,16) : ''}</div>
+              <strong>${escapeHtml(tk.title)}</strong>
+              ${tk.description ? `<p class="muted" style="margin:4px 0 0;font-size:0.9em;white-space:pre-wrap">${escapeHtml(tk.description)}</p>` : ''}
+              <div class="muted" style="font-size:0.78em;margin-top:4px">${t(lang, 'tasks.created_label')} ${new Date(tk.created_at * 1000).toISOString().slice(0,16)}${tk.completed_at ? ' · ' + t(lang, 'tasks.completed_label') + ' ' + new Date(tk.completed_at * 1000).toISOString().slice(0,16) : ''}</div>
             </div>
             <div style="display:flex;gap:4px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end">
-              ${t.status === 'pending' ? `<form method="POST" action="/tasks/${t.id}/status?mind=${t.mind_id}" style="display:inline"><input type="hidden" name="status" value="in_progress"><button type="submit" class="btn secondary" style="font-size:0.75em;padding:3px 8px">Start</button></form>` : ''}
-              ${t.status === 'in_progress' ? `<form method="POST" action="/tasks/${t.id}/status?mind=${t.mind_id}" style="display:inline"><input type="hidden" name="status" value="done"><button type="submit" style="font-size:0.75em;padding:3px 8px;background:#4ade80;color:#000">Done</button></form>` : ''}
-              ${t.status !== 'done' && t.status !== 'cancelled' ? `<form method="POST" action="/tasks/${t.id}/status?mind=${t.mind_id}" style="display:inline"><input type="hidden" name="status" value="cancelled"><button type="submit" class="btn secondary" style="font-size:0.75em;padding:3px 8px">Cancel</button></form>` : ''}
-              ${t.status === 'done' || t.status === 'cancelled' ? `<form method="POST" action="/tasks/${t.id}/status?mind=${t.mind_id}" style="display:inline"><input type="hidden" name="status" value="pending"><button type="submit" class="btn secondary" style="font-size:0.75em;padding:3px 8px">Reopen</button></form>` : ''}
-              <a class="btn secondary" href="/tasks/${t.id}/edit?mind=${t.mind_id}" style="font-size:0.75em;padding:3px 8px">Edit</a>
-              <form method="POST" action="/tasks/${t.id}/delete?mind=${t.mind_id}" style="display:inline" onsubmit="return confirm('Delete this task?')">
-                <button type="submit" class="danger" style="font-size:0.75em;padding:3px 8px">Del</button>
+              ${tk.status === 'pending' ? `<form method="POST" action="/tasks/${tk.id}/status?mind=${tk.mind_id}" style="display:inline"><input type="hidden" name="status" value="in_progress"><button type="submit" class="btn secondary" style="font-size:0.75em;padding:3px 8px">${t(lang, 'tasks.start')}</button></form>` : ''}
+              ${tk.status === 'in_progress' ? `<form method="POST" action="/tasks/${tk.id}/status?mind=${tk.mind_id}" style="display:inline"><input type="hidden" name="status" value="done"><button type="submit" style="font-size:0.75em;padding:3px 8px;background:#4ade80;color:#000">${t(lang, 'tasks.done')}</button></form>` : ''}
+              ${tk.status !== 'done' && tk.status !== 'cancelled' ? `<form method="POST" action="/tasks/${tk.id}/status?mind=${tk.mind_id}" style="display:inline"><input type="hidden" name="status" value="cancelled"><button type="submit" class="btn secondary" style="font-size:0.75em;padding:3px 8px">${t(lang, 'tasks.cancel')}</button></form>` : ''}
+              ${tk.status === 'done' || tk.status === 'cancelled' ? `<form method="POST" action="/tasks/${tk.id}/status?mind=${tk.mind_id}" style="display:inline"><input type="hidden" name="status" value="pending"><button type="submit" class="btn secondary" style="font-size:0.75em;padding:3px 8px">${t(lang, 'tasks.reopen')}</button></form>` : ''}
+              <a class="btn secondary" href="/tasks/${tk.id}/edit?mind=${tk.mind_id}" style="font-size:0.75em;padding:3px 8px">${t(lang, 'common.edit')}</a>
+              <form method="POST" action="/tasks/${tk.id}/delete?mind=${tk.mind_id}" style="display:inline" onsubmit="return confirm(${JSON.stringify(t(lang, 'tasks.delete_confirm'))})">
+                <button type="submit" class="danger" style="font-size:0.75em;padding:3px 8px">${t(lang, 'tasks.del_button')}</button>
               </form>
             </div>
           </div>
@@ -988,43 +996,43 @@ To search your memories:
     // For "Add Task" form, default to first mind if "all" is selected
     const addTaskMindId = selectedMind === 'all' ? minds[0].id : selectedMind;
 
-    return reply.type('text/html').send(shell('Agent Tasks', `
-      <h1>📋 Agent Tasks</h1>
+    return reply.type('text/html').send(shell(t(lang, 'tasks.title'), `
+      <h1>${t(lang, 'tasks.title')}</h1>
       <div class="grid2" style="grid-template-columns:1fr 1fr 1fr;margin-bottom:16px">
-        <div class="card" style="text-align:center"><strong style="color:#fbbf24">${pending}</strong><br><span class="muted" style="font-size:0.85em">Pending</span></div>
-        <div class="card" style="text-align:center"><strong style="color:#7c9cff">${inProgress}</strong><br><span class="muted" style="font-size:0.85em">In Progress</span></div>
-        <div class="card" style="text-align:center"><strong style="color:#4ade80">${done}</strong><br><span class="muted" style="font-size:0.85em">Done</span></div>
+        <div class="card" style="text-align:center"><strong style="color:#fbbf24">${pending}</strong><br><span class="muted" style="font-size:0.85em">${t(lang, 'tasks.pending')}</span></div>
+        <div class="card" style="text-align:center"><strong style="color:#7c9cff">${inProgress}</strong><br><span class="muted" style="font-size:0.85em">${t(lang, 'tasks.in_progress')}</span></div>
+        <div class="card" style="text-align:center"><strong style="color:#4ade80">${done}</strong><br><span class="muted" style="font-size:0.85em">${t(lang, 'tasks.done')}</span></div>
       </div>
       <form method="GET" action="/tasks" style="display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap">
         <select name="mind" style="width:auto">${mindSelect}</select>
         <select name="status" style="width:auto">
-          <option value="" ${!statusFilter ? 'selected' : ''}>All statuses</option>
-          <option value="pending" ${statusFilter === 'pending' ? 'selected' : ''}>Pending</option>
-          <option value="in_progress" ${statusFilter === 'in_progress' ? 'selected' : ''}>In Progress</option>
-          <option value="done" ${statusFilter === 'done' ? 'selected' : ''}>Done</option>
-          <option value="cancelled" ${statusFilter === 'cancelled' ? 'selected' : ''}>Cancelled</option>
+          <option value="" ${!statusFilter ? 'selected' : ''}>${t(lang, 'tasks.filter_all')}</option>
+          <option value="pending" ${statusFilter === 'pending' ? 'selected' : ''}>${t(lang, 'tasks.pending')}</option>
+          <option value="in_progress" ${statusFilter === 'in_progress' ? 'selected' : ''}>${t(lang, 'tasks.in_progress')}</option>
+          <option value="done" ${statusFilter === 'done' ? 'selected' : ''}>${t(lang, 'tasks.done')}</option>
+          <option value="cancelled" ${statusFilter === 'cancelled' ? 'selected' : ''}>${t(lang, 'tasks.cancelled')}</option>
         </select>
-        <button type="submit">Filter</button>
+        <button type="submit">${t(lang, 'tasks.filter')}</button>
       </form>
       ${tasksHtml}
-      <h2>+ Add Task</h2>
+      <h2>${t(lang, 'tasks.add')}</h2>
       <form method="POST" action="/tasks/new?mind=${addTaskMindId}" style="max-width:600px">
-        <p><label>Title</label><input type="text" name="title" required></p>
-        <p><label>Description (optional)</label><textarea name="description" rows="2"></textarea></p>
+        <p><label>${t(lang, 'tasks.title_label')}</label><input type="text" name="title" required></p>
+        <p><label>${t(lang, 'tasks.description_optional')}</label><textarea name="description" rows="2"></textarea></p>
         <div style="display:flex;gap:12px">
-          <div style="flex:1"><label>Priority</label>
+          <div style="flex:1"><label>${t(lang, 'tasks.priority')}</label>
             <select name="priority">
-              <option value="normal">Normal</option>
-              <option value="critical">Critical</option>
-              <option value="high">High</option>
-              <option value="low">Low</option>
+              <option value="normal">${t(lang, 'tasks.priority_normal')}</option>
+              <option value="critical">${t(lang, 'tasks.priority_critical')}</option>
+              <option value="high">${t(lang, 'tasks.priority_high')}</option>
+              <option value="low">${t(lang, 'tasks.priority_low')}</option>
             </select>
           </div>
-          <div style="flex:1"><label>Due Date (optional)</label><input type="date" name="due_date"></div>
+          <div style="flex:1"><label>${t(lang, 'tasks.due_date_optional')}</label><input type="date" name="due_date"></div>
         </div>
-        <p style="margin-top:12px"><button type="submit">Create Task</button></p>
+        <p style="margin-top:12px"><button type="submit">${t(lang, 'tasks.create_task')}</button></p>
       </form>
-    `, userId));
+    `, userId, lang));
   });
 
   // POST /tasks/new – Create task via form
@@ -1072,40 +1080,54 @@ To search your memories:
   // GET /tasks/:id/edit – Edit task form
   app.get<{ Params: { id: string } }>('/tasks/:id/edit', async (req, reply) => {
     const userId = (req as any).userId;
+    const lang = detectLang(req);
     const minds = listMinds(userId);
     const mindId = (req.query as any).mind;
     const mind = minds.find(m => m.id === mindId);
     if (!mind) return reply.redirect('/dashboard', 303);
 
     const task = db.prepare('SELECT * FROM agent_tasks WHERE id = ? AND mind_id = ?').get(req.params.id, mind.id) as any;
-    if (!task) return reply.type('text/html').send(shell('Error', '<div class="card err">Task not found.</div>', userId, detectLang(req)));
+    if (!task) return reply.type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${t(lang, 'tasks.not_found')}</div>`, userId, lang));
 
     const dueDate = task.due_at ? new Date(task.due_at * 1000).toISOString().slice(0, 10) : '';
 
-    return reply.type('text/html').send(shell('Edit Task', `
-      <h1>Edit Task</h1>
+    const priorityLabels: Record<string, string> = {
+      critical: t(lang, 'tasks.priority_critical'),
+      high: t(lang, 'tasks.priority_high'),
+      normal: t(lang, 'tasks.priority_normal'),
+      low: t(lang, 'tasks.priority_low'),
+    };
+    const statusLabels: Record<string, string> = {
+      pending: t(lang, 'tasks.pending'),
+      in_progress: t(lang, 'tasks.in_progress'),
+      done: t(lang, 'tasks.done'),
+      cancelled: t(lang, 'tasks.cancelled'),
+    };
+
+    return reply.type('text/html').send(shell(t(lang, 'tasks.edit_task_title'), `
+      <h1>${t(lang, 'tasks.edit_task_title')}</h1>
       <form method="POST" action="/tasks/${task.id}/update?mind=${mind.id}" style="max-width:600px">
-        <p><label>Title</label><input type="text" name="title" value="${escapeHtml(task.title)}" required></p>
-        <p><label>Description</label><textarea name="description" rows="3">${escapeHtml(task.description || '')}</textarea></p>
+        <p><label>${t(lang, 'tasks.title_label')}</label><input type="text" name="title" value="${escapeHtml(task.title)}" required></p>
+        <p><label>${t(lang, 'tasks.description')}</label><textarea name="description" rows="3">${escapeHtml(task.description || '')}</textarea></p>
         <div style="display:flex;gap:12px">
-          <div style="flex:1"><label>Priority</label>
+          <div style="flex:1"><label>${t(lang, 'tasks.priority')}</label>
             <select name="priority">
-              ${['critical','high','normal','low'].map(p => `<option value="${p}" ${task.priority === p ? 'selected' : ''}>${p}</option>`).join('')}
+              ${['critical','high','normal','low'].map(p => `<option value="${p}" ${task.priority === p ? 'selected' : ''}>${priorityLabels[p]}</option>`).join('')}
             </select>
           </div>
-          <div style="flex:1"><label>Status</label>
+          <div style="flex:1"><label>${t(lang, 'tasks.status')}</label>
             <select name="status">
-              ${['pending','in_progress','done','cancelled'].map(s => `<option value="${s}" ${task.status === s ? 'selected' : ''}>${s}</option>`).join('')}
+              ${['pending','in_progress','done','cancelled'].map(s => `<option value="${s}" ${task.status === s ? 'selected' : ''}>${statusLabels[s]}</option>`).join('')}
             </select>
           </div>
-          <div style="flex:1"><label>Due Date</label><input type="date" name="due_date" value="${dueDate}"></div>
+          <div style="flex:1"><label>${t(lang, 'tasks.due_date_label')}</label><input type="date" name="due_date" value="${dueDate}"></div>
         </div>
         <p style="margin-top:12px">
-          <button type="submit">Update</button>
-          <a class="btn secondary" href="/tasks?mind=${mind.id}">Cancel</a>
+          <button type="submit">${t(lang, 'tasks.update_button')}</button>
+          <a class="btn secondary" href="/tasks?mind=${mind.id}">${t(lang, 'common.cancel')}</a>
         </p>
       </form>
-    `, userId));
+    `, userId, lang));
   });
 
   // POST /tasks/:id/update – Save edited task
@@ -1139,73 +1161,78 @@ To search your memories:
   });
 
   // ===== Forgot Password =====
-  app.get('/forgot-password', async (_req, reply) => {
+  app.get('/forgot-password', async (req, reply) => {
+    const lang = detectLang(req);
     const smtpOk = isSmtpConfigured();
-    return reply.type('text/html').send(shell('Forgot Password', `
-      <h1>🔑 Forgot Password</h1>
-      ${!smtpOk ? '<div class="card warn">⚠️ SMTP is not configured. Password reset via email is unavailable. Ask the admin to reset your password.</div>' : ''}
+    return reply.type('text/html').send(shell(t(lang, 'forgot.title'), `
+      <h1>${t(lang, 'forgot.title')}</h1>
+      ${!smtpOk ? `<div class="card warn">${t(lang, 'forgot.smtp_warning')}</div>` : ''}
       <form method="POST" action="/forgot-password" style="max-width:400px">
-        <p><label>Email</label><input type="email" name="email" required></p>
-        <button type="submit" ${!smtpOk ? 'disabled' : ''}>Send Reset Link</button>
+        <p><label>${t(lang, 'auth.email')}</label><input type="email" name="email" required></p>
+        <button type="submit" ${!smtpOk ? 'disabled' : ''}>${t(lang, 'forgot.send_reset_link')}</button>
       </form>
-      <p class="muted" style="margin-top:14px"><a href="/login" style="color:var(--acc)">← Back to Login</a></p>
-    `));
+      <p class="muted" style="margin-top:14px"><a href="/login" style="color:var(--acc)">${t(lang, 'forgot.back_to_login')}</a></p>
+    `, undefined, lang));
   });
 
   app.post('/forgot-password', async (req, reply) => {
+    const lang = detectLang(req);
     const email = (req.body as any)?.email;
     if (!email) return reply.redirect('/forgot-password', 303);
     const token = createPasswordReset(email);
     if (token) {
       const resetLink = `https://${req.hostname}/reset-password?token=${token}`;
-      const sent = await sendPasswordResetEmail(email, resetLink, detectLang(req));
+      const sent = await sendPasswordResetEmail(email, resetLink, lang);
       if (sent) {
-        return reply.type('text/html').send(shell('Forgot Password', '<div class="card ok">✅ Reset link sent. Check your email.</div>', undefined, detectLang(req)));
+        return reply.type('text/html').send(shell(t(lang, 'forgot.title'), `<div class="card ok">${t(lang, 'forgot.reset_sent')}</div>`, undefined, lang));
       }
     }
     // Don't reveal if email exists or not
-    return reply.type('text/html').send(shell('Forgot Password', '<div class="card ok">If the email exists, a reset link has been sent.</div>', undefined, detectLang(req)));
+    return reply.type('text/html').send(shell(t(lang, 'forgot.title'), `<div class="card ok">${t(lang, 'auth.reset_sent')}</div>`, undefined, lang));
   });
 
   // GET /reset-password?token=XXX
   app.get('/reset-password', async (req, reply) => {
+    const lang = detectLang(req);
     const token = (req.query as any).token;
     if (!token) return reply.redirect('/forgot-password', 303);
     const reset = verifyPasswordReset(token);
     if (!reset) {
-      return reply.type('text/html').send(shell('Reset Password', '<div class="card err">Invalid or expired reset link. Please request a new one.</div><a class="btn" href="/forgot-password">Request New Link</a>', undefined, detectLang(req)));
+      return reply.type('text/html').send(shell(t(lang, 'auth.reset_password'), `<div class="card err">${t(lang, 'reset.invalid_link')}</div><a class="btn" href="/forgot-password">${t(lang, 'reset.request_new')}</a>`, undefined, lang));
     }
-    return reply.type('text/html').send(shell('Reset Password', `
-      <h1>🔑 Reset Password</h1>
+    return reply.type('text/html').send(shell(t(lang, 'auth.reset_password'), `
+      <h1>${t(lang, 'auth.reset_password')}</h1>
       <form method="POST" action="/reset-password" style="max-width:400px">
         <input type="hidden" name="token" value="${escapeHtml(token)}">
-        <p><label>New Password (min 6 chars)</label><input type="password" name="new_password" required minlength="6"></p>
-        <p><label>Confirm Password</label><input type="password" name="confirm_password" required></p>
-        <button type="submit">Reset Password</button>
+        <p><label>${t(lang, 'reset.new_password_min')}</label><input type="password" name="new_password" required minlength="6"></p>
+        <p><label>${t(lang, 'auth.confirm_password')}</label><input type="password" name="confirm_password" required></p>
+        <button type="submit">${t(lang, 'auth.reset_password')}</button>
       </form>
-    `));
+    `, undefined, lang));
   });
 
   app.post('/reset-password', async (req, reply) => {
+    const lang = detectLang(req);
     const body = req.body as any;
     if (body.new_password !== body.confirm_password) {
-      return reply.type('text/html').send(shell('Reset Password', '<div class="card err">Passwords do not match.</div>', undefined, detectLang(req)));
+      return reply.type('text/html').send(shell(t(lang, 'auth.reset_password'), `<div class="card err">${t(lang, 'settings.password_mismatch')}</div>`, undefined, lang));
     }
     const ok = usePasswordReset(body.token, body.new_password);
     if (!ok) {
-      return reply.type('text/html').send(shell('Reset Password', '<div class="card err">Invalid or expired token.</div>', undefined, detectLang(req)));
+      return reply.type('text/html').send(shell(t(lang, 'auth.reset_password'), `<div class="card err">${t(lang, 'reset.invalid_token')}</div>`, undefined, lang));
     }
-    return reply.type('text/html').send(shell('Reset Password', '<div class="card ok">✅ Password reset successful. You can now login.</div><a class="btn" href="/login">Login</a>', undefined, detectLang(req)));
+    return reply.type('text/html').send(shell(t(lang, 'auth.reset_password'), `<div class="card ok">${t(lang, 'reset.success')}</div><a class="btn" href="/login">${t(lang, 'auth.login')}</a>`, undefined, lang));
   });
 
   // ===== User Management (admin) =====
   app.get('/admin/users', async (req, reply) => {
     const userId = (req as any).userId;
+    const lang = detectLang(req);
     // First registered user = admin
     const users = listAllUsers();
     const isFirst = users.length > 0 && users[0].id === userId;
     if (!isFirst) {
-      return reply.type('text/html').send(shell('Access Denied', '<div class="card err">Admin access required.</div>', userId, detectLang(req)));
+      return reply.type('text/html').send(shell(t(lang, 'admin.access_required'), `<div class="card err">${t(lang, 'admin.access_required')}</div>`, userId, lang));
     }
     const usersHtml = users.map((u: any, i: number) => `
       <tr>
@@ -1216,13 +1243,13 @@ To search your memories:
         <td class="muted">${new Date(u.created_at * 1000).toISOString().slice(0, 10)}</td>
       </tr>
     `).join('');
-    return reply.type('text/html').send(shell('User Management', `
-      <h1>👥 User Management</h1>
+    return reply.type('text/html').send(shell(t(lang, 'admin.user_management_title'), `
+      <h1>${t(lang, 'admin.user_management_title')}</h1>
       <table>
-        <tr><th>Email</th><th>Name</th><th>Minds</th><th>Memories</th><th>Registered</th></tr>
+        <tr><th>${t(lang, 'auth.email')}</th><th>${t(lang, 'settings.name')}</th><th>${t(lang, 'nav.minds')}</th><th>${t(lang, 'nav.memories')}</th><th>${t(lang, 'admin.th_registered')}</th></tr>
         ${usersHtml}
       </table>
-    `, userId));
+    `, userId, lang));
   });
 
   // ===== Script Management (User-level, shared across all minds) =====
@@ -1230,6 +1257,7 @@ To search your memories:
   // GET /scripts — list all scripts for the logged-in user
   app.get('/admin/scripts', async (req, reply) => {
     const userId = (req as any).userId;
+    const lang = detectLang(req);
     const scripts = db.prepare(
       `SELECT name, description, language, length(content) as size,
               created_at, updated_at
@@ -1238,7 +1266,7 @@ To search your memories:
     ).all(userId) as any[];
 
     const scriptsHtml = scripts.length === 0
-      ? '<p class="muted" style="text-align:center;padding:40px">No scripts yet. Scripts stored here survive container resets and can be fetched via <code>curl -s -H "Authorization: Bearer $MIND_KEY" https://synapse.schaefer.zone/script/NAME | bash</code></p>'
+      ? `<p class="muted" style="text-align:center;padding:40px">${t(lang, 'scripts.no_scripts_body')}</p>`
       : scripts.map((s: any) => `
         <div class="card" style="margin-bottom:8px">
           <div style="display:flex;justify-content:space-between;align-items:start;gap:12px">
@@ -1246,57 +1274,59 @@ To search your memories:
               <div style="display:flex;gap:8px;align-items:center;margin-bottom:4px;flex-wrap:wrap">
                 <span class="badge cat">${s.language}</span>
                 <strong style="font-family:monospace">${escapeHtml(s.name)}</strong>
-                <span class="muted" style="font-size:0.78em">${s.size} bytes</span>
+                <span class="muted" style="font-size:0.78em">${s.size} ${t(lang, 'scripts.bytes')}</span>
               </div>
               ${s.description ? `<p class="muted" style="margin:4px 0 0;font-size:0.9em">${escapeHtml(s.description)}</p>` : ''}
-              <div class="muted" style="font-size:0.78em;margin-top:4px">Created: ${new Date(s.created_at * 1000).toISOString().slice(0,16)} · Updated: ${new Date(s.updated_at * 1000).toISOString().slice(0,16)}</div>
+              <div class="muted" style="font-size:0.78em;margin-top:4px">${t(lang, 'mem.created_prefix')} ${new Date(s.created_at * 1000).toISOString().slice(0,16)} · ${t(lang, 'mem.updated_prefix')} ${new Date(s.updated_at * 1000).toISOString().slice(0,16)}</div>
             </div>
             <div style="display:flex;gap:4px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end">
-              <a class="btn secondary" href="/admin/scripts/${encodeURIComponent(s.name)}/edit" style="font-size:0.75em;padding:3px 8px">Edit</a>
-              <a class="btn secondary" href="/admin/scripts/${encodeURIComponent(s.name)}/view" style="font-size:0.75em;padding:3px 8px">View</a>
-              <form method="POST" action="/admin/scripts/${encodeURIComponent(s.name)}/delete" style="display:inline" onsubmit="return confirm('Delete this script?')">
-                <button type="submit" class="danger" style="font-size:0.75em;padding:3px 8px">Del</button>
+              <a class="btn secondary" href="/admin/scripts/${encodeURIComponent(s.name)}/edit" style="font-size:0.75em;padding:3px 8px">${t(lang, 'common.edit')}</a>
+              <a class="btn secondary" href="/admin/scripts/${encodeURIComponent(s.name)}/view" style="font-size:0.75em;padding:3px 8px">${t(lang, 'comp.view')}</a>
+              <form method="POST" action="/admin/scripts/${encodeURIComponent(s.name)}/delete" style="display:inline" onsubmit="return confirm(${JSON.stringify(t(lang, 'scripts.delete_confirm'))})">
+                <button type="submit" class="danger" style="font-size:0.75em;padding:3px 8px">${t(lang, 'scripts.del_button')}</button>
               </form>
             </div>
           </div>
         </div>
       `).join('');
 
-    return reply.type('text/html').send(shell('Scripts', `
-      <h1>📜 Script Store</h1>
-      <p class="muted">Persistent scripts shared across all your minds. Survive container resets. Fetch via <code>curl -s -H "Authorization: Bearer $MIND_KEY" https://synapse.schaefer.zone/script/NAME | bash</code></p>
+    return reply.type('text/html').send(shell(t(lang, 'scripts.title'), `
+      <h1>${t(lang, 'scripts.script_store_title')}</h1>
+      <p class="muted">${t(lang, 'scripts.intro')}</p>
       <div style="margin:12px 0">
-        <a class="btn" href="/admin/scripts/new">+ New Script</a>
-        <a class="btn secondary" href="/admin/scripts/import">📥 Import from URL/file</a>
+        <a class="btn" href="/admin/scripts/new">${t(lang, 'scripts.add')}</a>
+        <a class="btn secondary" href="/admin/scripts/import">${t(lang, 'scripts.import')}</a>
       </div>
       ${scriptsHtml}
-    `, userId));
+    `, userId, lang));
   });
 
   // GET /scripts/new — form to create a new script
   app.get('/admin/scripts/new', async (req, reply) => {
     const userId = (req as any).userId;
-    return reply.type('text/html').send(shell('New Script', `
-      <h1>+ New Script</h1>
+    const lang = detectLang(req);
+    return reply.type('text/html').send(shell(t(lang, 'scripts.new_script_title'), `
+      <h1>${t(lang, 'scripts.add')}</h1>
       <form method="POST" action="/admin/scripts/new" style="max-width:800px">
-        <p><label>Name <span class="muted">(a-z, 0-9, ., _, -)</span></label><input type="text" name="name" required pattern="[a-zA-Z0-9._-]+" maxlength="128" placeholder="worker.sh" style="width:300px"></p>
-        <p><label>Description (optional)</label><input type="text" name="description" maxlength="1024" placeholder="What does this script do?"></p>
-        <p><label>Language</label>
+        <p><label>${t(lang, 'scripts.name')} <span class="muted">${t(lang, 'scripts.name_hint')}</span></label><input type="text" name="name" required pattern="[a-zA-Z0-9._-]+" maxlength="128" placeholder="worker.sh" style="width:300px"></p>
+        <p><label>${t(lang, 'scripts.description_optional')}</label><input type="text" name="description" maxlength="1024" placeholder="${t(lang, 'scripts.description_placeholder')}"></p>
+        <p><label>${t(lang, 'scripts.language')}</label>
           <select name="language" style="width:auto">
             <option value="bash">bash</option>
             <option value="python">python</option>
             <option value="text">text</option>
           </select>
         </p>
-        <p><label>Content</label><textarea name="content" rows="20" required style="font-family:monospace;font-size:0.9em" placeholder="#!/bin/bash&#10;echo hello"></textarea></p>
-        <p><button type="submit">💾 Save Script</button> <a class="btn secondary" href="/admin/scripts">Cancel</a></p>
+        <p><label>${t(lang, 'scripts.content')}</label><textarea name="content" rows="20" required style="font-family:monospace;font-size:0.9em" placeholder="${t(lang, 'scripts.content_placeholder')}"></textarea></p>
+        <p><button type="submit">${t(lang, 'scripts.save_script')}</button> <a class="btn secondary" href="/admin/scripts">${t(lang, 'common.cancel')}</a></p>
       </form>
-    `, userId));
+    `, userId, lang));
   });
 
   // POST /scripts/new — save new script
   app.post('/admin/scripts/new', async (req, reply) => {
     const userId = (req as any).userId;
+    const lang = detectLang(req);
     const body = req.body as any;
     if (!body?.name || !body?.content) return reply.redirect('/admin/scripts', 303);
     const name = String(body.name).trim();
@@ -1308,7 +1338,7 @@ To search your memories:
       db.prepare('INSERT INTO agent_scripts (user_id, name, content, description, language, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
         .run(userId, name, String(body.content), description, language, now, now);
     } catch (e: any) {
-      return reply.type('text/html').send(shell('Error', `<div class="card err">Failed to save: ${escapeHtml(e.message)}</div><p><a class="btn" href="/admin/scripts">Back</a></p>`, userId, detectLang(req)));
+      return reply.type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${t(lang, 'scripts.failed_save', { msg: e.message })}</div><p><a class="btn" href="/admin/scripts">${t(lang, 'common.back')}</a></p>`, userId, lang));
     }
     return reply.redirect('/admin/scripts', 303);
   });
@@ -1316,22 +1346,23 @@ To search your memories:
   // GET /scripts/:name/edit — edit a script
   app.get<{ Params: { name: string } }>('/admin/scripts/:name/edit', async (req, reply) => {
     const userId = (req as any).userId;
+    const lang = detectLang(req);
     const script = db.prepare('SELECT * FROM agent_scripts WHERE user_id = ? AND name = ?').get(userId, req.params.name) as any;
-    if (!script) return reply.type('text/html').send(shell('Error', '<div class="card err">Script not found.</div>', userId, detectLang(req)));
-    return reply.type('text/html').send(shell('Edit Script', `
-      <h1>Edit Script: ${escapeHtml(script.name)}</h1>
+    if (!script) return reply.type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${t(lang, 'scripts.not_found')}</div>`, userId, lang));
+    return reply.type('text/html').send(shell(t(lang, 'scripts.edit_title'), `
+      <h1>${t(lang, 'scripts.edit_script_title', { name: script.name })}</h1>
       <form method="POST" action="/admin/scripts/${encodeURIComponent(script.name)}/edit" style="max-width:800px">
-        <p><label>Name</label><input type="text" value="${escapeHtml(script.name)}" disabled style="width:300px;background:#1a1f2a"></p>
-        <p><label>Description</label><input type="text" name="description" value="${escapeHtml(script.description || '')}" maxlength="1024"></p>
-        <p><label>Language</label>
+        <p><label>${t(lang, 'scripts.name')}</label><input type="text" value="${escapeHtml(script.name)}" disabled style="width:300px;background:#1a1f2a"></p>
+        <p><label>${t(lang, 'scripts.description')}</label><input type="text" name="description" value="${escapeHtml(script.description || '')}" maxlength="1024"></p>
+        <p><label>${t(lang, 'scripts.language')}</label>
           <select name="language" style="width:auto">
             ${['bash', 'python', 'text'].map(l => `<option value="${l}" ${script.language === l ? 'selected' : ''}>${l}</option>`).join('')}
           </select>
         </p>
-        <p><label>Content</label><textarea name="content" rows="20" required style="font-family:monospace;font-size:0.9em">${escapeHtml(script.content)}</textarea></p>
-        <p><button type="submit">💾 Save</button> <a class="btn secondary" href="/admin/scripts">Cancel</a></p>
+        <p><label>${t(lang, 'scripts.content')}</label><textarea name="content" rows="20" required style="font-family:monospace;font-size:0.9em">${escapeHtml(script.content)}</textarea></p>
+        <p><button type="submit">${t(lang, 'scripts.save_button')}</button> <a class="btn secondary" href="/admin/scripts">${t(lang, 'common.cancel')}</a></p>
       </form>
-    `, userId));
+    `, userId, lang));
   });
 
   // POST /scripts/:name/edit — save edited script
@@ -1350,17 +1381,18 @@ To search your memories:
   // GET /scripts/:name/view — view script content (read-only)
   app.get<{ Params: { name: string } }>('/admin/scripts/:name/view', async (req, reply) => {
     const userId = (req as any).userId;
+    const lang = detectLang(req);
     const script = db.prepare('SELECT * FROM agent_scripts WHERE user_id = ? AND name = ?').get(userId, req.params.name) as any;
-    if (!script) return reply.type('text/html').send(shell('Error', '<div class="card err">Script not found.</div>', userId, detectLang(req)));
-    return reply.type('text/html').send(shell(`View: ${script.name}`, `
+    if (!script) return reply.type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${t(lang, 'scripts.not_found')}</div>`, userId, lang));
+    return reply.type('text/html').send(shell(t(lang, 'scripts.view_title', { name: script.name }), `
       <h1>📜 ${escapeHtml(script.name)}</h1>
-      <p class="muted">${escapeHtml(script.description || '')} · ${script.language} · ${script.content.length} bytes</p>
+      <p class="muted">${escapeHtml(script.description || '')} · ${script.language} · ${script.content.length} ${t(lang, 'scripts.bytes')}</p>
       <p>
-        <a class="btn secondary" href="/admin/scripts/${encodeURIComponent(script.name)}/edit">✏️ Edit</a>
-        <a class="btn secondary" href="/admin/scripts">← Back</a>
+        <a class="btn secondary" href="/admin/scripts/${encodeURIComponent(script.name)}/edit">${t(lang, 'scripts.edit_button')}</a>
+        <a class="btn secondary" href="/admin/scripts">${t(lang, 'scripts.back_button')}</a>
       </p>
       <pre style="background:#0a0c10;padding:16px;border-radius:8px;overflow:auto;font-size:0.85em;line-height:1.4">${escapeHtml(script.content)}</pre>
-    `, userId));
+    `, userId, lang));
   });
 
   // POST /scripts/:name/delete — delete a script
@@ -1373,40 +1405,42 @@ To search your memories:
   // GET /scripts/import — import a script from URL or file upload
   app.get('/admin/scripts/import', async (req, reply) => {
     const userId = (req as any).userId;
-    return reply.type('text/html').send(shell('Import Script', `
-      <h1>📥 Import Script</h1>
-      <h2>From URL</h2>
+    const lang = detectLang(req);
+    return reply.type('text/html').send(shell(t(lang, 'scripts.import'), `
+      <h1>${t(lang, 'scripts.import')}</h1>
+      <h2>${t(lang, 'scripts.from_url')}</h2>
       <form method="POST" action="/admin/scripts/import/url" style="max-width:800px">
-        <p><label>URL (raw text, e.g. GitHub raw URL)</label><input type="url" name="url" required placeholder="https://raw.githubusercontent.com/.../script.sh" style="width:100%"></p>
-        <p><label>Save as name</label><input type="text" name="name" required pattern="[a-zA-Z0-9._-]+" maxlength="128" placeholder="imported.sh" style="width:300px"></p>
-        <p><label>Language</label>
+        <p><label>${t(lang, 'scripts.url_label')}</label><input type="url" name="url" required placeholder="${t(lang, 'scripts.url_placeholder')}" style="width:100%"></p>
+        <p><label>${t(lang, 'scripts.save_as_name')}</label><input type="text" name="name" required pattern="[a-zA-Z0-9._-]+" maxlength="128" placeholder="${t(lang, 'scripts.save_as_name_placeholder')}" style="width:300px"></p>
+        <p><label>${t(lang, 'scripts.language')}</label>
           <select name="language" style="width:auto">
             <option value="bash">bash</option>
             <option value="python">python</option>
             <option value="text">text</option>
           </select>
         </p>
-        <p><button type="submit">📥 Import from URL</button> <a class="btn secondary" href="/admin/scripts">Cancel</a></p>
+        <p><button type="submit">${t(lang, 'scripts.import_from_url')}</button> <a class="btn secondary" href="/admin/scripts">${t(lang, 'common.cancel')}</a></p>
       </form>
-      <h2>From File Upload</h2>
+      <h2>${t(lang, 'scripts.from_file_upload')}</h2>
       <form method="POST" action="/admin/scripts/import/upload" enctype="multipart/form-data" style="max-width:800px">
-        <p><label>File</label><input type="file" name="file" required></p>
-        <p><label>Save as name (optional — uses filename if empty)</label><input type="text" name="name" pattern="[a-zA-Z0-9._-]+" maxlength="128" placeholder="imported.sh" style="width:300px"></p>
-        <p><label>Language</label>
+        <p><label>${t(lang, 'scripts.file_label')}</label><input type="file" name="file" required></p>
+        <p><label>${t(lang, 'scripts.save_as_name_optional')}</label><input type="text" name="name" pattern="[a-zA-Z0-9._-]+" maxlength="128" placeholder="${t(lang, 'scripts.save_as_name_placeholder')}" style="width:300px"></p>
+        <p><label>${t(lang, 'scripts.language')}</label>
           <select name="language" style="width:auto">
             <option value="bash">bash</option>
             <option value="python">python</option>
             <option value="text">text</option>
           </select>
         </p>
-        <p><button type="submit">📥 Upload</button> <a class="btn secondary" href="/admin/scripts">Cancel</a></p>
+        <p><button type="submit">${t(lang, 'scripts.upload_button')}</button> <a class="btn secondary" href="/admin/scripts">${t(lang, 'common.cancel')}</a></p>
       </form>
-    `, userId));
+    `, userId, lang));
   });
 
   // POST /scripts/import/url — fetch from URL and store
   app.post('/admin/scripts/import/url', async (req, reply) => {
     const userId = (req as any).userId;
+    const lang = detectLang(req);
     const body = req.body as any;
     if (!body?.url || !body?.name) return reply.redirect('/admin/scripts/import', 303);
     const name = String(body.name).trim();
@@ -1417,30 +1451,31 @@ To search your memories:
       const resp = await fetch(body.url);
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const content = await resp.text();
-      if (content.length > 1024 * 1024) throw new Error('Script too large (max 1MB)');
+      if (content.length > 1024 * 1024) throw new Error(t(lang, 'scripts.too_large'));
       const now = Math.floor(Date.now() / 1000);
       // Upsert
       const existing = db.prepare('SELECT id FROM agent_scripts WHERE user_id = ? AND name = ?').get(userId, name);
       if (existing) {
         db.prepare('UPDATE agent_scripts SET content = ?, language = ?, updated_at = ? WHERE id = ?').run(content, language, now, (existing as any).id);
       } else {
-        db.prepare('INSERT INTO agent_scripts (user_id, name, content, description, language, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(userId, name, content, `Imported from ${body.url}`, language, now, now);
+        db.prepare('INSERT INTO agent_scripts (user_id, name, content, description, language, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(userId, name, content, t(lang, 'scripts.imported_from', { url: body.url }), language, now, now);
       }
       return reply.redirect('/admin/scripts', 303);
     } catch (e: any) {
-      return reply.type('text/html').send(shell('Import Error', `<div class="card err">Failed to import: ${escapeHtml(e.message)}</div><p><a class="btn" href="/admin/scripts/import">Try again</a> <a class="btn secondary" href="/admin/scripts">Back</a></p>`, userId, detectLang(req)));
+      return reply.type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${t(lang, 'scripts.failed_import', { msg: e.message })}</div><p><a class="btn" href="/admin/scripts/import">${t(lang, 'scripts.try_again')}</a> <a class="btn secondary" href="/admin/scripts">${t(lang, 'common.back')}</a></p>`, userId, lang));
     }
   });
 
   // POST /scripts/import/upload — handle file upload
   app.post('/admin/scripts/import/upload', async (req, reply) => {
     const userId = (req as any).userId;
+    const lang = detectLang(req);
     try {
       const file = await req.file();
       if (!file) return reply.redirect('/admin/scripts/import', 303);
       const buffer = await file.toBuffer();
       const content = buffer.toString('utf-8');
-      if (content.length > 1024 * 1024) throw new Error('Script too large (max 1MB)');
+      if (content.length > 1024 * 1024) throw new Error(t(lang, 'scripts.too_large'));
 
       // Get name from form field or filename
       const fields = req.body as any;
@@ -1454,11 +1489,11 @@ To search your memories:
       if (existing) {
         db.prepare('UPDATE agent_scripts SET content = ?, language = ?, updated_at = ? WHERE id = ?').run(content, language, now, (existing as any).id);
       } else {
-        db.prepare('INSERT INTO agent_scripts (user_id, name, content, description, language, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(userId, name, content, `Uploaded from ${file.filename}`, language, now, now);
+        db.prepare('INSERT INTO agent_scripts (user_id, name, content, description, language, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(userId, name, content, t(lang, 'scripts.uploaded_from', { filename: file.filename || '' }), language, now, now);
       }
       return reply.redirect('/admin/scripts', 303);
     } catch (e: any) {
-      return reply.type('text/html').send(shell('Upload Error', `<div class="card err">Failed to upload: ${escapeHtml(e.message)}</div><p><a class="btn" href="/admin/scripts/import">Try again</a></p>`, userId, detectLang(req)));
+      return reply.type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${t(lang, 'scripts.failed_upload', { msg: e.message })}</div><p><a class="btn" href="/admin/scripts/import">${t(lang, 'scripts.try_again')}</a></p>`, userId, lang));
     }
   });
 
@@ -1467,6 +1502,7 @@ To search your memories:
   // ===========================================================================
   app.get('/computers', async (req, reply) => {
     const userId = (req as any).userId;
+    const lang = detectLang(req);
     const computers = listComputers(userId);
     const installCode = (req.query as any).code;
 
@@ -1477,10 +1513,10 @@ To search your memories:
       const proto = req.protocol;
       installCodeCard = `
         <div class="card ok" style="border-left:4px solid var(--acc2)">
-          <h2 style="margin-top:0;color:var(--acc2)">✅ Install Code Created</h2>
-          <p class="muted">Use this code within 24h to register a new computer.</p>
+          <h2 style="margin-top:0;color:var(--acc2)">${t(lang, 'comp.install_code_created')}</h2>
+          <p class="muted">${t(lang, 'comp.code_expires')}</p>
           <pre style="font-size:1.5em;letter-spacing:0.1em;text-align:center;background:#0a1a0a;padding:20px;border-radius:6px">${escapeHtml(installCode)}</pre>
-          <h3>On the target computer, run:</h3>
+          <h3>${t(lang, 'comp.on_target_run')}</h3>
           <pre># 1. Install Python 3.10+ (Windows: winget install Python.Python.3.12)
 # 2. Clone the agent
 git clone https://gitlab.com/schaefer-services/screen-remote-agent.git
@@ -1489,20 +1525,20 @@ pip install -r requirements.txt
 
 # 3. Register with this Synapse
 python install.py --synapse ${proto}://${host} --code ${escapeHtml(installCode)}</pre>
-          <p class="muted">After install completes, the computer appears below automatically.</p>
+          <p class="muted">${t(lang, 'comp.after_install')}</p>
         </div>
       `;
     }
 
     const computersHtml = computers.length === 0
-      ? '<p class="muted" style="text-align:center;padding:40px">No computers registered yet. Create an install code above.</p>'
+      ? `<p class="muted" style="text-align:center;padding:40px">${t(lang, 'comp.no_computers')}</p>`
       : computers.map(c => {
-        const lastSeen = c.last_seen ? new Date(c.last_seen * 1000).toISOString().slice(0, 19) : 'never';
+        const lastSeen = c.last_seen ? new Date(c.last_seen * 1000).toISOString().slice(0, 19) : t(lang, 'chat.never');
         const onlineBadge = c.disabled
-          ? '<span class="badge" style="background:#4a1a1a;color:var(--err)">DISABLED</span>'
+          ? `<span class="badge" style="background:#4a1a1a;color:var(--err)">${t(lang, 'comp.disabled')}</span>`
           : c.online
-            ? '<span class="badge" style="background:#1a3a26;color:var(--acc2)">● ONLINE</span>'
-            : '<span class="badge" style="background:#4a3a1a;color:var(--warn)">● OFFLINE</span>';
+            ? `<span class="badge" style="background:#1a3a26;color:var(--acc2)">${t(lang, 'comp.online')}</span>`
+            : `<span class="badge" style="background:#4a3a1a;color:var(--warn)">${t(lang, 'comp.offline')}</span>`;
         return `
         <div class="card" style="margin-bottom:8px">
           <div style="display:flex;justify-content:space-between;align-items:start;gap:12px">
@@ -1513,40 +1549,40 @@ python install.py --synapse ${proto}://${host} --code ${escapeHtml(installCode)}
                 <span class="badge cat">${escapeHtml(c.platform || '?')}</span>
               </div>
               <div class="muted" style="font-size:0.85em">
-                ID: <code>${escapeHtml(c.id)}</code><br>
-                Last seen: ${lastSeen}<br>
-                Created: ${new Date(c.created_at * 1000).toISOString().slice(0, 19)}
-                ${c.platform_release ? `<br>OS: ${escapeHtml(c.platform)} ${escapeHtml(c.platform_release)}` : ''}
-                ${c.python_version ? `<br>Python: ${escapeHtml(c.python_version)}` : ''}
+                ${t(lang, 'comp.id_label')} <code>${escapeHtml(c.id)}</code><br>
+                ${t(lang, 'comp.last_seen')} ${lastSeen}<br>
+                ${t(lang, 'comp.created')} ${new Date(c.created_at * 1000).toISOString().slice(0, 19)}
+                ${c.platform_release ? `<br>${t(lang, 'comp.os_label')} ${escapeHtml(c.platform)} ${escapeHtml(c.platform_release)}` : ''}
+                ${c.python_version ? `<br>${t(lang, 'comp.python')}: ${escapeHtml(c.python_version)}` : ''}
               </div>
             </div>
             <div style="display:flex;gap:4px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end">
-              <a class="btn secondary" href="/computers/${c.id}/view" style="font-size:0.75em;padding:3px 8px">View</a>
-              ${!c.disabled ? `<form method="POST" action="/computers/${c.id}/disable-ui" style="display:inline" onsubmit="return confirm('Disable this computer? It will lose access immediately.')">
-                <button type="submit" class="btn secondary" style="font-size:0.75em;padding:3px 8px">Disable</button>
+              <a class="btn secondary" href="/computers/${c.id}/view" style="font-size:0.75em;padding:3px 8px">${t(lang, 'comp.view')}</a>
+              ${!c.disabled ? `<form method="POST" action="/computers/${c.id}/disable-ui" style="display:inline" onsubmit="return confirm(${JSON.stringify(t(lang, 'comp.disable_confirm'))})">
+                <button type="submit" class="btn secondary" style="font-size:0.75em;padding:3px 8px">${t(lang, 'comp.disable')}</button>
               </form>` : ''}
-              <form method="POST" action="/computers/${c.id}/delete-ui" style="display:inline" onsubmit="return confirm('Delete this computer permanently? Command history will be lost.')">
-                <button type="submit" class="danger" style="font-size:0.75em;padding:3px 8px">Delete</button>
+              <form method="POST" action="/computers/${c.id}/delete-ui" style="display:inline" onsubmit="return confirm(${JSON.stringify(t(lang, 'comp.delete_confirm'))})">
+                <button type="submit" class="danger" style="font-size:0.75em;padding:3px 8px">${t(lang, 'common.delete')}</button>
               </form>
             </div>
           </div>
         </div>`;
       }).join('');
 
-    return reply.type('text/html').send(shell('Computers', `
-      <h1>💻 Computers</h1>
-      <p class="muted">Register computers running <a href="https://gitlab.com/schaefer-services/screen-remote-agent" target="_blank">screen-remote-agent</a> for remote screenshot + mouse + keyboard control.</p>
+    return reply.type('text/html').send(shell(t(lang, 'comp.title'), `
+      <h1>${t(lang, 'comp.title')}</h1>
+      <p class="muted">${t(lang, 'comp.intro')}</p>
 
-      <h2>+ Add Computer</h2>
+      <h2>${t(lang, 'comp.add_computer')}</h2>
       <form method="POST" action="/computers/install-code" style="margin-bottom:16px">
-        <button type="submit">🎲 Generate Install Code</button>
+        <button type="submit">${t(lang, 'comp.add')}</button>
       </form>
 
       ${installCodeCard}
 
-      <h2>Registered Computers (${computers.length})</h2>
+      <h2>${t(lang, 'comp.registered_count', { count: String(computers.length) })}</h2>
       ${computersHtml}
-    `, userId));
+    `, userId, lang));
   });
 
   // POST /computers/install-code — generate code (WebUI form action)
@@ -1559,8 +1595,9 @@ python install.py --synapse ${proto}://${host} --code ${escapeHtml(installCode)}
   // GET /computers/:id/view — computer detail + command history + send command UI
   app.get<{ Params: { id: string } }>('/computers/:id/view', async (req, reply) => {
     const userId = (req as any).userId;
+    const lang = detectLang(req);
     const computer = getComputer(userId, req.params.id);
-    if (!computer) return reply.code(404).send(shell('Not Found', '<div class="card err">Computer not found.</div>', userId, detectLang(req)));
+    if (!computer) return reply.code(404).send(shell(t(lang, 'common.error'), `<div class="card err">${t(lang, 'comp.computer_not_found')}</div>`, userId, lang));
 
     const commands = listCommands(userId, computer.id, 50);
 
@@ -1569,7 +1606,7 @@ python install.py --synapse ${proto}://${host} --code ${escapeHtml(installCode)}
     };
 
     const commandsHtml = commands.length === 0
-      ? '<p class="muted" style="padding:20px;text-align:center">No commands sent yet.</p>'
+      ? `<p class="muted" style="padding:20px;text-align:center">${t(lang, 'comp.no_commands')}</p>`
       : commands.map(c => {
         const created = new Date(c.created_at * 1000).toISOString().slice(0, 19);
         const completed = c.completed_at ? new Date(c.completed_at * 1000).toISOString().slice(0, 19) : null;
@@ -1584,10 +1621,10 @@ python install.py --synapse ${proto}://${host} --code ${escapeHtml(installCode)}
                 <span class="muted" style="font-size:0.8em">${created}${completed ? ' → ' + completed : ''}</span>
               </div>
               <details>
-                <summary class="muted" style="cursor:pointer;font-size:0.85em">Payload + Result</summary>
+                <summary class="muted" style="cursor:pointer;font-size:0.85em">${t(lang, 'comp.payload_result')}</summary>
                 <pre style="font-size:0.85em;margin-top:6px">${escapeHtml(JSON.stringify(c.payload, null, 2))}</pre>
                 ${c.result ? (isImage
-                  ? `<details><summary class="muted" style="cursor:pointer">Screenshot (click to view)</summary><img src="data:image/png;base64,${escapeHtml(c.result.image)}" style="max-width:100%;border:1px solid #232834;border-radius:6px;margin-top:6px"></details>`
+                  ? `<details><summary class="muted" style="cursor:pointer">${t(lang, 'comp.screenshot_view')}</summary><img src="data:image/png;base64,${escapeHtml(c.result.image)}" style="max-width:100%;border:1px solid #232834;border-radius:6px;margin-top:6px"></details>`
                   : `<pre style="font-size:0.85em">${escapeHtml(JSON.stringify(c.result, null, 2))}</pre>`
                 ) : ''}
               </details>
@@ -1597,35 +1634,35 @@ python install.py --synapse ${proto}://${host} --code ${escapeHtml(installCode)}
       }).join('');
 
     const onlineBadge = computer.disabled
-      ? '<span class="badge" style="background:#4a1a1a;color:var(--err)">DISABLED</span>'
+      ? `<span class="badge" style="background:#4a1a1a;color:var(--err)">${t(lang, 'comp.disabled')}</span>`
       : computer.online
-        ? '<span class="badge" style="background:#1a3a26;color:var(--acc2)">● ONLINE</span>'
-        : '<span class="badge" style="background:#4a3a1a;color:var(--warn)">● OFFLINE</span>';
+        ? `<span class="badge" style="background:#1a3a26;color:var(--acc2)">${t(lang, 'comp.online')}</span>`
+        : `<span class="badge" style="background:#4a3a1a;color:var(--warn)">${t(lang, 'comp.offline')}</span>`;
 
-    return reply.type('text/html').send(shell(`Computer: ${computer.name}`, `
-      <p><a href="/computers">← Back to Computers</a></p>
+    return reply.type('text/html').send(shell(t(lang, 'comp.computer_with_name', { name: computer.name }), `
+      <p><a href="/computers">${t(lang, 'comp.back_to_computers')}</a></p>
       <h1>${escapeHtml(computer.name)} ${onlineBadge}</h1>
       <div class="card">
         <table>
-          <tr><th>ID</th><td><code>${escapeHtml(computer.id)}</code></td></tr>
-          <tr><th>Platform</th><td>${escapeHtml(computer.platform || '?')} ${escapeHtml(computer.platform_release || '')}</td></tr>
-          <tr><th>Python</th><td>${escapeHtml(computer.python_version || '?')}</td></tr>
-          <tr><th>Created</th><td>${new Date(computer.created_at * 1000).toISOString()}</td></tr>
-          <tr><th>Last seen</th><td>${computer.last_seen ? new Date(computer.last_seen * 1000).toISOString() : 'never'}</td></tr>
+          <tr><th>${t(lang, 'comp.id_th')}</th><td><code>${escapeHtml(computer.id)}</code></td></tr>
+          <tr><th>${t(lang, 'comp.platform')}</th><td>${escapeHtml(computer.platform || '?')} ${escapeHtml(computer.platform_release || '')}</td></tr>
+          <tr><th>${t(lang, 'comp.python')}</th><td>${escapeHtml(computer.python_version || '?')}</td></tr>
+          <tr><th>${t(lang, 'comp.created')}</th><td>${new Date(computer.created_at * 1000).toISOString()}</td></tr>
+          <tr><th>${t(lang, 'comp.last_seen')}</th><td>${computer.last_seen ? new Date(computer.last_seen * 1000).toISOString() : t(lang, 'chat.never')}</td></tr>
         </table>
       </div>
 
-      <h2>Quick Actions</h2>
+      <h2>${t(lang, 'comp.quick_actions')}</h2>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px">
         <form method="POST" action="/computers/${computer.id}/command" style="display:inline">
           <input type="hidden" name="type" value="screenshot">
-          <button type="submit">📸 Take Screenshot</button>
+          <button type="submit">${t(lang, 'comp.take_screenshot')}</button>
         </form>
       </div>
 
-      <h2>Recent Commands (${commands.length})</h2>
+      <h2>${t(lang, 'comp.recent_commands_count', { count: String(commands.length) })}</h2>
       ${commandsHtml}
-    `, userId));
+    `, userId, lang));
   });
 
   // POST /computers/:id/command — WebUI form: queue a command

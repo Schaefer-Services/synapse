@@ -659,15 +659,14 @@ describe('Admin Panel: impersonation', () => {
   });
 
   it('buildImpersonationBanner() returns undefined when not impersonating', () => {
-    const fakeReq = { cookies: {}, userId: admin.id };
+    const fakeReq = { cookies: {}, userId: admin.id, headers: {} };
     expect(buildImpersonationBanner(fakeReq)).toBeUndefined();
   });
 
   it('buildImpersonationBanner() returns banner HTML when impersonating', () => {
-    const fakeReq = { cookies: { admin_impersonate: admin.id }, userId: target.id };
+    const fakeReq = { cookies: { admin_impersonate: admin.id }, userId: target.id, headers: {} };
     const banner = buildImpersonationBanner(fakeReq);
     expect(banner).toBeDefined();
-    expect(banner).toContain('Impersonation');
     expect(banner).toContain('/admin/panel/impersonate/exit');
   });
 
