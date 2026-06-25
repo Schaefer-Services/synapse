@@ -251,6 +251,16 @@ export default async function webhookRoutes(app: FastifyInstance) {
       return reply.code(400).send({ error: 'invalid_body', details: parsed.error.flatten() });
     }
 
+    // Rate limit: max 20 webhooks per mind to prevent abuse
+    const count = (db.prepare('SELECT COUNT(*) as c FROM webhooks WHERE mind_id = ?').get(mind.id) as any).c;
+    if (count >= 20) {
+      return reply.code(429).send({
+        error: 'webhook_limit_reached',
+        message: `Maximum 20 webhooks per mind. Delete unused ones first. Current: ${count}`,
+        count,
+      });
+    }
+
     const id = randomUUID();
     const now = Math.floor(Date.now() / 1000);
     db.prepare(`

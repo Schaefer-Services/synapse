@@ -576,3 +576,54 @@ describe('Cron SSRF protection', () => {
     expect(res.json().error).toBe('ssrf_blocked');
   });
 });
+
+// === Webhook rate limiting ===
+describe('Webhook rate limit (max 20 per mind)', () => {
+  let app: FastifyInstance;
+  let mindKey: string;
+
+  beforeAll(async () => {
+    const auth = await makeAuthenticatedMind();
+    app = auth.app;
+    mindKey = auth.mindKey;
+    const webhookRoute = (await import('../src/routes/webhooks.js')).default;
+    await app.register(webhookRoute);
+  });
+
+  afterAll(async () => { await app.close(); });
+
+  it('allows creating webhooks up to the limit', async () => {
+    // Create 20 webhooks rapidly — all should succeed
+    const responses = [];
+    for (let i = 0; i < 20; i++) {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/webhooks',
+        headers: { Authorization: `Bearer ${mindKey}` },
+        payload: {
+          url: `https://example.com/hook${i}.json`,
+          events: '*',
+        },
+      });
+      responses.push(res);
+    }
+    // All 20 should have been created
+    const successes = responses.filter(r => r.statusCode === 201).length;
+    expect(successes).toBe(20);
+  });
+
+  it('rejects the 21st webhook with 429', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/webhooks',
+      headers: { Authorization: `Bearer ${mindKey}` },
+      payload: {
+        url: 'https://example.com/hook-limit.json',
+        events: '*',
+      },
+    });
+    expect(res.statusCode).toBe(429);
+    expect(res.json().error).toBe('webhook_limit_reached');
+    expect(res.json().count).toBe(20);
+  });
+});
