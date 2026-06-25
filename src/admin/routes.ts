@@ -433,7 +433,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
               ${verifyBtn}
               <a class="btn secondary" href="/memories/${m.id}/edit?mind=${mind.id}">${t(lang, 'common.edit')}</a>
               <form method="POST" action="/memories/${m.id}/delete?mind=${mind.id}" style="display:inline"
-                    onsubmit="return confirm(${JSON.stringify(t(lang, 'mem.delete_confirm'))})">
+                    data-confirm="${escapeHtml(t(lang, 'mem.delete_confirm'))}" onsubmit="return confirm(this.dataset.confirm)">
                 <button type="submit" class="danger">${t(lang, 'mem.del_button')}</button>
               </form>
             </div>
@@ -575,9 +575,8 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
         actor: 'human',
       });
     }
-    // Redirect back to wherever the user came from (memories list or verify queue)
-    const referer = req.headers.referer || `/memories?mind=${mindId}`;
-    return reply.redirect(referer, 303);
+    // Redirect back to a safe default (Referer is attacker-controlled — never trust it)
+    return reply.redirect(`/memories?mind=${mindId}`, 303);
   });
 
   // POST /memories/:id/unverify — revoke human verification
@@ -596,8 +595,8 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
         actor: 'human',
       });
     }
-    const referer = req.headers.referer || `/memories?mind=${mindId}`;
-    return reply.redirect(referer, 303);
+    // Redirect back to a safe default (Referer is attacker-controlled — never trust it)
+    return reply.redirect(`/memories?mind=${mindId}`, 303);
   });
 
   // ===================================================================
@@ -680,7 +679,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
                 <button type="submit" style="font-size:0.78em;padding:4px 10px;background:var(--acc2);color:#0a0c10;font-weight:600">✓ ${t(lang, 'mem.verify')}</button>
               </form>
               <form method="POST" action="/memories/${m.id}/delete?mind=${m.mind_id}" style="display:inline"
-                    onsubmit="return confirm(${JSON.stringify(t(lang, 'mem.delete_confirm'))})">
+                    data-confirm="${escapeHtml(t(lang, 'mem.delete_confirm'))}" onsubmit="return confirm(this.dataset.confirm)">
                 <button type="submit" class="danger" style="font-size:0.78em;padding:4px 10px">${t(lang, 'common.delete')}</button>
               </form>
             </div>
@@ -793,7 +792,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
             <div style="display:flex;gap:8px">
               <a class="btn secondary" href="/memories?mind=${m.id}">${t(lang, 'minds.browse_memories')}</a>
               <a class="btn secondary" href="/minds/${m.id}/key">${t(lang, 'dash.show_key')}</a>
-              <form method="POST" action="/minds/${m.id}/delete" onsubmit="return confirm(${JSON.stringify(t(lang, 'minds.delete_confirm_short'))})">
+              <form method="POST" action="/minds/${m.id}/delete" data-confirm="${escapeHtml(t(lang, 'minds.delete_confirm_short'))}" onsubmit="return confirm(this.dataset.confirm)">
                 <button type="submit" class="danger">${t(lang, 'common.delete')}</button>
               </form>
             </div>
@@ -846,7 +845,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
       <div class="card err" style="border-color:var(--err)">
         <h2>⚠️ ${t(lang, 'settings.danger_zone')}</h2>
         <p>${t(lang, 'settings.delete_account_desc')}</p>
-        <form method="POST" action="/settings/delete-account" style="max-width:400px;margin-top:12px" onsubmit="return confirm(${JSON.stringify(t(lang, 'settings.delete_account_confirm'))})">
+        <form method="POST" action="/settings/delete-account" style="max-width:400px;margin-top:12px" data-confirm="${escapeHtml(t(lang, 'settings.delete_account_confirm'))}" onsubmit="return confirm(this.dataset.confirm)">
           <p><label for="a11y-settings.delete-account-passwo-2">${t(lang, 'settings.delete_account_password')}</label><input id="a11y-settings.delete-account-passwo-2" type="password" name="password" required></p>
           <p><label for="a11y-settings.delete-account-confir-2">${t(lang, 'settings.delete_account_confirm')}</label><input id="a11y-settings.delete-account-confir-2" type="text" name="confirm_text" required pattern="DELETE" placeholder="DELETE"></p>
           <button type="submit" class="danger">${t(lang, 'settings.delete_account_btn')}</button>
@@ -999,7 +998,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
               ${tk.status !== 'done' && tk.status !== 'cancelled' ? `<form method="POST" action="/tasks/${tk.id}/status?mind=${tk.mind_id}" style="display:inline"><input type="hidden" name="status" value="cancelled"><button type="submit" class="btn secondary">${t(lang, 'tasks.cancel')}</button></form>` : ''}
               ${tk.status === 'done' || tk.status === 'cancelled' ? `<form method="POST" action="/tasks/${tk.id}/status?mind=${tk.mind_id}" style="display:inline"><input type="hidden" name="status" value="pending"><button type="submit" class="btn secondary">${t(lang, 'tasks.reopen')}</button></form>` : ''}
               <a class="btn secondary" href="/tasks/${tk.id}/edit?mind=${tk.mind_id}">${t(lang, 'common.edit')}</a>
-              <form method="POST" action="/tasks/${tk.id}/delete?mind=${tk.mind_id}" style="display:inline" onsubmit="return confirm(${JSON.stringify(t(lang, 'tasks.delete_confirm'))})">
+              <form method="POST" action="/tasks/${tk.id}/delete?mind=${tk.mind_id}" style="display:inline" data-confirm="${escapeHtml(t(lang, 'tasks.delete_confirm'))}" onsubmit="return confirm(this.dataset.confirm)">
                 <button type="submit" class="danger">${t(lang, 'tasks.del_button')}</button>
               </form>
             </div>
@@ -1297,7 +1296,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
             <div style="display:flex;gap:4px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end">
               <a class="btn secondary" href="/admin/scripts/${encodeURIComponent(s.name)}/edit">${t(lang, 'common.edit')}</a>
               <a class="btn secondary" href="/admin/scripts/${encodeURIComponent(s.name)}/view">${t(lang, 'comp.view')}</a>
-              <form method="POST" action="/admin/scripts/${encodeURIComponent(s.name)}/delete" style="display:inline" onsubmit="return confirm(${JSON.stringify(t(lang, 'scripts.delete_confirm'))})">
+              <form method="POST" action="/admin/scripts/${encodeURIComponent(s.name)}/delete" style="display:inline" data-confirm="${escapeHtml(t(lang, 'scripts.delete_confirm'))}" onsubmit="return confirm(this.dataset.confirm)">
                 <button type="submit" class="danger">${t(lang, 'scripts.del_button')}</button>
               </form>
             </div>
@@ -1462,10 +1461,55 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
     if (!/^[a-zA-Z0-9._-]+$/.test(name)) return reply.redirect('/admin/scripts/import', 303);
     const language = ['bash', 'python', 'text'].includes(body.language) ? body.language : 'bash';
 
+    // Security: validate URL to prevent SSRF (same protections as webhooks)
+    let parsedUrl: URL;
     try {
-      const resp = await fetch(body.url);
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      const content = await resp.text();
+      parsedUrl = new URL(body.url);
+    } catch {
+      return reply.type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${t(lang, 'scripts.invalid_url')}</div><p><a class="btn" href="/admin/scripts/import">${t(lang, 'scripts.try_again')}</a></p>`, userId, lang));
+    }
+    if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+      return reply.type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${t(lang, 'scripts.only_http_https')}</div><p><a class="btn" href="/admin/scripts/import">${t(lang, 'scripts.try_again')}</a></p>`, userId, lang));
+    }
+    const hostname = parsedUrl.hostname.toLowerCase();
+    const isPrivate =
+      hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '0.0.0.0' ||
+      hostname === '::1' || hostname === '169.254.169.254' || hostname === '[::1]' ||
+      hostname === '[::ffff:127.0.0.1]' || hostname === '[::ffff:7f00:1]' ||
+      hostname.endsWith('.local') || hostname.endsWith('.internal') ||
+      hostname.startsWith('10.') || hostname.startsWith('192.168.') ||
+      (hostname.startsWith('172.') && parseInt(hostname.split('.')[1], 10) >= 16 && parseInt(hostname.split('.')[1], 10) <= 31) ||
+      /^0x[0-9a-f]{1,8}$/i.test(hostname) || /^\d{1,10}$/.test(hostname);
+    if (isPrivate) {
+      return reply.type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${t(lang, 'scripts.no_private_ips')}</div><p><a class="btn" href="/admin/scripts/import">${t(lang, 'scripts.try_again')}</a></p>`, userId, lang));
+    }
+
+    try {
+      // Security: use redirect: 'manual' to prevent redirect-based SSRF
+      const resp = await fetch(body.url, { redirect: 'manual' });
+      // Handle redirect: follow one level only if target is public
+      if (resp.status >= 300 && resp.status < 400) {
+        const location = resp.headers.get('location');
+        if (location) {
+          const redirectUrl = new URL(location, body.url).href;
+          const rh = new URL(redirectUrl).hostname.toLowerCase();
+          const rPrivate =
+            rh === 'localhost' || rh === '127.0.0.1' || rh === '0.0.0.0' ||
+            rh === '::1' || rh === '169.254.169.254' || rh === '[::1]' ||
+            rh.endsWith('.local') || rh.endsWith('.internal') ||
+            rh.startsWith('10.') || rh.startsWith('192.168.') ||
+            (rh.startsWith('172.') && parseInt(rh.split('.')[1], 10) >= 16 && parseInt(rh.split('.')[1], 10) <= 31);
+          if (rPrivate) throw new Error('Redirect to private IP blocked');
+          const redir = await fetch(redirectUrl, { redirect: 'manual' });
+          if (!redir.ok) throw new Error(`HTTP ${redir.status}`);
+          var content = await redir.text();
+        } else {
+          throw new Error(`HTTP ${resp.status}`);
+        }
+      } else {
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        var content = await resp.text();
+      }
       if (content.length > 1024 * 1024) throw new Error(t(lang, 'scripts.too_large'));
       const now = Math.floor(Date.now() / 1000);
       // Upsert
@@ -1573,10 +1617,10 @@ python install.py --synapse ${proto}://${host} --code ${escapeHtml(installCode)}
             </div>
             <div style="display:flex;gap:4px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end">
               <a class="btn secondary" href="/computers/${c.id}/view">${t(lang, 'comp.view')}</a>
-              ${!c.disabled ? `<form method="POST" action="/computers/${c.id}/disable-ui" style="display:inline" onsubmit="return confirm(${JSON.stringify(t(lang, 'comp.disable_confirm'))})">
+              ${!c.disabled ? `<form method="POST" action="/computers/${c.id}/disable-ui" style="display:inline" data-confirm="${escapeHtml(t(lang, 'comp.disable_confirm'))}" onsubmit="return confirm(this.dataset.confirm)">
                 <button type="submit" class="btn secondary">${t(lang, 'comp.disable')}</button>
               </form>` : ''}
-              <form method="POST" action="/computers/${c.id}/delete-ui" style="display:inline" onsubmit="return confirm(${JSON.stringify(t(lang, 'comp.delete_confirm'))})">
+              <form method="POST" action="/computers/${c.id}/delete-ui" style="display:inline" data-confirm="${escapeHtml(t(lang, 'comp.delete_confirm'))}" onsubmit="return confirm(this.dataset.confirm)">
                 <button type="submit" class="danger">${t(lang, 'common.delete')}</button>
               </form>
             </div>

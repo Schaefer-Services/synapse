@@ -171,10 +171,10 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
             <a class="btn secondary" href="/admin/panel/impersonate/${encodeURIComponent(u.id)}" title="Log in as this user">🕵️ Impersonate</a>
             ${u.disabled === 1
               ? `<form method="POST" action="/admin/panel/users/${encodeURIComponent(u.id)}/enable" style="display:inline"><button type="submit" class="btn secondary">Enable</button></form>`
-              : `<form method="POST" action="/admin/panel/users/${encodeURIComponent(u.id)}/disable" style="display:inline" onsubmit="return confirm('Disable user ${escapeHtml(u.email)}? They will be logged out immediately.')"><button type="submit" class="btn secondary">Disable</button></form>`
+              : `<form method="POST" action="/admin/panel/users/${encodeURIComponent(u.id)}/disable" style="display:inline" data-email="${escapeHtml(u.email)}" onsubmit="return confirm('Disable user ' + this.dataset.email + '? They will be logged out immediately.')"><button type="submit" class="btn secondary">Disable</button></form>`
             }
             ${!isSelf
-              ? `<form method="POST" action="/admin/panel/users/${encodeURIComponent(u.id)}/delete" style="display:inline" onsubmit="return confirm('PERMANENTLY DELETE user ${escapeHtml(u.email)} and ALL their data? This cannot be undone.')"><button type="submit" class="danger">Delete</button></form>`
+              ? `<form method="POST" action="/admin/panel/users/${encodeURIComponent(u.id)}/delete" style="display:inline" data-email="${escapeHtml(u.email)}" onsubmit="return confirm('PERMANENTLY DELETE user ' + this.dataset.email + ' and ALL their data? This cannot be undone.')"><button type="submit" class="danger">Delete</button></form>`
               : '<span class="muted" style="font-size:0.75em">(self)</span>'
             }
           </td>
@@ -530,6 +530,7 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
     reply.setCookie(ADMIN_IMPERSONATE_COOKIE, adminUserId, {
       path: '/',
       httpOnly: true,
+      secure: process.env.NODE_ENV !== 'test',
       sameSite: 'lax',
       maxAge: SESSION_TTL,
     });
@@ -538,6 +539,7 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
     reply.setCookie(SESSION_COOKIE, newToken, {
       path: '/',
       httpOnly: true,
+      secure: process.env.NODE_ENV !== 'test',
       sameSite: 'lax',
       maxAge: SESSION_TTL,
     });
@@ -573,6 +575,7 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
     reply.setCookie(SESSION_COOKIE, adminToken, {
       path: '/',
       httpOnly: true,
+      secure: process.env.NODE_ENV !== 'test',
       sameSite: 'lax',
       maxAge: SESSION_TTL,
     });

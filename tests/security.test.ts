@@ -234,3 +234,116 @@ async function buildTestApp(): Promise<FastifyInstance> {
   await app.register(userRoutes);
   return app;
 }
+
+describe('Security: Registration Error Info Disclosure (L-8)', () => {
+  it('registration failure returns generic message (no internal error leak)', async () => {
+    const app = await buildTestApp();
+    const res = await app.inject({
+      method: 'POST',
+      url: '/register',
+      headers: { 'content-type': 'application/json' },
+      payload: { email: 'info-disclosure@test.com', password: 'password123' },
+    });
+    // First registration should succeed
+    expect(res.statusCode).toBe(200);
+    // Second registration triggers UNIQUE constraint → returns generic 200 (not 409)
+    const res2 = await app.inject({
+      method: 'POST',
+      url: '/register',
+      headers: { 'content-type': 'application/json' },
+      payload: { email: 'info-disclosure@test.com', password: 'different' },
+    });
+    expect(res2.statusCode).toBe(200);
+    expect(res2.json().error).toBeUndefined();
+    expect(res2.json().message).toBeDefined();
+    // The message should NOT contain SQLite internals
+    expect(res2.json().message).not.toContain('UNIQUE');
+    expect(res2.json().message).not.toContain('SQLITE');
+    expect(res2.json().message).not.toContain('constraint');
+  });
+});
+
+describe('Security: Webhook SSRF Redirect Protection (H-6)', () => {
+  it('webhookSafeFetch function exists and uses redirect:manual', async () => {
+    // Verify the function is in the source by importing the module
+    // The webhook module initializes DB on import, so we just check source
+    const fs = await import('node:fs');
+    const source = fs.readFileSync('src/routes/webhooks.ts', 'utf-8');
+    expect(source).toContain('webhookSafeFetch');
+    expect(source).toContain("redirect: 'manual'");
+    expect(source).toContain('isWebhookUrlAllowed(redirectUrl)');
+  });
+});
+
+describe('Security: Script Import URL SSRF Protection (H-7)', () => {
+  it('script import validates URLs and blocks private IPs', async () => {
+    const fs = await import('node:fs');
+    const source = fs.readFileSync('src/admin/routes.ts', 'utf-8');
+    // Verify SSRF protection exists in script import endpoint
+    expect(source).toContain('isPrivate');
+    expect(source).toContain('169.254.169.254');
+    expect(source).toContain("redirect: 'manual'");
+    expect(source).toContain('Redirect to private IP blocked');
+  });
+});
+
+describe('Security: Admin Confirm Dialog XSS Fix (M-12)', () => {
+  it('user email confirm dialogs use data-email attribute (safe pattern)', async () => {
+    const fs = await import('node:fs');
+    const source = fs.readFileSync('src/admin/admin-routes.ts', 'utf-8');
+    // Verify onsubmit handlers use data-email + this.dataset.email (safe: no HTML attr or JS literal injection)
+    const disableLine = source.match(/onsubmit="return confirm\('Disable user '[^"]+"/);
+    expect(disableLine).not.toBeNull();
+    expect(disableLine![0]).toContain('this.dataset.email');
+    expect(disableLine![0]).not.toContain('JSON.stringify');
+    expect(disableLine![0]).not.toContain('${u.email}');
+
+    const deleteLine = source.match(/onsubmit="return confirm\('PERMANENTLY DELETE user '[^"]+"/);
+    expect(deleteLine).not.toBeNull();
+    expect(deleteLine![0]).toContain('this.dataset.email');
+    expect(deleteLine![0]).not.toContain('JSON.stringify');
+    expect(deleteLine![0]).not.toContain('${u.email}');
+
+    // Verify data-email attributes exist
+    expect(source).toContain('data-email="${escapeHtml(u.email)}"');
+  });
+
+  it('all onsubmit confirm dialogs in admin routes use data-confirm pattern', async () => {
+    const fs = await import('node:fs');
+    const source = fs.readFileSync('src/admin/routes.ts', 'utf-8');
+    // No onsubmit should contain JSON.stringify (unsafe in HTML attribute context)
+    expect(source).not.toMatch(/onsubmit="[^"]*JSON\.stringify/);
+    // All confirm onsubmit handlers should use data-confirm
+    const confirmHandlers = source.match(/onsubmit="return confirm\([^)]+\)"/g) || [];
+    expect(confirmHandlers.length).toBeGreaterThan(0);
+    for (const handler of confirmHandlers) {
+      expect(handler).toContain('this.dataset.confirm');
+    }
+    // Corresponding data-confirm attributes should exist
+    expect(source).toContain('data-confirm="');
+  });
+});
+
+describe('Security: Referer-based Open Redirect Fix (M-13)', () => {
+  it('verify/unverify endpoints use safe redirect instead of Referer header', async () => {
+    const fs = await import('node:fs');
+    const source = fs.readFileSync('src/admin/routes.ts', 'utf-8');
+    // The entire file should not contain req.headers.referer (it was removed)
+    expect(source).not.toContain('req.headers.referer');
+    // Verify redirect targets are safe (relative paths, not Referer)
+    const redirectLines = source.split('\n').filter(l => l.includes('reply.redirect') && l.includes('/memories?mind='));
+    expect(redirectLines.length).toBeGreaterThanOrEqual(2); // verify + unverify
+  });
+});
+
+describe('Security: Impersonation Cookie Secure Flag (L-7)', () => {
+  it('impersonation cookies include secure flag (conditional on NODE_ENV)', async () => {
+    const fs = await import('node:fs');
+    const source = fs.readFileSync('src/admin/admin-routes.ts', 'utf-8');
+    // All setCookie calls in the impersonation section should have secure flag
+    // Find the impersonation cookie setCookie
+    const impersonateSection = source.match(/ADMIN_IMPERSONATE_COOKIE[\s\S]*?setCookie[\s\S]*?maxAge: SESSION_TTL[\s\S]*?\}/);
+    expect(impersonateSection).not.toBeNull();
+    expect(impersonateSection![0]).toContain("secure: process.env.NODE_ENV !== 'test'");
+  });
+});

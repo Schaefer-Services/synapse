@@ -122,8 +122,9 @@ describe('Auth: /register, /login, /logout', () => {
       headers: { 'content-type': 'application/json' },
       payload: { email: 'dup@example.com', password: 'password2' },
     });
-    expect(res.statusCode).toBe(409);
-    expect(res.json().error).toBe('email_exists');
+    // After Cycle D Iter 2 fix: duplicate registration returns 200 (prevents user enumeration)
+    expect(res.statusCode).toBe(200);
+    expect(res.json().status).toBe('registered');
   });
 
   it('rejects invalid email', async () => {

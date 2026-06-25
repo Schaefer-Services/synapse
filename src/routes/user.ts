@@ -55,7 +55,7 @@ export default async function (app: FastifyInstance) {
         // Security: return same generic error as other failures to prevent user enumeration
         return reply.code(200).send({ status: 'registered', message: 'If the email was not registered, an account has been created. Please check your email.' });
       }
-      return reply.code(500).send({ error: 'register_failed', message: e.message });
+      return reply.code(500).send({ error: 'register_failed', message: 'Registration failed. Please try again.' });
     }
   });
 

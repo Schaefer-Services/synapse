@@ -172,6 +172,25 @@ async function processPendingCalls(): Promise<void> {
   processorRunning = false;
 }
 
+/** SSRF-safe fetch for webhook dispatch: blocks redirect chains to internal IPs. */
+async function webhookSafeFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  // Use redirect: 'manual' to prevent following 302s to internal IPs
+  const res = await fetch(url, { ...init, redirect: 'manual' });
+  // If the response is a redirect (3xx), check the Location header
+  if (res.status >= 300 && res.status < 400) {
+    const location = res.headers.get('location');
+    if (location) {
+      const redirectUrl = new URL(location, url).href;
+      if (!isWebhookUrlAllowed(redirectUrl)) {
+        throw new Error('SSRF: webhook redirect to disallowed URL blocked');
+      }
+      // Follow the redirect manually (one level only — no open redirect chains)
+      return fetch(redirectUrl, { ...init, redirect: 'manual' });
+    }
+  }
+  return res;
+}
+
 /** Call a single webhook URL with the event payload. Retries on transient failures. */
 async function callWebhook(call: PendingCall): Promise<void> {
   const body = JSON.stringify({
@@ -198,7 +217,7 @@ async function callWebhook(call: PendingCall): Promise<void> {
 
   for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
     try {
-      const res = await fetch(call.url, {
+      const res = await webhookSafeFetch(call.url, {
         method: 'POST',
         headers,
         body,
