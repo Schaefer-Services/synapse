@@ -595,6 +595,7 @@ const en: Dict = {
   'admin.panel.import.imported_prefix': 'Imported',
   'admin.panel.minds.import_owner_placeholder': 'UUID of the target user',
   'common.skip_to_content': 'Skip to main content',
+  'mindkey.system_prompt': 'You have an external memory at https://synapse.schaefer.zone.\nUse this Mind Key as Bearer token: {mind_key}\n\nAt the START of every session, call:\n  GET /memory/recall  (returns all memories as readable text)\n\nWhen you learn something new, call:\n  POST /memory  (store a new memory)\n\nTo search your memories:\n  GET /memory/search?q=keyword',
 };
 
 // German translations
@@ -1115,6 +1116,7 @@ const de: Dict = {
   'admin.panel.import.imported_prefix': 'Importiert',
   'admin.panel.minds.import_owner_placeholder': 'UUID des Zielbenutzers',
   'common.skip_to_content': 'Zum Hauptinhalt springen',
+  'mindkey.system_prompt': 'Du hast ein externes Gedächtnis unter https://synapse.schaefer.zone.\nVerwende diesen Mind Key als Bearer-Token: {mind_key}\n\nZU BEGINN jeder Session rufe auf:\n  GET /memory/recall  (gibt alle Erinnerungen als lesbaren Text zurück)\n\nWenn du etwas Neues lernst, rufe auf:\n  POST /memory  (speichere eine neue Erinnerung)\n\nUm deine Erinnerungen zu durchsuchen:\n  GET /memory/search?q=keyword',
 };
 
 // Chinese (Simplified)
@@ -1635,6 +1637,7 @@ const zh: Dict = {
   'admin.panel.import.imported_prefix': '已导入',
   'admin.panel.minds.import_owner_placeholder': '目标用户的 UUID',
   'common.skip_to_content': '跳到主要内容',
+  'mindkey.system_prompt': '你有一个外部记忆库，地址是 https://synapse.schaefer.zone。\n使用此 Mind Key 作为 Bearer 令牌：{mind_key}\n\n在每次会话开始时，调用：\n  GET /memory/recall  （返回所有记忆的 readable text）\n\n当你学到新东西时，调用：\n  POST /memory  （存储新记忆）\n\n搜索你的记忆：\n  GET /memory/search?q=keyword',
 };
 
 // For all other languages, fall back to English with _name/_native set
@@ -2179,6 +2182,7 @@ const hi: Dict = {
   'auth.no_account': 'Don\'t have an account? Register',
   'verify.all_caught_up_body': 'Your LLM\'s claims have all been confirmed. Nothing pending.',
   'verify.contradictions_intro': 'These memories share the same key but have different content within the time window.',
+  'mindkey.system_prompt': 'You have an external memory at https://synapse.schaefer.zone.\nUse this Mind Key as Bearer token: {mind_key}\n\nAt the START of every session, call:\n  GET /memory/recall  (returns all memories as readable text)\n\nWhen you learn something new, call:\n  POST /memory  (store a new memory)\n\nTo search your memories:\n  GET /memory/search?q=keyword',
 };
 
 const es: Dict = {
@@ -2718,6 +2722,7 @@ const es: Dict = {
   'auth.no_account': 'Don\'t have an account? Register',
   'verify.all_caught_up_body': 'Your LLM\'s claims have all been confirmed. Nothing pending.',
   'verify.contradictions_intro': 'These memories share the same key but have different content within the time window.',
+  'mindkey.system_prompt': 'You have an external memory at https://synapse.schaefer.zone.\nUse this Mind Key as Bearer token: {mind_key}\n\nAt the START of every session, call:\n  GET /memory/recall  (returns all memories as readable text)\n\nWhen you learn something new, call:\n  POST /memory  (store a new memory)\n\nTo search your memories:\n  GET /memory/search?q=keyword',
 };
 
 // French translations
@@ -3258,6 +3263,7 @@ const fr: Dict = {
   'auth.no_account': 'Don\'t have an account? Register',
   'verify.all_caught_up_body': 'Your LLM\'s claims have all been confirmed. Nothing pending.',
   'verify.contradictions_intro': 'These memories share the same key but have different content within the time window.',
+  'mindkey.system_prompt': 'You have an external memory at https://synapse.schaefer.zone.\nUse this Mind Key as Bearer token: {mind_key}\n\nAt the START of every session, call:\n  GET /memory/recall  (returns all memories as readable text)\n\nWhen you learn something new, call:\n  POST /memory  (store a new memory)\n\nTo search your memories:\n  GET /memory/search?q=keyword',
 };
 
 const ar: Dict = {
@@ -3797,6 +3803,7 @@ const ar: Dict = {
   'auth.no_account': 'Don\'t have an account? Register',
   'verify.all_caught_up_body': 'Your LLM\'s claims have all been confirmed. Nothing pending.',
   'verify.contradictions_intro': 'These memories share the same key but have different content within the time window.',
+  'mindkey.system_prompt': 'You have an external memory at https://synapse.schaefer.zone.\nUse this Mind Key as Bearer token: {mind_key}\n\nAt the START of every session, call:\n  GET /memory/recall  (returns all memories as readable text)\n\nWhen you learn something new, call:\n  POST /memory  (store a new memory)\n\nTo search your memories:\n  GET /memory/search?q=keyword',
 };
 
 const pt: Dict = {
@@ -4336,6 +4343,7 @@ const pt: Dict = {
   'auth.no_account': 'Don\'t have an account? Register',
   'verify.all_caught_up_body': 'Your LLM\'s claims have all been confirmed. Nothing pending.',
   'verify.contradictions_intro': 'These memories share the same key but have different content within the time window.',
+  'mindkey.system_prompt': 'You have an external memory at https://synapse.schaefer.zone.\nUse this Mind Key as Bearer token: {mind_key}\n\nAt the START of every session, call:\n  GET /memory/recall  (returns all memories as readable text)\n\nWhen you learn something new, call:\n  POST /memory  (store a new memory)\n\nTo search your memories:\n  GET /memory/search?q=keyword',
 };
 
 const ru: Dict = {
@@ -4875,6 +4883,7 @@ const ru: Dict = {
   'auth.no_account': 'Don\'t have an account? Register',
   'verify.all_caught_up_body': 'Your LLM\'s claims have all been confirmed. Nothing pending.',
   'verify.contradictions_intro': 'These memories share the same key but have different content within the time window.',
+  'mindkey.system_prompt': 'You have an external memory at https://synapse.schaefer.zone.\nUse this Mind Key as Bearer token: {mind_key}\n\nAt the START of every session, call:\n  GET /memory/recall  (returns all memories as readable text)\n\nWhen you learn something new, call:\n  POST /memory  (store a new memory)\n\nTo search your memories:\n  GET /memory/search?q=keyword',
 };
 
 const ja: Dict = {
@@ -5414,6 +5423,7 @@ const ja: Dict = {
   'auth.no_account': 'Don\'t have an account? Register',
   'verify.all_caught_up_body': 'Your LLM\'s claims have all been confirmed. Nothing pending.',
   'verify.contradictions_intro': 'These memories share the same key but have different content within the time window.',
+  'mindkey.system_prompt': 'You have an external memory at https://synapse.schaefer.zone.\nUse this Mind Key as Bearer token: {mind_key}\n\nAt the START of every session, call:\n  GET /memory/recall  (returns all memories as readable text)\n\nWhen you learn something new, call:\n  POST /memory  (store a new memory)\n\nTo search your memories:\n  GET /memory/search?q=keyword',
 };
 
 const it: Dict = {
@@ -5953,6 +5963,7 @@ const it: Dict = {
   'auth.no_account': 'Don\'t have an account? Register',
   'verify.all_caught_up_body': 'Your LLM\'s claims have all been confirmed. Nothing pending.',
   'verify.contradictions_intro': 'These memories share the same key but have different content within the time window.',
+  'mindkey.system_prompt': 'You have an external memory at https://synapse.schaefer.zone.\nUse this Mind Key as Bearer token: {mind_key}\n\nAt the START of every session, call:\n  GET /memory/recall  (returns all memories as readable text)\n\nWhen you learn something new, call:\n  POST /memory  (store a new memory)\n\nTo search your memories:\n  GET /memory/search?q=keyword',
 };
 
 const ko: Dict = {
@@ -6492,6 +6503,7 @@ const ko: Dict = {
   'auth.no_account': 'Don\'t have an account? Register',
   'verify.all_caught_up_body': 'Your LLM\'s claims have all been confirmed. Nothing pending.',
   'verify.contradictions_intro': 'These memories share the same key but have different content within the time window.',
+  'mindkey.system_prompt': 'You have an external memory at https://synapse.schaefer.zone.\nUse this Mind Key as Bearer token: {mind_key}\n\nAt the START of every session, call:\n  GET /memory/recall  (returns all memories as readable text)\n\nWhen you learn something new, call:\n  POST /memory  (store a new memory)\n\nTo search your memories:\n  GET /memory/search?q=keyword',
 };
 
 const nl: Dict = {
@@ -7031,6 +7043,7 @@ const nl: Dict = {
   'auth.no_account': 'Don\'t have an account? Register',
   'verify.all_caught_up_body': 'Your LLM\'s claims have all been confirmed. Nothing pending.',
   'verify.contradictions_intro': 'These memories share the same key but have different content within the time window.',
+  'mindkey.system_prompt': 'You have an external memory at https://synapse.schaefer.zone.\nUse this Mind Key as Bearer token: {mind_key}\n\nAt the START of every session, call:\n  GET /memory/recall  (returns all memories as readable text)\n\nWhen you learn something new, call:\n  POST /memory  (store a new memory)\n\nTo search your memories:\n  GET /memory/search?q=keyword',
 };
 
 const pl: Dict = {
@@ -7570,6 +7583,7 @@ const pl: Dict = {
   'auth.no_account': 'Don\'t have an account? Register',
   'verify.all_caught_up_body': 'Your LLM\'s claims have all been confirmed. Nothing pending.',
   'verify.contradictions_intro': 'These memories share the same key but have different content within the time window.',
+  'mindkey.system_prompt': 'You have an external memory at https://synapse.schaefer.zone.\nUse this Mind Key as Bearer token: {mind_key}\n\nAt the START of every session, call:\n  GET /memory/recall  (returns all memories as readable text)\n\nWhen you learn something new, call:\n  POST /memory  (store a new memory)\n\nTo search your memories:\n  GET /memory/search?q=keyword',
 };
 
 const tr: Dict = {
@@ -8109,6 +8123,7 @@ const tr: Dict = {
   'auth.no_account': 'Don\'t have an account? Register',
   'verify.all_caught_up_body': 'Your LLM\'s claims have all been confirmed. Nothing pending.',
   'verify.contradictions_intro': 'These memories share the same key but have different content within the time window.',
+  'mindkey.system_prompt': 'You have an external memory at https://synapse.schaefer.zone.\nUse this Mind Key as Bearer token: {mind_key}\n\nAt the START of every session, call:\n  GET /memory/recall  (returns all memories as readable text)\n\nWhen you learn something new, call:\n  POST /memory  (store a new memory)\n\nTo search your memories:\n  GET /memory/search?q=keyword',
 };
 
 const sv: Dict = {
@@ -8648,6 +8663,7 @@ const sv: Dict = {
   'auth.no_account': 'Don\'t have an account? Register',
   'verify.all_caught_up_body': 'Your LLM\'s claims have all been confirmed. Nothing pending.',
   'verify.contradictions_intro': 'These memories share the same key but have different content within the time window.',
+  'mindkey.system_prompt': 'You have an external memory at https://synapse.schaefer.zone.\nUse this Mind Key as Bearer token: {mind_key}\n\nAt the START of every session, call:\n  GET /memory/recall  (returns all memories as readable text)\n\nWhen you learn something new, call:\n  POST /memory  (store a new memory)\n\nTo search your memories:\n  GET /memory/search?q=keyword',
 };
 
 // Vietnamese translations
@@ -9188,6 +9204,7 @@ const vi: Dict = {
   'auth.no_account': 'Don\'t have an account? Register',
   'verify.all_caught_up_body': 'Your LLM\'s claims have all been confirmed. Nothing pending.',
   'verify.contradictions_intro': 'These memories share the same key but have different content within the time window.',
+  'mindkey.system_prompt': 'You have an external memory at https://synapse.schaefer.zone.\nUse this Mind Key as Bearer token: {mind_key}\n\nAt the START of every session, call:\n  GET /memory/recall  (returns all memories as readable text)\n\nWhen you learn something new, call:\n  POST /memory  (store a new memory)\n\nTo search your memories:\n  GET /memory/search?q=keyword',
 };
 
 const th: Dict = {
@@ -9727,6 +9744,7 @@ const th: Dict = {
   'auth.no_account': 'Don\'t have an account? Register',
   'verify.all_caught_up_body': 'Your LLM\'s claims have all been confirmed. Nothing pending.',
   'verify.contradictions_intro': 'These memories share the same key but have different content within the time window.',
+  'mindkey.system_prompt': 'You have an external memory at https://synapse.schaefer.zone.\nUse this Mind Key as Bearer token: {mind_key}\n\nAt the START of every session, call:\n  GET /memory/recall  (returns all memories as readable text)\n\nWhen you learn something new, call:\n  POST /memory  (store a new memory)\n\nTo search your memories:\n  GET /memory/search?q=keyword',
 };
 
 const id: Dict = {
@@ -10266,6 +10284,7 @@ const id: Dict = {
   'auth.no_account': 'Don\'t have an account? Register',
   'verify.all_caught_up_body': 'Your LLM\'s claims have all been confirmed. Nothing pending.',
   'verify.contradictions_intro': 'These memories share the same key but have different content within the time window.',
+  'mindkey.system_prompt': 'You have an external memory at https://synapse.schaefer.zone.\nUse this Mind Key as Bearer token: {mind_key}\n\nAt the START of every session, call:\n  GET /memory/recall  (returns all memories as readable text)\n\nWhen you learn something new, call:\n  POST /memory  (store a new memory)\n\nTo search your memories:\n  GET /memory/search?q=keyword',
 };
 
 const uk: Dict = {
@@ -10805,6 +10824,7 @@ const uk: Dict = {
   'auth.no_account': 'Don\'t have an account? Register',
   'verify.all_caught_up_body': 'Your LLM\'s claims have all been confirmed. Nothing pending.',
   'verify.contradictions_intro': 'These memories share the same key but have different content within the time window.',
+  'mindkey.system_prompt': 'You have an external memory at https://synapse.schaefer.zone.\nUse this Mind Key as Bearer token: {mind_key}\n\nAt the START of every session, call:\n  GET /memory/recall  (returns all memories as readable text)\n\nWhen you learn something new, call:\n  POST /memory  (store a new memory)\n\nTo search your memories:\n  GET /memory/search?q=keyword',
 };
 
 const TRANSLATIONS: Record<string, Dict> = { en, de, zh, hi, es, fr, ar, pt, ru, ja, it, ko, nl, pl, tr, sv, vi, th, id, uk };

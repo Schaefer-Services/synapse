@@ -316,18 +316,11 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
     const minds = listMinds(userId);
     const mind = minds.find(m => m.id === req.params.id);
     if (!mind) return reply.code(404).type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${t(lang, 'minds.not_found')}</div>`, userId, lang));
-    const systemPrompt = `You have an external memory at https://synapse.schaefer.zone.
-Use this Mind Key as Bearer token: ${mind.mind_key}
-
-At the START of every session, call:
-  GET /memory/recall  (returns all memories as readable text)
-
-When you learn something new, call:
-  POST /memory  (store a new memory)
-
-To search your memories:
-  GET /memory/search?q=keyword`;
-    return reply.type('text/html').send(shell('Mind Key', `
+    // The system prompt is fully i18n'd — the user gives it to their LLM,
+    // so it must be in the user's language to ensure the LLM responds in
+    // that language. The {mind_key} placeholder is replaced by t().
+    const systemPrompt = t(lang, 'mindkey.system_prompt', { mind_key: mind.mind_key });
+    return reply.type('text/html').send(shell(t(lang, 'mindkey.title', { name: mind.name }), `
       <h1>${t(lang, 'mindkey.title', { name: mind.name })}</h1>
       <div class="card ok">
         <p style="margin-top:0">${t(lang, 'mindkey.explain')}</p>
