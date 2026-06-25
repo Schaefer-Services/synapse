@@ -14,6 +14,40 @@ stages:
   - publish
   - deploy
 
+# =============================================================================
+# Test stage — runs unit/integration tests on every push.
+# Blocks deploy if tests fail (deploy:swarm needs test:node).
+# =============================================================================
+test:node:
+  stage: test
+  image: node:22-slim
+  tags:
+    - linux
+  needs: []  # don't wait for lint
+  before_script:
+    - apt-get update && apt-get install -y --no-install-recommends python3 make g++ && rm -rf /var/lib/apt/lists/*
+    - |
+      if [ -f package-lock.json ]; then
+        npm ci
+      else
+        npm install
+      fi
+  script:
+    - npm run build  # needed so tests can import compiled .js modules
+    - npm test
+  artifacts:
+    when: always
+    paths:
+      - tests/
+    expire_in: 7 days
+  coverage: '/All files\s*\|.*\|.*\|.*\|.*\|([0-9.]+)%/'
+  rules:
+    - if: $CI_COMMIT_BRANCH
+    - if: $CI_COMMIT_TAG
+
+# =============================================================================
+# Deploy — auto-deploy on main after build:docker + test:node succeed
+# =============================================================================
 deploy:swarm:
   stage: deploy
   image: alpine:latest
@@ -32,15 +66,50 @@ deploy:swarm:
     - ssh-keyscan vps1.schaefer.zone >> ~/.ssh/known_hosts 2>/dev/null
   script:
     - |
-      ssh root@vps1.schaefer.zone "
+      ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=10 root@vps1.schaefer.zone '
         set -e
+        echo "=== Pulling latest image ==="
         docker image pull registry.gitlab.com/schaefer-services/synapse:latest
+        echo "=== Updating service schaefer_memory-api ==="
         docker service update --force --image registry.gitlab.com/schaefer-services/synapse:latest schaefer_memory-api
-        sleep 10
-        curl -s -o /dev/null -w 'Health: %{http_code}' http://localhost:12800/health; echo '
-      "
+        echo "=== Waiting 20s for stabilization ==="
+        sleep 20
+        echo "=== Finding container ==="
+        CONTAINER_ID=$(docker ps -q -f "label=com.docker.swarm.service.name=schaefer_memory-api" | head -1)
+        if [ -z "$CONTAINER_ID" ]; then
+          echo "!!! No running container found"
+          docker service ps --no-trunc schaefer_memory-api --format "table {{.Name}}\t{{.Node}}\t{{.CurrentState}}\t{{.Error}}" | head -10
+          exit 1
+        fi
+        echo "Container: $CONTAINER_ID"
+        echo "=== Health check inside container (10 attempts) ==="
+        CODE=000
+        for i in 1 2 3 4 5 6 7 8 9 10; do
+          CODE=$(docker exec "$CONTAINER_ID" node -e "
+            fetch(\"http://localhost:12800/health\")
+              .then(r => r.ok ? r.json() : Promise.reject(new Error(\"HTTP \" + r.status)))
+              .then(d => { console.log(JSON.stringify(d)); process.exit(d.status === \"ok\" ? 0 : 1); })
+              .catch(e => { console.error(\"FETCH_ERR: \" + e.message); process.exit(2); });
+          " 2>&1 | tail -1 || echo "FAIL")
+          echo "Attempt $i: $CODE"
+          if echo "$CODE" | grep -q "\"status\":\"ok\""; then
+            echo "✅ Health check passed"
+            CODE=200
+            break
+          fi
+          sleep 6
+        done
+        if [ "$CODE" != "200" ]; then
+          echo "!!! Health check failed after 10 attempts"
+          docker service logs --tail 50 schaefer_memory-api 2>&1 | tail -30
+          exit 1
+        fi
+        echo "=== Service status ==="
+        docker service ls --filter name=schaefer_memory-api --format "table {{.Name}}\t{{.Image}}\t{{.Replicas}}\t{{.Ports}}"
+      '
   only:
     - main
   needs:
     - build:docker
+    - test:node
   allow_failure: true  # Deploy only works with VPS1_SSH_KEY CI variable
