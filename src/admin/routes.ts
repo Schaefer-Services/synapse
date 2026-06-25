@@ -81,19 +81,21 @@ export function shell(
   const nav = userId ? `
     <nav>
       <div class="brand">🧠 <span>${t(l, 'nav.brand')}</span></div>
-      <a href="/dashboard">${t(l, 'nav.dashboard')}</a>
-      <a href="/memories">${t(l, 'nav.memories')}</a>
-      <a href="/verify">${t(l, 'nav.verify')}</a>
-      <a href="/admin/minds">${t(l, 'nav.minds')}</a>
-      <a href="/tasks">${t(l, 'nav.tasks')}</a>
-      <a href="/audit">${t(l, 'nav.audit')}</a>
-      <a href="/computers">${t(l, 'nav.computers')}</a>
-      <a href="/admin/scripts">${t(l, 'nav.scripts')}</a>
-      <a href="/chat">${t(l, 'nav.chat')}</a>
-      <a href="/settings">${t(l, 'nav.settings')}</a>
-      ${adminLink}
-      ${langSelector}
-      <a href="/logout" style="color:var(--err)">${t(l, 'nav.logout')}</a>
+      <ul style="list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:2px;align-items:center">
+        <li><a href="/dashboard">${t(l, 'nav.dashboard')}</a></li>
+        <li><a href="/memories">${t(l, 'nav.memories')}</a></li>
+        <li><a href="/verify">${t(l, 'nav.verify')}</a></li>
+        <li><a href="/admin/minds">${t(l, 'nav.minds')}</a></li>
+        <li><a href="/tasks">${t(l, 'nav.tasks')}</a></li>
+        <li><a href="/audit">${t(l, 'nav.audit')}</a></li>
+        <li><a href="/computers">${t(l, 'nav.computers')}</a></li>
+        <li><a href="/admin/scripts">${t(l, 'nav.scripts')}</a></li>
+        <li><a href="/chat">${t(l, 'nav.chat')}</a></li>
+        <li><a href="/settings">${t(l, 'nav.settings')}</a></li>
+        ${adminLink ? `<li>${adminLink}</li>` : ''}
+        ${langSelector ? `<li>${langSelector}</li>` : ''}
+        <li><a href="/logout" style="color:var(--err)">${t(l, 'nav.logout')}</a></li>
+      </ul>
     </nav>` : '';
   const bannerHtml = banner ? `<div style="background:#4a3a1a;color:var(--warn);padding:10px 24px;border-bottom:1px solid #6a5a2a;font-weight:600;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">${banner}</div>` : '';
   return `<!doctype html>
@@ -397,9 +399,9 @@ To search your memories:
     return reply.type('text/html').send(shell(t(lang, 'mem.title'), `
       <h1>${t(lang, 'mem.title')}</h1>
       <form method="GET" action="/memories" style="display:flex;gap:10px;margin-bottom:16px">
-        <select name="mind" style="width:auto">${mindSelect}</select>
+        <select name="mind" style="width:auto" aria-label="${t(lang, 'tasks.mind_badge')}">${mindSelect}</select>
         <input type="text" name="q" placeholder="${t(lang, 'mem.search_placeholder')}" value="${escapeHtml(q || '')}" style="flex:1">
-        <select name="category" style="width:auto">
+        <select name="category" style="width:auto" aria-label="${t(lang, 'mem.category')}">
           <option value="">${t(lang, 'mem.all_categories')}</option>
           ${CATEGORIES.map(c => `<option value="${c}" ${category === c ? 'selected' : ''}>${c}</option>`).join('')}
         </select>
@@ -1022,8 +1024,8 @@ To search your memories:
         <div class="card" style="text-align:center"><strong style="color:#4ade80">${done}</strong><br><span class="muted" style="font-size:0.85em">${t(lang, 'tasks.done')}</span></div>
       </div>
       <form method="GET" action="/tasks" style="display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap">
-        <select name="mind" style="width:auto">${mindSelect}</select>
-        <select name="status" style="width:auto">
+        <select name="mind" style="width:auto" aria-label="${t(lang, 'tasks.mind_badge')}">${mindSelect}</select>
+        <select name="status" style="width:auto" aria-label="${t(lang, 'tasks.status')}">
           <option value="" ${!statusFilter ? 'selected' : ''}>${t(lang, 'tasks.filter_all')}</option>
           <option value="pending" ${statusFilter === 'pending' ? 'selected' : ''}>${t(lang, 'tasks.pending')}</option>
           <option value="in_progress" ${statusFilter === 'in_progress' ? 'selected' : ''}>${t(lang, 'tasks.in_progress')}</option>
