@@ -70,7 +70,7 @@ deploy:swarm:
         echo "=== Pulling latest image ==="
         docker image pull registry.gitlab.com/schaefer-services/synapse:latest
         echo "=== Updating service schaefer_memory-api ==="
-        docker service update --force --image registry.gitlab.com/schaefer-services/synapse:latest schaefer_memory-api
+        docker service update --force --update-order start-first --image registry.gitlab.com/schaefer-services/synapse:latest schaefer_memory-api
         echo "=== Waiting 20s for stabilization ==="
         sleep 20
         echo "=== Finding container ==="
