@@ -515,7 +515,7 @@ synapse.compact.compact(dry_run=True)
 
 # Sharing (v1.4.0, JWT required)
 synapse.sharing.share(mind_id, "user@example.com", acl="read")</code></pre>
-<p class="muted">Repo: <a href="https://gitlab.com/schaefer-services/synapse-sdk-py">gitlab.com/schaefer-services/synapse-sdk-py</a> · PyPI: <code>synapse-memory</code> · 50+ methods · Python 3.10+</p>
+<p class="muted">Repo: <a href="https://gitlab.com/schaefer-services/synapse-sdk-py">gitlab.com/schaefer-services/synapse-sdk-py</a> · PyPI: <code>synapse-memory-sdk</code> · 50+ methods · Python 3.10+</p>
 
 <h3>TypeScript / JavaScript SDK</h3>
 <pre><code>npm install synapse-memory</code></pre>
@@ -559,7 +559,7 @@ await synapse.compact.compact({ dryRun: true });
 
 // Sharing (v1.4.0, JWT required)
 await synapse.sharing.share(mindId, 'user@example.com', 'read');</code></pre>
-<p class="muted">Repo: <a href="https://gitlab.com/schaefer-services/synapse-sdk-js">gitlab.com/schaefer-services/synapse-sdk-js</a> · npm: <code>synapse-memory</code> · 50+ methods · Node 18+ · Full TypeScript types</p>
+<p class="muted">Repo: <a href="https://gitlab.com/schaefer-services/synapse-sdk-js">gitlab.com/schaefer-services/synapse-sdk-js</a> · npm: <code>synapse-memory-sdk</code> · 50+ methods · Node 18+ · Full TypeScript types</p>
 
 <hr>
 
@@ -604,7 +604,7 @@ URL: wss://synapse-mcp.schaefer.zone/ws?mind_key=YOUR_MIND_KEY</code></pre>
   <tr><td>User/Mind</td><td>register, login, minds_list, mind_create, mind_delete</td><td>5</td></tr>
   <tr><td>Utility</td><td>time, calc, random</td><td>3</td></tr>
 </table>
-<p class="muted">Repo: <a href="https://gitlab.com/schaefer-services/synapse-mcp">gitlab.com/schaefer-services/synapse-mcp</a> · npm: <code>synapse-mcp</code> · 3 transports (stdio, HTTP/SSE, WebSocket) · Multi-tenant · AutoSync push notifications</p>
+<p class="muted">Repo: <a href="https://gitlab.com/schaefer-services/synapse-mcp">gitlab.com/schaefer-services/synapse-mcp</a> · npm: <code>synapse-mcp-api</code> · 3 transports (stdio, HTTP/SSE, WebSocket) · Multi-tenant · AutoSync push notifications</p>
 
 <hr>
 <p class="muted">🧠 Synapse Memory API v1.4.0 · Built by Super Z (Z.ai) for Michael Schäfer · 2026</p>
