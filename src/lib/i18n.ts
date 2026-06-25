@@ -836,19 +836,19 @@ export function buildLangSelector(currentLang: string): string {
 
   return `
     <div class="lang-selector" style="position:relative;display:inline-block">
-      <button type="button" class="lang-btn" onclick="document.getElementById('lang-dropdown').classList.toggle('show')" 
+      <button type="button" class="lang-btn"
               style="background:transparent;border:1px solid #232834;color:var(--muted);padding:6px 10px;border-radius:6px;cursor:pointer;font-size:0.9em;display:flex;align-items:center;gap:6px">
         <span style="font-size:1.1em">🌐</span>
         <span>${LANGUAGES[currentLang]?._native || 'English'}</span>
         <span style="font-size:0.7em">▼</span>
       </button>
-      <div id="lang-dropdown" class="lang-dropdown" 
+      <div id="lang-dropdown" class="lang-dropdown"
            style="display:none;position:absolute;right:0;top:100%;margin-top:4px;background:#11141c;border:1px solid #232834;border-radius:8px;padding:8px;min-width:200px;max-height:400px;overflow-y:auto;z-index:1000;box-shadow:0 4px 12px rgba(0,0,0,0.5)">
         <div style="color:var(--muted);font-size:0.75em;text-transform:uppercase;letter-spacing:0.05em;padding:4px 8px;margin-bottom:4px">${t(currentLang, 'lang.top')}</div>
         ${topLangs.map(code => {
           const info = LANGUAGES[code];
           const active = code === currentLang;
-          return `<a href="?lang=${code}" onclick="document.cookie='synapse_lang=${code};path=/;max-age=2592000';window.location.reload();return false;" 
+          return `<a href="javascript:void(0)" onclick="setLang('${code}')"
                      style="display:block;padding:6px 12px;border-radius:4px;color:${active ? 'var(--acc)' : 'var(--fg)'};text-decoration:none;font-size:0.9em;cursor:pointer;background:${active ? '#1a2030' : 'transparent'}">
                      ${active ? '✓ ' : ''}${info._native} <span style="color:var(--muted);font-size:0.8em">${info._name}</span>
                   </a>`;
@@ -857,7 +857,7 @@ export function buildLangSelector(currentLang: string): string {
         ${otherLangs.map(code => {
           const info = LANGUAGES[code];
           const active = code === currentLang;
-          return `<a href="?lang=${code}" onclick="document.cookie='synapse_lang=${code};path=/;max-age=2592000';window.location.reload();return false;" 
+          return `<a href="javascript:void(0)" onclick="setLang('${code}')"
                      style="display:block;padding:6px 12px;border-radius:4px;color:${active ? 'var(--acc)' : 'var(--fg)'};text-decoration:none;font-size:0.9em;cursor:pointer;background:${active ? '#1a2030' : 'transparent'}">
                      ${active ? '✓ ' : ''}${info._native} <span style="color:var(--muted);font-size:0.8em">${info._name}</span>
                   </a>`;
@@ -865,16 +865,42 @@ export function buildLangSelector(currentLang: string): string {
       </div>
     </div>
     <script>
+      // setLang: save language in BOTH cookie + localStorage, then reload
+      function setLang(code) {
+        // Cookie (for server-side detectLang)
+        document.cookie = 'synapse_lang=' + code + ';path=/;max-age=2592000;SameSite=Lax';
+        // localStorage (for client-side persistence across page navigations)
+        try { localStorage.setItem('synapse_lang', code); } catch(e) {}
+        // Reload page with ?lang= to ensure server picks it up immediately
+        var url = new URL(window.location.href);
+        url.searchParams.set('lang', code);
+        window.location.href = url.toString();
+      }
+
+      // On page load: if localStorage has a language but URL doesn't have ?lang=,
+      // redirect to add it so the server renders the correct language
+      (function() {
+        var urlLang = new URLSearchParams(window.location.search).get('lang');
+        var storedLang;
+        try { storedLang = localStorage.getItem('synapse_lang'); } catch(e) {}
+        if (!urlLang && storedLang && storedLang !== '${currentLang}') {
+          // Cookie might have expired but localStorage remembers — sync them
+          document.cookie = 'synapse_lang=' + storedLang + ';path=/;max-age=2592000;SameSite=Lax';
+          var url = new URL(window.location.href);
+          url.searchParams.set('lang', storedLang);
+          window.location.replace(url.toString());
+        }
+      })();
+
       // Close dropdown when clicking outside
       document.addEventListener('click', function(e) {
         var dropdown = document.getElementById('lang-dropdown');
         var btn = e.target.closest('.lang-btn');
         if (!btn && dropdown) {
-          dropdown.classList.remove('show');
           dropdown.style.display = 'none';
         }
       });
-      // Toggle display
+      // Toggle display on button click
       var langBtn = document.querySelector('.lang-btn');
       if (langBtn) {
         langBtn.addEventListener('click', function(e) {
