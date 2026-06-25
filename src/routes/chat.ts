@@ -21,7 +21,7 @@ import {
 import { sendPushNotification } from './push.js';
 import { requireMind, requireUser, requireMindOrUser } from '../lib/auth.js';
 import { notifyWebhooks } from './webhooks.js';
-import { detectLang, t } from '../lib/i18n.js';
+import { detectLang, t, LANGUAGES } from '../lib/i18n.js';
 
 // In-memory heartbeat tracker (last poll time per mind)
 const heartbeats = new Map<string, number>(); // mind_id → epoch seconds
@@ -234,12 +234,12 @@ export default async function (app: FastifyInstance) {
       return `<div class="msg ${isHuman ? 'human' : 'agent'}" data-id="${m.id}" data-content="${safeContent}" data-role="${m.role}">
         ${quotedHtml}
         <div class="bubble">${escapeHtml(m.content)}${filesHtml(m.id)}</div>
-        <div class="meta">${isHuman ? 'You' : 'AI'} · ${time} <button class="quote-btn" onclick="quoteMessage(this)">↩</button></div>
+        <div class="meta">${isHuman ? 'You' : 'AI'} · ${time} <button class="quote-btn" aria-label="Quote this message" onclick="quoteMessage(this)">↩</button></div>
       </div>`;
     }).join('');
 
     const html = `<!doctype html>
-<html lang="en">
+<html lang="${lang}"${LANGUAGES[lang]?._rtl ? ' dir="rtl"' : ''}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -310,6 +310,7 @@ export default async function (app: FastifyInstance) {
   #waiting-indicator.timeout .bubble { color: var(--warn); font-style: normal; }
   #waiting-indicator.timeout .spinner { display: none; }
   @keyframes spin { to { transform: rotate(360deg); } }
+  a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
 </style>
 </head>
 <body>
@@ -570,7 +571,7 @@ export default async function (app: FastifyInstance) {
               return '<a class="file-chip" href="/chat/file/' + f.id + '" target="_blank" rel="noopener"><span class="file-ico">' + ico + '</span><span class="file-name">' + escapeHtml(f.filename) + '</span><span class="file-size">' + size + '</span></a>';
             }).join('') + '</div>';
           }
-          msgEl.innerHTML = quotedHtml + '<div class="bubble">' + escapeHtml(msg.content) + filesHtml2 + '</div><div class="meta">' + (isHuman ? 'You' : 'AI') + ' · ' + time + ' <button class="quote-btn" onclick="quoteMessage(this)">↩</button></div>';
+          msgEl.innerHTML = quotedHtml + '<div class="bubble">' + escapeHtml(msg.content) + filesHtml2 + '</div><div class="meta">' + (isHuman ? 'You' : 'AI') + ' · ' + time + ' <button class="quote-btn" aria-label="Quote this message" onclick="quoteMessage(this)">↩</button></div>';
           messagesEl.appendChild(msgEl);
           lastId = Math.max(lastId, msg.id);
 

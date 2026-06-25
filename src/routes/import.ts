@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requireUser, requireMind } from '../lib/auth.js';
 import { db, listMinds } from '../db/index.js';
-import { detectLang } from '../lib/i18n.js';
+import { detectLang, LANGUAGES } from '../lib/i18n.js';
 
 const ImportSchema = z.object({
   format: z.enum(['html', 'json', 'text', 'zai']).default('text'),
@@ -358,11 +358,13 @@ export default async function (app: FastifyInstance) {
     if (!payload) return reply.redirect('/login?redirect=/import', 303);
 
     // Get user's minds for the dropdown
+    const lang = detectLang(req);
+    const dir = LANGUAGES[lang]?._rtl ? 'rtl' : 'ltr';
     const minds = listMinds(payload.userId);
     const mindOptions = minds.map((m: any) => `<option value="${m.id}">${escapeHtmlAttr(m.name)}</option>`).join('');
 
     const html = `<!doctype html>
-<html lang="en">
+<html lang="${lang}" dir="${dir}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -370,6 +372,8 @@ export default async function (app: FastifyInstance) {
 <link rel="manifest" href="/static/manifest.json">
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.svg">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <title>📥 Import - Synapse</title>
 <style>
   :root { --bg:#0a0c10; --fg:#e6e9ef; --muted:#8b94a3; --acc:#7c9cff; --acc2:#4ade80; --warn:#fbbf24; --err:#f87171; --code:#141923; }
@@ -398,15 +402,17 @@ export default async function (app: FastifyInstance) {
   #result.error { background: rgba(248,113,113,0.1); border: 1px solid var(--err); }
   header { margin-bottom: 20px; }
   header a { font-size: 0.85em; }
+  a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
 </style>
 </head>
 <body>
+<a href="#content" class="sr-only" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0">Skip to import form</a>
 <header>
   <h1>📥 Chat Import</h1>
   <p class="muted">Import chat histories as memories. <a href="/dashboard">← Dashboard</a> · <a href="/chat">Chat</a></p>
 </header>
 
-<h2>1. Paste content</h2>
+<h2 id="content">1. Paste content</h2>
 <div class="row">
   <label for="mind-select">Mind:</label>
   <select id="mind-select" aria-label="Select mind">

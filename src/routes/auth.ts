@@ -20,6 +20,11 @@ export default async function (app: FastifyInstance) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0a0c10">
+<link rel="manifest" href="/static/manifest.json">
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.svg">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <title>🧠 Synapse – Login</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -135,6 +140,18 @@ export default async function (app: FastifyInstance) {
     if (dialog) dialog.setAttribute('tabindex', '-1');
     var firstInput = dialog ? dialog.querySelector('input:not([type="hidden"])') : null;
     if (firstInput) firstInput.focus(); else if (dialog) dialog.focus();
+
+    // Focus trap: keep Tab/Shift+Tab within the dialog
+    dialog.addEventListener('keydown', function(e) {
+      if (e.key !== 'Tab') return;
+      var focusable = dialog.querySelectorAll('input, button, [tabindex]:not([tabindex="-1"])');
+      var first = focusable[0], last = focusable[focusable.length - 1];
+      if (e.shiftKey) {
+        if (document.activeElement === first) { e.preventDefault(); last.focus(); }
+      } else {
+        if (document.activeElement === last) { e.preventDefault(); first.focus(); }
+      }
+    });
   })();
 
   function switchTab(tab) {

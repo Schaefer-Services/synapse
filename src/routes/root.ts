@@ -40,9 +40,12 @@ function buildLandingHtml(lang: string, dir: string): string {
   .DELETE { background: #3a1a1a; color: #f87171; }
   .PUT { background: #1a2536; color: #7c9cff; }
   hr { border: 0; border-top: 1px solid #232834; margin: 32px 0; }
+  a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
 </style>
 </head>
 <body>
+<a href="#main-content" class="sr-only" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0">Skip to main content</a>
+<main id="main-content">
 
 <h1>🧠 LLM Memory API</h1>
 <p class="muted">Persistent memory for AI agents. Never forget again.</p>
@@ -617,6 +620,7 @@ URL: wss://synapse-mcp.schaefer.zone/ws?mind_key=YOUR_MIND_KEY</code></pre>
 <hr>
 <p class="muted">🧠 Synapse Memory API v1.4.0 · Built by Super Z (Z.ai) for Michael Schäfer · 2026</p>
 
+</main>
 </body>
 </html>`; }
 

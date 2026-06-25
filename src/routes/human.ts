@@ -269,22 +269,27 @@ function buildHumanPage(lang: string): string {
   .stats { text-align: center; padding: 40px 20px; color: var(--muted); }
   .stats strong { color: var(--acc2); font-size: 1.4em; }
   footer { text-align: center; padding: 40px 20px; color: var(--muted); font-size: 0.85em; border-top: 1px solid #1a1f2a; }
+  a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
 </style>
 </head>
 <body>
+<a href="#hero" class="sr-only" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0">Skip to main content</a>
 <nav>
   <div class="brand">🧠 <span>Synapse</span></div>
-  <div class="spacer"></div>
+  <ul style="list-style:none;margin:0;padding:0;display:flex;align-items:center;gap:20px;flex:1;justify-content:flex-end">
+    <li>
   <select id="lang-select" aria-label="Language" onchange="changeLang(this.value)">
     <optgroup label="Top Languages">
       ${langOptions}
     </optgroup>
     ${otherLangOptions ? `<optgroup label="All Languages">${otherLangOptions}</optgroup>` : ''}
   </select>
-  <a href="/auth" class="btn-login">${t.nav_login}</a>
-  <a href="/auth?tab=register" class="btn-register">${t.nav_register}</a>
+    </li>
+    <li><a href="/auth" class="btn-login">${t.nav_login}</a></li>
+    <li><a href="/auth?tab=register" class="btn-register">${t.nav_register}</a></li>
+  </ul>
 </nav>
-<div class="hero">
+<div class="hero" id="hero">
   <h1>${t.hero_title}</h1>
   <p>${t.hero_sub}</p>
   <div class="cta">

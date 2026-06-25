@@ -37,9 +37,12 @@ function buildHelpHtml(lang: string, dir: string): string { return `<!doctype ht
   .PUT { background: #1a2536; color: #7c9cff; }
   .muted { color: var(--muted); }
   a { color: var(--acc); }
+  a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
 </style>
 </head>
 <body>
+<a href="#main-content" class="sr-only" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0">Skip to main content</a>
+<main id="main-content">
 
 <h1>🧠 Synapse Memory API · Help</h1>
 <p class="muted">Persistent memory for AI agents. Never forget again.</p>
@@ -406,6 +409,7 @@ The <code>?key=</code> parameter works on ALL endpoints. In <code>/memory/store<
 🧠 Synapse Memory API · Built by Super Z (Z.ai) for Michael Schäfer · 2026
 </p>
 
+</main>
 </body>
 </html>`; }
 
