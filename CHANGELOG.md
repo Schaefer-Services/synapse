@@ -11,16 +11,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 #### Cycle E — Performance & Architecture (2026-06-26)
 
-**Planned (documented before implementation per CHANGELOG-First rule):**
-- E-1: Remove dead `pollCommands` (sync) with `Atomics.wait` — catastrophic event loop freeze if ever called from request handler
-- E-2: Add eviction to `heartbeats` Map — unbounded memory growth on every chat poll
-- E-3: Document async bcrypt conversion as architecture task (6 sync bcrypt calls block event loop 100-250ms each)
-- E-4: Add LIMIT to `semanticSearch` embedding join query
-- E-5: Add LIMIT to `/mind/export` queries
-- E-6: Add 10 composite indexes for better query coverage, drop 4 redundant indexes
-- E-8: Add cleanup interval to `computerRegRateLimit` Map
-- E-10: Replace string concatenation with Array.join() in `recallAsPrompt`
-- E-11: Add `.unref()` to 4 server-side `setInterval` calls
+**Iteration 1 (commit 20a7f53):**
+- **Removed** Dead `pollCommands` (sync) with `Atomics.wait` — would freeze entire Node.js event loop for up to 60 seconds if ever called from a request handler. Was dead code; only `pollCommandsAsync` was used.
+- **Fixed** `heartbeats` Map unbounded memory growth — added 5-minute TTL eviction interval with `.unref()`. Every unique mind_id that polls chat created a permanent entry; now stale entries are cleaned up.
+- **Added** LIMIT 50,000 to `semanticSearch` embedding join query — prevents out-of-memory on minds with tens of thousands of embedded memories (768×4 bytes/embedding × 50k ≈ 150MB).
+- **Added** 10 composite indexes for better query coverage:
+  - `idx_minds_user_created` — covers `listMinds()` ORDER BY
+  - `idx_memories_mind_updated` — covers `listMemories()` ORDER BY updated_at DESC
+  - `idx_memories_unverified_updated` — covers `getUnverifiedMemories()` partial index + sort
+  - `idx_memories_mind_key_updated` — covers `getContradictions()` WHERE + ORDER BY
+  - `idx_chat_user_role_unread` — covers `pollChatMessages()` role + unread filter
+  - `idx_computers_user_created` — covers `listComputers()` ORDER BY
+  - `idx_computers_user_lastseen` — covers mark-offline UPDATE WHERE clause
+  - `idx_commands_user_computer` — covers `listCommands()` user + computer filter
+  - `idx_users_created` — covers `listAllUsers()` ORDER BY
+  - `idx_install_codes_user_unused` — covers `createInstallCode()` UPDATE WHERE clause
+- **Dropped** 4 redundant indexes duplicating UNIQUE constraint auto-indexes (minds_key, reset_token, install_codes_code, computers_token) — wasted disk space and slowed writes.
+- **Fixed** `computerRegRateLimit` Map missing cleanup — added 5-minute eviction interval with `.unref()` (same pattern as qpRateLimit/bearerRateLimit in auth.ts).
+- **Optimized** `recallAsPrompt()` — replaced `string +=` concatenation in loop with `Array.push()` + `join('\n')` for better memory allocation pattern.
+- **Added** `.unref()` to 4 server-side `setInterval` calls (auth rate-limit cleanup, embeddings Ollama check, tools cron runner, heartbeats cleanup) — prevents intervals from keeping process alive during graceful shutdown.
+- **Documented** async bcrypt conversion as architecture task (E-3) — 6 `bcrypt.hashSync/compareSync` calls block event loop 100–250ms each.
+- Tests: 217/217 (3 tests updated for `pollCommandsAsync`)
 
 ### Security
 
