@@ -577,6 +577,79 @@ describe('Cron SSRF protection', () => {
   });
 });
 
+// === Bearer-token rate limiting (H-5) ===
+describe('Bearer-token rate limiting (H-5)', () => {
+  it('does not rate-limit in test mode (NODE_ENV=test)', async () => {
+    // The bearer rate limiter is disabled in test mode.
+    // This test verifies that requireMind works normally under rapid requests.
+    const { app, mindKey } = await makeAuthenticatedMind();
+    const importRoute = (await import('../src/routes/import.js')).default;
+    await app.register(importRoute);
+
+    // Fire 5 rapid requests — all should succeed in test mode
+    const results = await Promise.all(
+      Array.from({ length: 5 }, () =>
+        app.inject({
+          method: 'POST',
+          url: '/import',
+          headers: { Authorization: `Bearer ${mindKey}`, 'Content-Type': 'application/json' },
+          payload: { format: 'text', content: 'Human: test\nAgent: response', dry_run: true },
+        })
+      )
+    );
+    expect(results.every(r => r.statusCode === 200)).toBe(true);
+  });
+});
+
+// === Import uses storeMemory (M-11) ===
+describe('Import validation (M-11)', () => {
+  it('import route returns 200 and creates memories via storeMemory', async () => {
+    const { app, mindKey } = await makeAuthenticatedMind();
+    const importRoute = (await import('../src/routes/import.js')).default;
+    await app.register(importRoute);
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/import',
+      headers: { Authorization: `Bearer ${mindKey}`, 'Content-Type': 'application/json' },
+      payload: {
+        format: 'text',
+        content: 'Human: I love pizza\nAgent: Noted, stored as preference.',
+      },
+    });
+    // Before the fix, import used direct SQL INSERT bypassing storeMemory validation.
+    // After the fix, import uses storeMemory which validates category, priority, etc.
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body.status).toBe('imported');
+  });
+
+  it('parseText correctly extracts role from line prefix (Boy Scout fix)', async () => {
+    // Verify the parseText bug fix: role was determined from content (roleMatch[1])
+    // instead of the line prefix. This caused all text-format imports to produce
+    // 0 messages because roleMatch[2] was undefined (only 1 capture group).
+    const { parseText } = await import('../src/routes/import.js') as any;
+    // The function is not exported, so we test through the endpoint instead.
+    const { app, mindKey } = await makeAuthenticatedMind();
+    const importRoute = (await import('../src/routes/import.js')).default;
+    await app.register(importRoute);
+
+    // Dry run to check message parsing without storing
+    const res = await app.inject({
+      method: 'POST',
+      url: '/import',
+      headers: { Authorization: `Bearer ${mindKey}`, 'Content-Type': 'application/json' },
+      payload: { format: 'text', content: 'Human: hello world\nAgent: got it', dry_run: true },
+    });
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body.status).toBe('dry_run');
+    expect(body.message_count).toBe(2);
+    expect(body.preview[0].role).toBe('human');
+    expect(body.preview[1].role).toBe('agent');
+  });
+});
+
 // === Webhook rate limiting ===
 describe('Webhook rate limit (max 20 per mind)', () => {
   let app: FastifyInstance;

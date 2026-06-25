@@ -6,6 +6,13 @@ const qpRateLimit = new Map<string, { count: number; resetAt: number }>();
 const QP_RATE_LIMIT = 60;        // max requests per window
 const QP_RATE_WINDOW = 60_000;   // 1 minute window
 
+// Rate limiter for Bearer-token (header) auth (in-memory, per identity)
+// This prevents API flooding via compromised/leaked Mind Keys or JWT tokens.
+// Keyed by mind_id or user_id rather than IP, since multiple agents may share an IP.
+const bearerRateLimit = new Map<string, { count: number; resetAt: number }>();
+const BEARER_RATE_LIMIT = 120;     // max requests per window per identity
+const BEARER_RATE_WINDOW = 60_000; // 1 minute window
+
 interface RateLimitInfo {
   allowed: boolean;
   remaining: number;
@@ -54,11 +61,42 @@ export function attachRateLimitHeaders(req: FastifyRequest, reply: FastifyReply)
   reply.header('X-RateLimit-Reset', String(Math.ceil(info.resetAt / 1000))); // epoch seconds
 }
 
-// Clean up rate limiter every 5 minutes
+/**
+ * Check and enforce rate limit for Bearer-token (header) authenticated requests.
+ * Returns rate-limit info for header attachment, or null if not limited.
+ *
+ * @param identity - The authenticated identity (mind_id or user_id)
+ * @returns RateLimitInfo if limit was checked, or null if in test mode (disabled)
+ */
+export function checkBearerRateLimit(identity: string): RateLimitInfo | null {
+  // Disable in test mode to avoid flaky tests
+  if (process.env.NODE_ENV === 'test') return null;
+
+  const now = Date.now();
+  const entry = bearerRateLimit.get(identity);
+  if (!entry || now > entry.resetAt) {
+    const resetAt = now + BEARER_RATE_WINDOW;
+    bearerRateLimit.set(identity, { count: 1, resetAt });
+    return { allowed: true, remaining: BEARER_RATE_LIMIT - 1, limit: BEARER_RATE_LIMIT, resetAt };
+  }
+  entry.count++;
+  const remaining = Math.max(0, BEARER_RATE_LIMIT - entry.count);
+  return {
+    allowed: entry.count <= BEARER_RATE_LIMIT,
+    remaining,
+    limit: BEARER_RATE_LIMIT,
+    resetAt: entry.resetAt,
+  };
+}
+
+// Clean up rate limiters every 5 minutes
 setInterval(() => {
   const now = Date.now();
   for (const [ip, entry] of qpRateLimit) {
     if (now > entry.resetAt) qpRateLimit.delete(ip);
+  }
+  for (const [id, entry] of bearerRateLimit) {
+    if (now > entry.resetAt) bearerRateLimit.delete(id);
   }
 }, 300_000);
 
@@ -95,6 +133,7 @@ export async function requireMindOrUser(
 ): Promise<{ type: 'mind' | 'user'; userId: string } | null> {
   // 1. Extract potential key from header or query param (without sending any response)
   let rawKey: string | null = null;
+  let isQueryParamAuth = false;
   const auth = req.headers.authorization || '';
   const m = auth.match(/^Bearer\s+(.+)$/i);
   if (m) rawKey = m[1];
@@ -114,6 +153,7 @@ export async function requireMindOrUser(
         return null;
       }
       rawKey = query.key;
+      isQueryParamAuth = true;
     }
   }
 
@@ -138,6 +178,18 @@ export async function requireMindOrUser(
   // 3. Try as Mind Key
   const mind = getMindByKey(rawKey);
   if (mind) {
+    // Rate limit Bearer-token (header) authenticated requests per identity
+    if (!isQueryParamAuth) {
+      const rl = checkBearerRateLimit(mind.id);
+      if (rl && !rl.allowed) {
+        reply.header('X-RateLimit-Limit', String(rl.limit));
+        reply.header('X-RateLimit-Remaining', '0');
+        reply.header('X-RateLimit-Reset', String(Math.ceil(rl.resetAt / 1000)));
+        reply.header('Retry-After', String(Math.ceil((rl.resetAt - Date.now()) / 1000)));
+        reply.code(429).send({ error: 'rate_limited', message: 'Too many requests.' });
+        return null;
+      }
+    }
     (req as any).mind = mind;
     return { type: 'mind', userId: mind.user_id };
   }
@@ -145,6 +197,18 @@ export async function requireMindOrUser(
   // 4. Try as JWT token
   const payload = verifyToken(rawKey);
   if (payload) {
+    // Rate limit Bearer-token (header) authenticated requests per identity
+    if (!isQueryParamAuth) {
+      const rl = checkBearerRateLimit(payload.userId);
+      if (rl && !rl.allowed) {
+        reply.header('X-RateLimit-Limit', String(rl.limit));
+        reply.header('X-RateLimit-Remaining', '0');
+        reply.header('X-RateLimit-Reset', String(Math.ceil(rl.resetAt / 1000)));
+        reply.header('Retry-After', String(Math.ceil((rl.resetAt - Date.now()) / 1000)));
+        reply.code(429).send({ error: 'rate_limited', message: 'Too many requests.' });
+        return null;
+      }
+    }
     (req as any).userId = payload.userId;
     return { type: 'user', userId: payload.userId };
   }
@@ -163,6 +227,7 @@ export async function requireMindOrUser(
 // open URLs without setting custom headers (no curl/fetch, only "open" tool).
 export async function requireMind(req: FastifyRequest, reply: FastifyReply): Promise<boolean> {
   let mindKey: string | null = null;
+  let isQueryParamAuth = false;
 
   // 1. Try Authorization header (preferred, standard method)
   const auth = req.headers.authorization || '';
@@ -186,6 +251,7 @@ export async function requireMind(req: FastifyRequest, reply: FastifyReply): Pro
         return false;
       }
       mindKey = query.key;
+      isQueryParamAuth = true;
     }
   }
 
@@ -202,6 +268,21 @@ export async function requireMind(req: FastifyRequest, reply: FastifyReply): Pro
     reply.code(401).send({ error: 'invalid_mind_key', message: 'The provided Mind Key was not found.' });
     return false;
   }
+
+  // Rate limit Bearer-token (header) authenticated requests per identity.
+  // Query-param auth is already rate-limited above (60/min per IP), so skip.
+  if (!isQueryParamAuth) {
+    const rl = checkBearerRateLimit(mind.id);
+    if (rl && !rl.allowed) {
+      reply.header('X-RateLimit-Limit', String(rl.limit));
+      reply.header('X-RateLimit-Remaining', '0');
+      reply.header('X-RateLimit-Reset', String(Math.ceil(rl.resetAt / 1000)));
+      reply.header('Retry-After', String(Math.ceil((rl.resetAt - Date.now()) / 1000)));
+      reply.code(429).send({ error: 'rate_limited', message: 'Too many requests. Slow down or contact admin.' });
+      return false;
+    }
+  }
+
   (req as any).mind = mind;
   return true;
 }

@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requireUser, requireMind } from '../lib/auth.js';
-import { db, listMinds } from '../db/index.js';
+import { db, listMinds, storeMemory, writeAudit } from '../db/index.js';
 import { detectLang, LANGUAGES } from '../lib/i18n.js';
 
 const ImportSchema = z.object({
@@ -226,8 +226,10 @@ function parseText(text: string): { role: string; content: string }[] {
       if (currentContent.trim()) {
         messages.push({ role: currentRole, content: currentContent.trim() });
       }
-      currentRole = roleMatch[1].toLowerCase().includes('human') || roleMatch[1].toLowerCase().includes('user') ? 'human' : 'agent';
-      currentContent = roleMatch[2] || '';
+      // Determine role from the line prefix, not from the captured content
+      const lineLower = line.toLowerCase();
+      currentRole = (lineLower.startsWith('human') || lineLower.startsWith('user')) ? 'human' : 'agent';
+      currentContent = roleMatch[1] || '';
     } else if (line.trim()) {
       currentContent += (currentContent ? '\n' : '') + line;
     }
@@ -321,23 +323,40 @@ export default async function (app: FastifyInstance) {
       return { status: 'dry_run', message_count: messages.length, preview };
     }
 
-    // Create memories from messages
+    // Create memories from messages using storeMemory() for proper validation,
+// audit logging, webhook notifications, and embedding generation.
     const now = Math.floor(Date.now() / 1000);
     const imported: any[] = [];
     for (let i = 0; i < messages.length; i++) {
       const msg = messages[i];
       const cat = categorizeContent(msg.content);
-      const id = crypto.randomUUID();
       try {
-        db.prepare(
-          'INSERT INTO memories (id, mind_id, category, key, content, tags, priority, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
-        ).run(
-          id, mindId, cat.category, `import_${now}_${i}`,
-          `[${msg.role}] ${msg.content}`, JSON.stringify(cat.tags), cat.priority, now, now
-        );
-        imported.push({ id, role: msg.role, category: cat.category, priority: cat.priority, content_preview: msg.content.slice(0, 80) });
+        // storeMemory validates category, priority, source, confidence
+        const result = storeMemory(mindId, {
+          category: cat.category,
+          key: `import_${now}_${i}`,
+          content: `[${msg.role}] ${msg.content}`,
+          tags: cat.tags,
+          priority: cat.priority as any,
+          source: 'import',
+        });
+
+        // Audit logging (consistent with POST /memory)
+        writeAudit(mindId, {
+          action: result.updated ? 'memory.updated' : 'memory.stored',
+          target_id: result.id,
+          details: {
+            category: cat.category,
+            key: `import_${now}_${i}`,
+            source: 'import',
+            priority: cat.priority,
+          },
+          actor: 'human',
+        });
+
+        imported.push({ id: result.id, role: msg.role, category: cat.category, priority: cat.priority, content_preview: msg.content.slice(0, 80) });
       } catch (err: any) {
-        // Skip duplicates or errors
+        // Skip duplicates or validation errors (same as before)
       }
     }
 

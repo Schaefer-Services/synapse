@@ -249,3 +249,23 @@ describe('VALID_COMMAND_TYPES', () => {
     expect(VALID_COMMAND_TYPES.has('cdp_type')).toBe(true);
   });
 });
+
+// === Computer registration rate limiting (M-10) ===
+describe('Computer registration rate limiting (M-10)', () => {
+  it('does not rate-limit in test mode (NODE_ENV=test)', async () => {
+    // Rate limiting is disabled when NODE_ENV=test.
+    // Verify that multiple install codes can be created and redeemed in tests.
+    const user = makeUser();
+    const codes = Array.from({ length: 3 }, () => createInstallCode(user.id));
+    // Each code should work (only the latest one, as older ones are invalidated)
+    const result = redeemInstallCode(codes[2].code, {
+      name: 'rate-test', platform: 'linux', platform_release: '6.0', python: '3.12',
+    });
+    expect(result).not.toBeNull();
+    // Previous codes should be invalidated
+    const old = redeemInstallCode(codes[0].code, {
+      name: 'should-fail', platform: 'linux', platform_release: '6.0', python: '3.12',
+    });
+    expect(old).toBeNull();
+  });
+});

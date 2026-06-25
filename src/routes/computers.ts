@@ -53,6 +53,11 @@ function getComputerToken(req: any): string | null {
 
 const COMMAND_TIMEOUT_MS = 30_000; // wait max 30s for command result
 
+// Rate limiter for computer registration (per IP, prevents brute-force on install codes)
+const computerRegRateLimit = new Map<string, { count: number; resetAt: number }>();
+const COMPUTER_REG_LIMIT = 5;       // max registrations per window
+const COMPUTER_REG_WINDOW = 60_000; // 1 minute window
+
 export default async function computerRoutes(app: FastifyInstance) {
   // ---------------------------------------------------------------------------
   // User-facing: create install code (JSON API)
@@ -83,6 +88,22 @@ export default async function computerRoutes(app: FastifyInstance) {
   // Agent-facing: register a new computer (redeem install code)
   // ---------------------------------------------------------------------------
   app.post('/computers/register', async (req, reply) => {
+    // Rate limit computer registration per IP to prevent brute-force on install codes
+    if (process.env.NODE_ENV !== 'test') {
+      const ip = req.ip || 'unknown';
+      const now = Date.now();
+      const entry = computerRegRateLimit.get(ip);
+      if (!entry || now > entry.resetAt) {
+        computerRegRateLimit.set(ip, { count: 1, resetAt: now + COMPUTER_REG_WINDOW });
+      } else {
+        entry.count++;
+        if (entry.count > COMPUTER_REG_LIMIT) {
+          reply.header('Retry-After', String(Math.ceil((entry.resetAt - now) / 1000)));
+          return reply.code(429).send({ error: 'rate_limited', message: 'Too many registration attempts. Try again later.' });
+        }
+      }
+    }
+
     const body = req.body as any;
     if (!body?.code) {
       return reply.code(400).send({ error: 'missing_code', message: 'Install code is required' });
