@@ -157,7 +157,7 @@ export function shell(
 </style>
 </head>
 <body>
-<a href="#main-content" class="sr-only">Skip to main content</a>
+<a href="#main-content" class="sr-only">${t(l, 'common.skip_to_content')}</a>
 ${nav}
 ${bannerHtml}
 <main id="main-content">

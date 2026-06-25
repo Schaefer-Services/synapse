@@ -594,6 +594,7 @@ const en: Dict = {
   'admin.panel.import.summary': '{imported} new · {updated} updated · {total} total in input',
   'admin.panel.import.imported_prefix': 'Imported',
   'admin.panel.minds.import_owner_placeholder': 'UUID of the target user',
+  'common.skip_to_content': 'Skip to main content',
 };
 
 // German translations
@@ -1113,6 +1114,7 @@ const de: Dict = {
   'admin.panel.import.summary': '{imported} neu · {updated} aktualisiert · {total} gesamt in Eingabe',
   'admin.panel.import.imported_prefix': 'Importiert',
   'admin.panel.minds.import_owner_placeholder': 'UUID des Zielbenutzers',
+  'common.skip_to_content': 'Zum Hauptinhalt springen',
 };
 
 // Chinese (Simplified)
@@ -1632,6 +1634,7 @@ const zh: Dict = {
   'admin.panel.import.summary': '{imported} 新增 · {updated} 更新 · 共 {total} 条输入',
   'admin.panel.import.imported_prefix': '已导入',
   'admin.panel.minds.import_owner_placeholder': '目标用户的 UUID',
+  'common.skip_to_content': '跳到主要内容',
 };
 
 // For all other languages, fall back to English with _name/_native set
@@ -2172,6 +2175,10 @@ const hi: Dict = {
   'admin.panel.import.summary': '{imported} new · {updated} updated · {total} total in input',
   'admin.panel.import.imported_prefix': 'Imported',
   'admin.panel.minds.import_owner_placeholder': 'UUID of the target user',
+  'common.skip_to_content': 'Skip to main content',
+  'auth.no_account': 'Don\'t have an account? Register',
+  'verify.all_caught_up_body': 'Your LLM\'s claims have all been confirmed. Nothing pending.',
+  'verify.contradictions_intro': 'These memories share the same key but have different content within the time window.',
 };
 
 const es: Dict = {
@@ -2707,6 +2714,10 @@ const es: Dict = {
   'admin.panel.import.summary': '{imported} new · {updated} updated · {total} total in input',
   'admin.panel.import.imported_prefix': 'Imported',
   'admin.panel.minds.import_owner_placeholder': 'UUID of the target user',
+  'common.skip_to_content': 'Skip to main content',
+  'auth.no_account': 'Don\'t have an account? Register',
+  'verify.all_caught_up_body': 'Your LLM\'s claims have all been confirmed. Nothing pending.',
+  'verify.contradictions_intro': 'These memories share the same key but have different content within the time window.',
 };
 
 // French translations
@@ -3021,7 +3032,7 @@ const fr: Dict = {
   'mem.add_memory': 'Add Memory',
   'mem.key_optional': 'Key (optional, for upsert)',
   'mem.tags_comma': 'Tags (comma-separated)',
-  'mem.tags_placeholder': 'personal, project',
+  'mem.tags_placeholder': 'personnel, projet',
   'mem.source_label': 'Source (who/what produced this?)',
   'mem.source_user_hint': ' (you told the AI)',
   'mem.source_agent_hint': ' (AI inferred)',
@@ -3149,7 +3160,7 @@ const fr: Dict = {
   'admin.panel.title.dashboard': 'Admin Panel',
   'admin.panel.title.users': 'User Management',
   'admin.panel.title.all_minds': 'All Minds',
-  'admin.panel.title.mind': 'Mind: {name}',
+  'admin.panel.title.mind': 'Mind : {name}',
   'admin.panel.title.import_ok': 'Import OK',
   'admin.panel.title.not_found': 'Not Found',
   'admin.panel.h1': '👑 Admin Panel',
@@ -3181,7 +3192,7 @@ const fr: Dict = {
   'admin.panel.col.actions': 'Actions',
   'admin.panel.col.owner': 'Owner',
   'admin.panel.col.last_access': 'Last Access',
-  'admin.panel.col.mind_id': 'Mind ID',
+  'admin.panel.col.mind_id': 'ID du Mind',
   'admin.panel.col.description': 'Description',
   'admin.panel.users.h1': '👥 User Management',
   'admin.panel.users.summary': '{users} users total · {admins} admins · {disabled} disabled',
@@ -3243,6 +3254,10 @@ const fr: Dict = {
   'admin.panel.import.summary': '{imported} new · {updated} updated · {total} total in input',
   'admin.panel.import.imported_prefix': 'Imported',
   'admin.panel.minds.import_owner_placeholder': 'UUID of the target user',
+  'common.skip_to_content': 'Aller au contenu principal',
+  'auth.no_account': 'Don\'t have an account? Register',
+  'verify.all_caught_up_body': 'Your LLM\'s claims have all been confirmed. Nothing pending.',
+  'verify.contradictions_intro': 'These memories share the same key but have different content within the time window.',
 };
 
 const ar: Dict = {
@@ -3778,6 +3793,10 @@ const ar: Dict = {
   'admin.panel.import.summary': '{imported} new · {updated} updated · {total} total in input',
   'admin.panel.import.imported_prefix': 'Imported',
   'admin.panel.minds.import_owner_placeholder': 'UUID of the target user',
+  'common.skip_to_content': 'Skip to main content',
+  'auth.no_account': 'Don\'t have an account? Register',
+  'verify.all_caught_up_body': 'Your LLM\'s claims have all been confirmed. Nothing pending.',
+  'verify.contradictions_intro': 'These memories share the same key but have different content within the time window.',
 };
 
 const pt: Dict = {
@@ -4313,6 +4332,10 @@ const pt: Dict = {
   'admin.panel.import.summary': '{imported} new · {updated} updated · {total} total in input',
   'admin.panel.import.imported_prefix': 'Imported',
   'admin.panel.minds.import_owner_placeholder': 'UUID of the target user',
+  'common.skip_to_content': 'Skip to main content',
+  'auth.no_account': 'Don\'t have an account? Register',
+  'verify.all_caught_up_body': 'Your LLM\'s claims have all been confirmed. Nothing pending.',
+  'verify.contradictions_intro': 'These memories share the same key but have different content within the time window.',
 };
 
 const ru: Dict = {
@@ -4848,6 +4871,10 @@ const ru: Dict = {
   'admin.panel.import.summary': '{imported} new · {updated} updated · {total} total in input',
   'admin.panel.import.imported_prefix': 'Imported',
   'admin.panel.minds.import_owner_placeholder': 'UUID of the target user',
+  'common.skip_to_content': 'Skip to main content',
+  'auth.no_account': 'Don\'t have an account? Register',
+  'verify.all_caught_up_body': 'Your LLM\'s claims have all been confirmed. Nothing pending.',
+  'verify.contradictions_intro': 'These memories share the same key but have different content within the time window.',
 };
 
 const ja: Dict = {
@@ -5383,6 +5410,10 @@ const ja: Dict = {
   'admin.panel.import.summary': '{imported} new · {updated} updated · {total} total in input',
   'admin.panel.import.imported_prefix': 'Imported',
   'admin.panel.minds.import_owner_placeholder': 'UUID of the target user',
+  'common.skip_to_content': 'Skip to main content',
+  'auth.no_account': 'Don\'t have an account? Register',
+  'verify.all_caught_up_body': 'Your LLM\'s claims have all been confirmed. Nothing pending.',
+  'verify.contradictions_intro': 'These memories share the same key but have different content within the time window.',
 };
 
 const it: Dict = {
@@ -5918,6 +5949,10 @@ const it: Dict = {
   'admin.panel.import.summary': '{imported} new · {updated} updated · {total} total in input',
   'admin.panel.import.imported_prefix': 'Imported',
   'admin.panel.minds.import_owner_placeholder': 'UUID of the target user',
+  'common.skip_to_content': 'Skip to main content',
+  'auth.no_account': 'Don\'t have an account? Register',
+  'verify.all_caught_up_body': 'Your LLM\'s claims have all been confirmed. Nothing pending.',
+  'verify.contradictions_intro': 'These memories share the same key but have different content within the time window.',
 };
 
 const ko: Dict = {
@@ -6453,6 +6488,10 @@ const ko: Dict = {
   'admin.panel.import.summary': '{imported} new · {updated} updated · {total} total in input',
   'admin.panel.import.imported_prefix': 'Imported',
   'admin.panel.minds.import_owner_placeholder': 'UUID of the target user',
+  'common.skip_to_content': 'Skip to main content',
+  'auth.no_account': 'Don\'t have an account? Register',
+  'verify.all_caught_up_body': 'Your LLM\'s claims have all been confirmed. Nothing pending.',
+  'verify.contradictions_intro': 'These memories share the same key but have different content within the time window.',
 };
 
 const nl: Dict = {
@@ -6988,6 +7027,10 @@ const nl: Dict = {
   'admin.panel.import.summary': '{imported} new · {updated} updated · {total} total in input',
   'admin.panel.import.imported_prefix': 'Imported',
   'admin.panel.minds.import_owner_placeholder': 'UUID of the target user',
+  'common.skip_to_content': 'Skip to main content',
+  'auth.no_account': 'Don\'t have an account? Register',
+  'verify.all_caught_up_body': 'Your LLM\'s claims have all been confirmed. Nothing pending.',
+  'verify.contradictions_intro': 'These memories share the same key but have different content within the time window.',
 };
 
 const pl: Dict = {
@@ -7523,6 +7566,10 @@ const pl: Dict = {
   'admin.panel.import.summary': '{imported} new · {updated} updated · {total} total in input',
   'admin.panel.import.imported_prefix': 'Imported',
   'admin.panel.minds.import_owner_placeholder': 'UUID of the target user',
+  'common.skip_to_content': 'Skip to main content',
+  'auth.no_account': 'Don\'t have an account? Register',
+  'verify.all_caught_up_body': 'Your LLM\'s claims have all been confirmed. Nothing pending.',
+  'verify.contradictions_intro': 'These memories share the same key but have different content within the time window.',
 };
 
 const tr: Dict = {
@@ -8058,6 +8105,10 @@ const tr: Dict = {
   'admin.panel.import.summary': '{imported} new · {updated} updated · {total} total in input',
   'admin.panel.import.imported_prefix': 'Imported',
   'admin.panel.minds.import_owner_placeholder': 'UUID of the target user',
+  'common.skip_to_content': 'Skip to main content',
+  'auth.no_account': 'Don\'t have an account? Register',
+  'verify.all_caught_up_body': 'Your LLM\'s claims have all been confirmed. Nothing pending.',
+  'verify.contradictions_intro': 'These memories share the same key but have different content within the time window.',
 };
 
 const sv: Dict = {
@@ -8593,6 +8644,10 @@ const sv: Dict = {
   'admin.panel.import.summary': '{imported} new · {updated} updated · {total} total in input',
   'admin.panel.import.imported_prefix': 'Imported',
   'admin.panel.minds.import_owner_placeholder': 'UUID of the target user',
+  'common.skip_to_content': 'Skip to main content',
+  'auth.no_account': 'Don\'t have an account? Register',
+  'verify.all_caught_up_body': 'Your LLM\'s claims have all been confirmed. Nothing pending.',
+  'verify.contradictions_intro': 'These memories share the same key but have different content within the time window.',
 };
 
 // Vietnamese translations
@@ -9129,6 +9184,10 @@ const vi: Dict = {
   'admin.panel.import.summary': '{imported} new · {updated} updated · {total} total in input',
   'admin.panel.import.imported_prefix': 'Imported',
   'admin.panel.minds.import_owner_placeholder': 'UUID of the target user',
+  'common.skip_to_content': 'Skip to main content',
+  'auth.no_account': 'Don\'t have an account? Register',
+  'verify.all_caught_up_body': 'Your LLM\'s claims have all been confirmed. Nothing pending.',
+  'verify.contradictions_intro': 'These memories share the same key but have different content within the time window.',
 };
 
 const th: Dict = {
@@ -9664,6 +9723,10 @@ const th: Dict = {
   'admin.panel.import.summary': '{imported} new · {updated} updated · {total} total in input',
   'admin.panel.import.imported_prefix': 'Imported',
   'admin.panel.minds.import_owner_placeholder': 'UUID of the target user',
+  'common.skip_to_content': 'Skip to main content',
+  'auth.no_account': 'Don\'t have an account? Register',
+  'verify.all_caught_up_body': 'Your LLM\'s claims have all been confirmed. Nothing pending.',
+  'verify.contradictions_intro': 'These memories share the same key but have different content within the time window.',
 };
 
 const id: Dict = {
@@ -10199,6 +10262,10 @@ const id: Dict = {
   'admin.panel.import.summary': '{imported} new · {updated} updated · {total} total in input',
   'admin.panel.import.imported_prefix': 'Imported',
   'admin.panel.minds.import_owner_placeholder': 'UUID of the target user',
+  'common.skip_to_content': 'Skip to main content',
+  'auth.no_account': 'Don\'t have an account? Register',
+  'verify.all_caught_up_body': 'Your LLM\'s claims have all been confirmed. Nothing pending.',
+  'verify.contradictions_intro': 'These memories share the same key but have different content within the time window.',
 };
 
 const uk: Dict = {
@@ -10734,6 +10801,10 @@ const uk: Dict = {
   'admin.panel.import.summary': '{imported} new · {updated} updated · {total} total in input',
   'admin.panel.import.imported_prefix': 'Imported',
   'admin.panel.minds.import_owner_placeholder': 'UUID of the target user',
+  'common.skip_to_content': 'Skip to main content',
+  'auth.no_account': 'Don\'t have an account? Register',
+  'verify.all_caught_up_body': 'Your LLM\'s claims have all been confirmed. Nothing pending.',
+  'verify.contradictions_intro': 'These memories share the same key but have different content within the time window.',
 };
 
 const TRANSLATIONS: Record<string, Dict> = { en, de, zh, hi, es, fr, ar, pt, ru, ja, it, ko, nl, pl, tr, sv, vi, th, id, uk };
