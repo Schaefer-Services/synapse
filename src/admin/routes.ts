@@ -135,6 +135,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
   // GET /dashboard
   app.get('/dashboard', async (req, reply) => {
     const userId = (req as any).userId;
+    const lang = detectLang(req);
     const minds = listMinds(userId);
     let totalMemories = 0;
     let totalUnverified = 0;
@@ -150,7 +151,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
     }
     const mindsBlock = minds.length ? `
       <table>
-        <tr><th>Name</th><th>Memories</th><th>Verified ✓</th><th>Pending</th><th>Mind Key</th><th>Created</th><th>Actions</th></tr>
+        <tr><th>${t(lang, 'dash.your_minds')}</th><th>${t(lang, 'dash.memories')}</th><th>${t(lang, 'dash.verified')}</th><th>${t(lang, 'dash.pending_verification')}</th><th>Mind Key</th><th>${t(lang, 'mem.created')}</th><th></th></tr>
         ${minds.map((m: any) => `
           <tr>
             <td><strong>${escapeHtml(m.name)}</strong></td>
@@ -160,53 +161,64 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
             <td><code style="font-size:0.8em">${escapeHtml(m.mind_key.slice(0, 20))}...</code></td>
             <td class="muted">${new Date(m.created_at * 1000).toISOString().slice(0, 10)}</td>
             <td>
-              <a class="btn secondary" href="/memories?mind=${m.id}" style="font-size:0.8em;padding:4px 8px">Browse</a>
-              <a class="btn secondary" href="/minds/${m.id}/key" style="font-size:0.8em;padding:4px 8px">Show Key</a>
+              <a class="btn secondary" href="/memories?mind=${m.id}" style="font-size:0.8em;padding:4px 8px">${t(lang, 'dash.browse')}</a>
+              <a class="btn secondary" href="/minds/${m.id}/key" style="font-size:0.8em;padding:4px 8px">${t(lang, 'dash.show_key')}</a>
             </td>
           </tr>
         `).join('')}
-      </table>` : '<p class="muted">No minds yet. Create one below.</p>';
+      </table>` : `<p class="muted">${t(lang, 'dash.no_minds')}</p>`;
 
     // Show a prominent alert if there are unverified memories.
     const verifyAlert = totalUnverified > 0 ? `
       <div class="card warn" style="margin-bottom:16px">
-        <strong>⚠️ ${totalUnverified} unverified memories</strong>
-        <p class="muted" style="margin:6px 0 0 0;font-size:0.9em">
-          Your LLM has stored these, but you haven't confirmed them yet. Verified memories become ground truth (confidence = 1.0).
-        </p>
-        <p style="margin:8px 0 0 0"><a class="btn" href="/verify" style="font-size:0.85em">Review Queue →</a></p>
+        <strong>⚠️ ${totalUnverified} ${t(lang, 'dash.pending_verification')}</strong>
+        <p style="margin:8px 0 0 0"><a class="btn" href="/verify" style="font-size:0.85em">${t(lang, 'nav.verify')} →</a></p>
+      </div>` : '';
+
+    // Onboarding nudge for new users with 0 minds
+    const onboardingNudge = minds.length === 0 ? `
+      <div class="card ok" style="margin-bottom:16px;border-left:4px solid var(--acc2)">
+        <h2 style="margin-top:0">${t(lang, 'dash.onboarding_title')}</h2>
+        <p style="margin:0 0 12px 0">${t(lang, 'dash.onboarding_body')}</p>
+        <ol style="margin:0;padding-left:20px;color:var(--muted);font-size:0.92em;line-height:1.9">
+          <li>${t(lang, 'dash.onboarding_step1')}</li>
+          <li>${t(lang, 'dash.onboarding_step2')}</li>
+          <li>${t(lang, 'dash.onboarding_step3')}</li>
+        </ol>
       </div>` : '';
 
     return reply.type('text/html').send(shell('Dashboard', `
-      <h1>🧠 Dashboard</h1>
+      <h1>${t(lang, 'dash.title')}</h1>
+      ${onboardingNudge}
       ${verifyAlert}
       <div class="grid2">
-        <div class="card"><strong>${minds.length}</strong> Minds</div>
-        <div class="card"><strong>${totalMemories}</strong> Total Memories</div>
-        <div class="card"><strong>${totalVerified}</strong> Verified ✓</div>
-        <div class="card"><strong style="color:var(--warn)">${totalUnverified}</strong> Pending Verification</div>
+        <div class="card"><strong>${minds.length}</strong> ${t(lang, 'dash.minds')}</div>
+        <div class="card"><strong>${totalMemories}</strong> ${t(lang, 'dash.total_memories')}</div>
+        <div class="card"><strong>${totalVerified}</strong> ${t(lang, 'dash.verified')}</div>
+        <div class="card"><strong style="color:var(--warn)">${totalUnverified}</strong> ${t(lang, 'dash.pending_verification')}</div>
       </div>
-      <h2>Your Minds</h2>
+      <h2>${t(lang, 'dash.your_minds')}</h2>
       ${mindsBlock}
-      <h2>Quick Actions</h2>
+      <h2>${t(lang, 'dash.quick_actions')}</h2>
       <div class="card">
         <p>
-          <a class="btn" href="/chat">💬 Open Chat</a>
-          <a class="btn secondary" href="/import">📥 Import Chat Export</a>
-          <a class="btn secondary" href="/memories">🔍 Browse Memories</a>
-          <a class="btn secondary" href="/audit">📜 View Audit Log</a>
+          <a class="btn" href="/chat">💬 ${t(lang, 'dash.open_chat')}</a>
+          <a class="btn secondary" href="/import">${t(lang, 'dash.import_export')}</a>
+          <a class="btn secondary" href="/memories">🔍 ${t(lang, 'dash.view_memories')}</a>
+          <a class="btn secondary" href="/audit">${t(lang, 'dash.view_audit')}</a>
         </p>
         <p class="muted" style="margin-top:8px;font-size:0.85em">
-          💡 <strong>Import</strong>: Lade z.ai Chat-Verläufe hoch und extrahiere automatisch Erinnerungen.
+          ${t(lang, 'dash.import_hint')}
         </p>
+        ${minds.length === 0 ? `<p class="muted" style="margin-top:6px;font-size:0.82em;font-style:italic">💡 ${t(lang, 'dash.actions_locked')}</p>` : ''}
       </div>
-      <h2>Create New Mind</h2>
+      <h2>${t(lang, 'dash.create_mind')}</h2>
       <form method="POST" action="/minds/new" style="max-width:500px">
-        <p><label>Name (e.g. "super-z", "chatgpt", "claude")</label><input type="text" name="name" required></p>
-        <p><label>Description (optional)</label><input type="text" name="description"></p>
-        <button type="submit">Create Mind</button>
+        <p><label>${t(lang, 'dash.name_label')}</label><input type="text" name="name" required></p>
+        <p><label>${t(lang, 'dash.desc_label')}</label><input type="text" name="description"></p>
+        <button type="submit">${t(lang, 'dash.create_mind')}</button>
       </form>
-    `, userId));
+    `, userId, lang));
   });
 
   // POST /minds/new (form)
@@ -221,20 +233,12 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
   // GET /minds/:id/key – show the full mind key
   app.get<{ Params: { id: string } }>('/minds/:id/key', async (req, reply) => {
     const userId = (req as any).userId;
+    const lang = detectLang(req);
     const minds = listMinds(userId);
     const mind = minds.find(m => m.id === req.params.id);
-    if (!mind) return reply.code(404).type('text/html').send(shell('Error', '<div class="card err">Mind not found.</div>', userId, detectLang(req)));
-    return reply.type('text/html').send(shell('Mind Key', `
-      <h1>Mind Key for "${escapeHtml(mind.name)}"</h1>
-      <div class="card ok">
-        <p>This is your <strong>Mind Key</strong>. Give it to your LLM as a Bearer token.</p>
-        <pre style="font-size:0.85em;word-break:break-all">${escapeHtml(mind.mind_key)}</pre>
-      </div>
-      <div class="card">
-        <h2>Quick Start for your LLM</h2>
-        <p>Add this to your LLM's system prompt or first message:</p>
-        <pre style="font-size:0.85em">You have an external memory at https://synapse.schaefer.zone.
-Use this Mind Key as Bearer token: ${escapeHtml(mind.mind_key)}
+    if (!mind) return reply.code(404).type('text/html').send(shell('Error', '<div class="card err">Mind not found.</div>', userId, lang));
+    const systemPrompt = `You have an external memory at https://synapse.schaefer.zone.
+Use this Mind Key as Bearer token: ${mind.mind_key}
 
 At the START of every session, call:
   GET /memory/recall  (returns all memories as readable text)
@@ -243,10 +247,51 @@ When you learn something new, call:
   POST /memory  (store a new memory)
 
 To search your memories:
-  GET /memory/search?q=keyword</pre>
+  GET /memory/search?q=keyword`;
+    return reply.type('text/html').send(shell('Mind Key', `
+      <h1>${t(lang, 'mindkey.title', { name: mind.name })}</h1>
+      <div class="card ok">
+        <p style="margin-top:0">${t(lang, 'mindkey.explain')}</p>
+        <pre id="mind-key-pre" style="font-size:0.85em;word-break:break-all">${escapeHtml(mind.mind_key)}</pre>
+        <button type="button" class="btn secondary" onclick="copyText(document.getElementById('mind-key-pre').textContent, this)">${t(lang, 'mindkey.copy_key')}</button>
       </div>
-      <p><a class="btn" href="/dashboard">← Back to Dashboard</a></p>
-    `, userId));
+      <div class="card">
+        <h2>${t(lang, 'mindkey.quickstart')}</h2>
+        <p>${t(lang, 'mindkey.prompt_intro')}</p>
+        <pre id="sys-prompt-pre" style="font-size:0.85em">${escapeHtml(systemPrompt)}</pre>
+        <button type="button" class="btn secondary" onclick="copyText(document.getElementById('sys-prompt-pre').textContent, this)">${t(lang, 'mindkey.copy_prompt')}</button>
+      </div>
+      <div class="card" style="border-left:4px solid var(--warn)">
+        <p style="margin:0;font-size:0.9em">${t(lang, 'mindkey.security')}</p>
+      </div>
+      <p>
+        <a class="btn secondary" href="/dashboard">${t(lang, 'mindkey.back')}</a>
+        <a class="btn" href="/chat">${t(lang, 'mindkey.next_chat')}</a>
+        <a class="btn secondary" href="/memories?mind=${mind.id}">${t(lang, 'mindkey.next_memories')}</a>
+      </p>
+      <script>
+        function copyText(text, btn) {
+          var original = btn.textContent;
+          function ok() { btn.textContent = '${t(lang, 'mindkey.copied')}'; btn.style.background = 'var(--acc2)'; btn.style.color = '#0a0c10'; setTimeout(function(){ btn.textContent = original; btn.style.background = ''; btn.style.color = ''; }, 2200); }
+          function fail() { btn.textContent = '${t(lang, 'mindkey.copy_failed')}'; setTimeout(function(){ btn.textContent = original; }, 2200); }
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(ok, function() { fallbackCopy(text) ? ok() : fail(); });
+          } else {
+            fallbackCopy(text) ? ok() : fail();
+          }
+        }
+        function fallbackCopy(text) {
+          try {
+            var ta = document.createElement('textarea');
+            ta.value = text; ta.style.position='fixed'; ta.style.opacity='0';
+            document.body.appendChild(ta); ta.select();
+            var ok = document.execCommand('copy');
+            document.body.removeChild(ta);
+            return ok;
+          } catch(e) { return false; }
+        }
+      </script>
+    `, userId, lang));
   });
 
   // GET /memories?mind=ID

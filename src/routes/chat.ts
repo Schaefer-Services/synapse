@@ -297,18 +297,31 @@ export default async function (app: FastifyInstance) {
   #file-queue { flex: 1 1 100%; display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
   .queued-file { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: rgba(124,156,255,0.08); border-radius: 6px; font-size: 0.85em; }
   .queued-file .rm { margin-left: auto; cursor: pointer; color: var(--err); padding: 0 6px; }
+  /* Empty state + waiting indicator (onboarding UX) */
+  .chat-empty { text-align: center; padding: 40px 24px; color: var(--muted); max-width: 560px; margin: 0 auto; }
+  .chat-empty h2 { color: var(--fg); font-size: 1.25em; margin-bottom: 10px; }
+  .chat-empty p { font-size: 0.95em; line-height: 1.6; margin-bottom: 16px; }
+  .chat-empty ol { text-align: left; display: inline-block; margin: 0 auto; padding-left: 20px; line-height: 2; font-size: 0.92em; }
+  .chat-empty code { background: var(--code, #141923); padding: 2px 6px; border-radius: 4px; font-size: 0.9em; color: var(--acc); }
+  #waiting-indicator { display: none; align-self: flex-start; max-width: 80%; margin-top: 4px; }
+  #waiting-indicator.show { display: flex; align-items: center; gap: 8px; }
+  #waiting-indicator .bubble { background: #1a2030; color: var(--muted); border-bottom-left-radius: 4px; font-style: italic; }
+  #waiting-indicator .spinner { width: 14px; height: 14px; border: 2px solid var(--muted); border-top-color: var(--acc); border-radius: 50%; animation: spin 0.8s linear infinite; flex-shrink: 0; }
+  #waiting-indicator.timeout .bubble { color: var(--warn); font-style: normal; }
+  #waiting-indicator.timeout .spinner { display: none; }
+  @keyframes spin { to { transform: rotate(360deg); } }
 </style>
 </head>
 <body>
 <header>
   <div class="brand">🧠 <span>Synapse</span> Chat</div>
   <span class="status-led" id="status-led"></span>
-  <span class="status-text" id="status-text">offline</span>
+  <span class="status-text" id="status-text">AI: offline</span>
   <span class="badge" id="unread-badge">0</span>
   <button id="push-btn">🔔 Push</button>
   <a href="/dashboard">← Dashboard</a>
 </header>
-<div id="messages">${messagesHtml}</div>
+<div id="messages">${history.length === 0 ? `<div class="chat-empty"><h2>${t(lang, 'chat.empty_title')}</h2><p>${t(lang, 'chat.empty_body')}</p><ol><li>${t(lang, 'chat.empty_step1')}</li><li>${t(lang, 'chat.empty_step2')}</li><li>${t(lang, 'chat.empty_step3')}</li></ol></div>` : messagesHtml}<div id="waiting-indicator"><div class="bubble"><span class="spinner"></span><span id="waiting-text">${t(lang, 'chat.waiting')}</span></div></div></div>
 <div id="quote-preview" class="quote-preview"><span id="quote-text"></span><span class="cancel" onclick="cancelQuote()">✕</span></div>
 <div id="input-bar">
   <input type="file" id="file-input" multiple>
@@ -322,8 +335,43 @@ export default async function (app: FastifyInstance) {
   const inputEl = document.getElementById('msg-input');
   const sendBtn = document.getElementById('send-btn');
   const badgeEl = document.getElementById('unread-badge');
+  const waitingEl = document.getElementById('waiting-indicator');
+  const waitingTextEl = document.getElementById('waiting-text');
+  let waitingTimer = null;
+  let emptyStateRemoved = false;
+  const WAITING_TIMEOUT_MS = 30000;
   let lastId = ${history.length > 0 ? history[history.length - 1].id : 0};
   let replyToId = null;
+
+  // ===== Waiting indicator (onboarding UX) =====
+  function removeEmptyState() {
+    if (emptyStateRemoved) return;
+    var empty = messagesEl.querySelector('.chat-empty');
+    if (empty) empty.remove();
+    emptyStateRemoved = true;
+  }
+
+  const WAITING_TEXT = ${JSON.stringify(t(lang, 'chat.waiting'))};
+  const WAITING_HINT = ${JSON.stringify(t(lang, 'chat.waiting_hint'))};
+  const TIMEOUT_TEXT = ${JSON.stringify(t(lang, 'chat.timeout').replace(/<[^>]+>/g, ''))};
+
+  function showWaiting() {
+    removeEmptyState();
+    waitingEl.classList.remove('timeout');
+    waitingTextEl.textContent = WAITING_TEXT + ' ' + WAITING_HINT;
+    waitingEl.classList.add('show');
+    if (waitingTimer) clearTimeout(waitingTimer);
+    waitingTimer = setTimeout(function() {
+      waitingEl.classList.add('timeout');
+      waitingTextEl.textContent = TIMEOUT_TEXT;
+    }, WAITING_TIMEOUT_MS);
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+  }
+
+  function hideWaiting() {
+    if (waitingTimer) { clearTimeout(waitingTimer); waitingTimer = null; }
+    waitingEl.classList.remove('show', 'timeout');
+  }
 
   // Quote functions
   function quoteMessage(btn) {
@@ -459,6 +507,7 @@ export default async function (app: FastifyInstance) {
         attachBtn.classList.remove('uploading');
         pendingFiles = [];
         renderQueue();
+        showWaiting();
       } else {
         const body = { content };
         if (currentReplyTo) body.reply_to_id = currentReplyTo;
@@ -469,6 +518,7 @@ export default async function (app: FastifyInstance) {
         });
         const data = await res.json();
         if (data.id) lastId = Math.max(lastId, data.id);
+        showWaiting();
       }
     } catch (e) {
       msgEl.querySelector('.bubble').style.opacity = '0.5';
@@ -521,6 +571,8 @@ export default async function (app: FastifyInstance) {
           if (!isHuman && Notification.permission === 'granted') {
             new Notification('🧠 Synapse Chat', { body: msg.content.slice(0, 100) });
           }
+          // Hide waiting indicator when an agent reply arrives
+          if (!isHuman) hideWaiting();
         }
         messagesEl.scrollTop = messagesEl.scrollHeight;
         updateBadge();
@@ -561,7 +613,15 @@ export default async function (app: FastifyInstance) {
       const led = document.getElementById('status-led');
       const text = document.getElementById('status-text');
       led.className = 'status-led ' + data.status;
-      text.textContent = data.status === 'online' ? 'online' : data.text;
+      // Prefix with "AI:" so the status is self-explanatory (was a bare "never")
+      const labelText = ${JSON.stringify(t(lang, 'chat.last_reply'))};
+      if (data.status === 'online') {
+        text.textContent = 'AI: online';
+      } else if (data.text === 'never') {
+        text.textContent = labelText + ': ' + ${JSON.stringify(t(lang, 'chat.never'))};
+      } else {
+        text.textContent = labelText + ': ' + data.text;
+      }
     } catch (e) {}
   }
 

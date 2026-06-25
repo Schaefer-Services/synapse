@@ -11,6 +11,9 @@ export default async function (app: FastifyInstance) {
   app.get('/auth', async (req, reply) => {
     const smtpOk = isSmtpConfigured();
     const redirect = (req.query as any).redirect || '/dashboard';
+    const initialTab = (req.query as any).tab === 'register' ? 'register'
+                     : (req.query as any).tab === 'forgot' ? 'forgot'
+                     : 'login';
     const html = `<!doctype html>
 <html lang="en">
 <head>
@@ -52,15 +55,15 @@ export default async function (app: FastifyInstance) {
   <p class="subtitle">Persistent memory for AI agents</p>
 
   <div class="tab-row">
-    <div class="tab active" onclick="switchTab('login')">Login</div>
-    <div class="tab" onclick="switchTab('register')">Register</div>
+    <div class="tab${initialTab === 'login' ? ' active' : ''}" onclick="switchTab('login')">Login</div>
+    <div class="tab${initialTab === 'register' ? ' active' : ''}" onclick="switchTab('register')">Register</div>
   </div>
 
   <div id="error-msg" class="error-msg"></div>
   <div id="success-msg" class="success-msg"></div>
 
   <!-- Login -->
-  <div id="login-section" class="form-section active">
+  <div id="login-section" class="form-section${initialTab === 'login' ? ' active' : ''}">
     <form id="login-form" onsubmit="return doLogin(event)">
       <div class="form-group">
         <label>Email</label>
@@ -76,7 +79,7 @@ export default async function (app: FastifyInstance) {
   </div>
 
   <!-- Register -->
-  <div id="register-section" class="form-section">
+  <div id="register-section" class="form-section${initialTab === 'register' ? ' active' : ''}">
     <form id="register-form" onsubmit="return doRegister(event)">
       <div class="form-group">
         <label>Email</label>
@@ -95,7 +98,7 @@ export default async function (app: FastifyInstance) {
   </div>
 
   <!-- Forgot Password -->
-  <div id="forgot-section" class="form-section">
+  <div id="forgot-section" class="form-section${initialTab === 'forgot' ? ' active' : ''}">
     ${!smtpOk ? '<div class="error-msg" style="display:block">⚠️ SMTP not configured. Password reset unavailable.</div>' : ''}
     <form id="forgot-form" onsubmit="return doForgot(event)">
       <div class="form-group">
@@ -113,6 +116,15 @@ export default async function (app: FastifyInstance) {
 
 <script>
   const redirect = '${redirect}';
+
+  // Honor ?tab=register / ?tab=forgot on page load (e.g. from landing page "Get Started")
+  (function initialTabSwitch() {
+    const t = '${initialTab}';
+    if (t === 'register' || t === 'forgot') {
+      // Hide the tab-row for forgot, keep it for register
+      if (t === 'forgot') document.querySelector('.tab-row').style.display = 'none';
+    }
+  })();
 
   function switchTab(tab) {
     document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
