@@ -357,6 +357,11 @@ export default async function (app: FastifyInstance) {
 
   function showWaiting() {
     removeEmptyState();
+    // Move the waiting indicator to the END of the messages container,
+    // so it appears BELOW the most recently sent message (not above it).
+    // Without this, the indicator stays at its original DOM position
+    // (which was before any dynamically appended messages).
+    messagesEl.appendChild(waitingEl);
     waitingEl.classList.remove('timeout');
     waitingTextEl.textContent = WAITING_TEXT + ' ' + WAITING_HINT;
     waitingEl.classList.add('show');
