@@ -20,9 +20,10 @@ function getVapidKeys(): { publicKey: string; privateKey: string } {
     // Generate once at startup (will change on restart unless saved to env)
     const generated = webpush.generateVAPIDKeys();
     vapidKeys = generated;
-    console.log('VAPID keys generated. Add to .env for persistence:');
+    console.log('VAPID keys auto-generated. Add to .env for persistence:');
     console.log('VAPID_PUBLIC_KEY=' + generated.publicKey);
-    console.log('VAPID_PRIVATE_KEY=' + generated.privateKey);
+    console.log('VAPID_PRIVATE_KEY=<set via environment variable>');
+    console.warn('[SECURITY] VAPID private key was auto-generated and is NOT logged. Set VAPID_PRIVATE_KEY env var for persistence.');
   }
 
   const keys = vapidKeys!;

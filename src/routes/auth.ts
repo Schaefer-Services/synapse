@@ -10,7 +10,10 @@ import { detectLang } from '../lib/i18n.js';
 export default async function (app: FastifyInstance) {
   app.get('/auth', async (req, reply) => {
     const smtpOk = isSmtpConfigured();
-    const redirect = (req.query as any).redirect || '/dashboard';
+    const rawRedirect = String((req.query as any).redirect || '/dashboard');
+    // Security: only allow relative paths starting with single / (not //)
+    const redirect = (rawRedirect.startsWith('/') && !rawRedirect.startsWith('//'))
+      ? rawRedirect : '/dashboard';
     const initialTab = (req.query as any).tab === 'register' ? 'register'
                      : (req.query as any).tab === 'forgot' ? 'forgot'
                      : 'login';
@@ -123,11 +126,11 @@ export default async function (app: FastifyInstance) {
 </div>
 
 <script>
-  const redirect = '${redirect}';
+  const redirect = ${JSON.stringify(redirect)};
 
   // Honor ?tab=register / ?tab=forgot on page load (e.g. from landing page "Get Started")
   (function initialTabSwitch() {
-    const t = '${initialTab}';
+    const t = ${JSON.stringify(initialTab)};
     if (t === 'register' || t === 'forgot') {
       // Hide the tab-row for forgot, keep it for register
       if (t === 'forgot') document.querySelector('.tab-row').style.display = 'none';

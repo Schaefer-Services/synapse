@@ -178,8 +178,10 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
 
   // GET /login → redirect to /auth
   app.get('/login', async (req, reply) => {
-    const redirect = (req.query as any).redirect || '/dashboard';
-    return reply.redirect(`/auth?redirect=${redirect}`, 303);
+    const rawRedirect = String((req.query as any).redirect || '/dashboard');
+    const redirect = (rawRedirect.startsWith('/') && !rawRedirect.startsWith('//'))
+      ? rawRedirect : '/dashboard';
+    return reply.redirect(`/auth?redirect=${encodeURIComponent(redirect)}`, 303);
   });
 
   // GET /logout

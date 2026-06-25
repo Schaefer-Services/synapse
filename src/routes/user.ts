@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import rateLimit from '@fastify/rate-limit';
 import {
   createUser, verifyUser, createToken,
   createMind, listMinds, deleteMind,
@@ -25,7 +26,17 @@ const CreateMindSchema = z.object({
 
 export default async function (app: FastifyInstance) {
 
-  // POST /register
+  // Security: rate-limit authentication endpoints to prevent brute-force
+  if (process.env.NODE_ENV !== 'test') {
+    await app.register(rateLimit, {
+      max: 10,
+      timeWindow: '60 seconds',
+      addHeaders: false,
+      errorResponseBuilder: () => ({ error: 'too_many_requests', message: 'Rate limit exceeded. Try again later.' }),
+    });
+  }
+
+  // POST /register (rate-limited in production)
   app.post('/register', async (req, reply) => {
     const parsed = RegisterSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -35,7 +46,7 @@ export default async function (app: FastifyInstance) {
       const user = createUser(parsed.data.email, parsed.data.password, parsed.data.display_name);
       const token = createToken(user.id);
       reply.setCookie('memory_session', token, {
-        httpOnly: true, secure: process.env.NODE_ENV === 'production',
+        httpOnly: true, secure: process.env.NODE_ENV !== 'test',
         sameSite: 'strict', path: '/', maxAge: 30 * 86400,
       });
       return reply.send({ status: 'registered', user: { id: user.id, email: user.email }, token });
@@ -59,7 +70,7 @@ export default async function (app: FastifyInstance) {
     }
     const token = createToken(user.id);
     reply.setCookie('memory_session', token, {
-      httpOnly: true, secure: process.env.NODE_ENV === 'production',
+      httpOnly: true, secure: process.env.NODE_ENV !== 'test',
       sameSite: 'strict', path: '/', maxAge: 30 * 86400,
     });
     return reply.send({ status: 'ok', user: { id: user.id, email: user.email, display_name: user.display_name }, token });

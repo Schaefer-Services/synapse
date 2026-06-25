@@ -13,6 +13,33 @@
 
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+
+// === SSRF protection for webhook URLs ===
+function isWebhookUrlAllowed(urlStr: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(urlStr);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
+  const hostname = url.hostname.toLowerCase();
+  if (
+    hostname === 'localhost' ||
+    hostname === '127.0.0.1' ||
+    hostname === '::1' ||
+    hostname === '0.0.0.0' ||
+    hostname.endsWith('.local') ||
+    hostname.endsWith('.internal') ||
+    hostname === '169.254.169.254' ||
+    hostname.startsWith('10.') ||
+    hostname.startsWith('192.168.') ||
+    (hostname.startsWith('172.') && parseInt(hostname.split('.')[1], 10) >= 16 && parseInt(hostname.split('.')[1], 10) <= 31)
+  ) {
+    return false;
+  }
+  return true;
+}
 import db from '../db/index.js';
 import { requireMind, requireMindOrUser } from '../lib/auth.js';
 import { randomUUID } from 'node:crypto';
@@ -251,6 +278,11 @@ export default async function webhookRoutes(app: FastifyInstance) {
       return reply.code(400).send({ error: 'invalid_body', details: parsed.error.flatten() });
     }
 
+    // Security: validate URL is not pointing to internal services (SSRF protection)
+    if (!isWebhookUrlAllowed(parsed.data.url)) {
+      return reply.code(400).send({ error: 'invalid_url', message: 'Webhook URL must be a public HTTP/HTTPS endpoint. Private/internal IPs are not allowed.' });
+    }
+
     // Rate limit: max 20 webhooks per mind to prevent abuse
     const count = (db.prepare('SELECT COUNT(*) as c FROM webhooks WHERE mind_id = ?').get(mind.id) as any).c;
     if (count >= 20) {
@@ -329,6 +361,11 @@ export default async function webhookRoutes(app: FastifyInstance) {
 
     const existing = db.prepare('SELECT id FROM webhooks WHERE id = ? AND mind_id = ?').get(req.params.id, mind.id);
     if (!existing) return reply.code(404).send({ error: 'not_found' });
+
+    // Security: validate URL if being updated (SSRF protection)
+    if (parsed.data.url !== undefined && !isWebhookUrlAllowed(parsed.data.url)) {
+      return reply.code(400).send({ error: 'invalid_url', message: 'Webhook URL must be a public HTTP/HTTPS endpoint. Private/internal IPs are not allowed.' });
+    }
 
     const updates: string[] = [];
     const values: any[] = [];

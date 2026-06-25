@@ -45,7 +45,7 @@ const app = Fastify({
   bodyLimit: 10 * 1024 * 1024, // 10 MB (chat imports can be large)
 });
 
-app.register(cookie, { secret: process.env.JWT_SECRET || 'change-me-in-prod' });
+app.register(cookie, { secret: process.env.JWT_SECRET });
 app.register(formbody);
 app.register(multipart, { limits: { fileSize: 10 * 1024 * 1024 } });
 

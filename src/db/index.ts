@@ -8,7 +8,21 @@ import jwt from 'jsonwebtoken';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const DB_PATH = process.env.DB_PATH || resolve(__dirname, '../../data/memory.db');
-const JWT_SECRET = process.env.JWT_SECRET || 'change-me-in-prod';
+
+// Security: fail-fast if JWT_SECRET is missing or too weak
+const _rawJwtSecret = process.env.JWT_SECRET;
+if (!_rawJwtSecret || _rawJwtSecret.length < 32 || _rawJwtSecret === 'change-me-in-prod') {
+  // Allow weak/missing secret in test environment only
+  if (process.env.NODE_ENV !== 'test') {
+    console.error('[FATAL] JWT_SECRET is not set, too short (<32 chars), or still uses the default value. Refusing to start.');
+    console.error('        Set a strong, random JWT_SECRET (>=32 chars) as an environment variable.');
+    process.exit(1);
+  }
+}
+// In production: use the validated env var. In tests: allow fallback so test suites work.
+const JWT_SECRET = (_rawJwtSecret && _rawJwtSecret.length >= 32 && _rawJwtSecret !== 'change-me-in-prod')
+  ? _rawJwtSecret
+  : 'test-secret-for-ci-only-not-production-safe-32ch';
 
 const db = new Database(DB_PATH);
 db.pragma('journal_mode = WAL');

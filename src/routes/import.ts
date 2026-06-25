@@ -496,7 +496,7 @@ export default async function (app: FastifyInstance) {
       return r.json();
     }).then(function(data) {
       if (data.error) {
-        previewEl.innerHTML = '<p style="color:var(--err)">Error: ' + data.error + '</p>';
+        previewEl.innerHTML = '<p style="color:var(--err)">Error: ' + escapeHtml(String(data.error)) + '</p>';
         return;
       }
       var html = '<p class="muted">' + data.message_count + ' messages found. ' + data.preview.length + ' would be imported:</p>';
@@ -507,7 +507,7 @@ export default async function (app: FastifyInstance) {
       if (data.preview.length > 50) html += '<p class="muted">... and ' + (data.preview.length - 50) + ' more</p>';
       previewEl.innerHTML = html;
       importBtn.disabled = false;
-    }).catch(function(e) { previewEl.innerHTML = '<p style="color:var(--err)">Error: ' + e + '</p>'; });
+    }).catch(function(e) { previewEl.innerHTML = '<p style="color:var(--err)">Error: ' + escapeHtml(String(e)) + '</p>'; });
   }
 
   function doImport() {
@@ -536,7 +536,7 @@ export default async function (app: FastifyInstance) {
         resultEl.textContent = 'Error: ' + data.error;
       } else {
         resultEl.className = 'success';
-        resultEl.innerHTML = '✅ ' + data.memories_created + ' memories imported!';
+        resultEl.innerHTML = '✅ ' + escapeHtml(String(data.memories_created)) + ' memories imported!';
         previewEl.classList.remove('show');
       }
       resultEl.style.display = 'block';
