@@ -797,52 +797,94 @@ To search your memories:
     return reply.redirect('/dashboard', 303);
   });
 
-  // ===== Settings (Password change) =====
+  // ===== Settings (Password change + Account deletion) =====
   app.get('/settings', async (req, reply) => {
     const userId = (req as any).userId;
+    const lang = detectLang(req);
     const user = getUserById(userId);
-    return reply.type('text/html').send(shell('Settings', `
-      <h1>⚙️ Settings</h1>
+    return reply.type('text/html').send(shell(t(lang, 'settings.title'), `
+      <h1>${t(lang, 'settings.title')}</h1>
       <div class="card">
-        <h2>Account</h2>
-        <p><strong>Email:</strong> ${escapeHtml(user?.email || '')}</p>
-        <p><strong>Name:</strong> ${escapeHtml(user?.display_name || '(none)')}</p>
+        <h2>${t(lang, 'nav.settings')}</h2>
+        <p><strong>${t(lang, 'settings.email') || 'Email'}:</strong> ${escapeHtml(user?.email || '')}</p>
+        <p><strong>${t(lang, 'settings.name') || 'Name'}:</strong> ${escapeHtml(user?.display_name || '—')}</p>
       </div>
       <div class="card">
-        <h2>🛠️ Tools</h2>
-        <p><a class="btn" href="/import">📥 Import Chat Export</a></p>
-        <p class="muted" style="margin-top:6px;font-size:0.88em">
-          Lade einen z.ai Chat-Verlauf hoch (.html oder .json). Das System extrahiert
-          automatisch Erinnerungen und speichert sie in deinem Mind.
-        </p>
-        <p class="muted" style="font-size:0.85em">
-          💡 Für wiederkehrende Imports gibt es ein Tampermonkey-Userskript.
-          Frage deinen Agenten nach dem <code>zai_export_tampermonkey.user.js</code>.
-        </p>
+        <h2>${t(lang, 'settings.tools')}</h2>
+        <p><a class="btn" href="/import">📥 ${t(lang, 'settings.import_hint').split('.')[0]}</a></p>
+        <p class="muted" style="margin-top:6px;font-size:0.88em">${t(lang, 'settings.import_hint')}</p>
+        <p class="muted" style="font-size:0.85em">${t(lang, 'settings.tampermonkey_hint')}</p>
       </div>
       <div class="card">
-        <h2>Change Password</h2>
+        <h2>${t(lang, 'settings.change_password')}</h2>
         <form method="POST" action="/settings/password" style="max-width:400px">
-          <p><label>Current Password</label><input type="password" name="old_password" required></p>
-          <p><label>New Password (min 6 chars)</label><input type="password" name="new_password" required minlength="6"></p>
-          <p><label>Confirm New Password</label><input type="password" name="confirm_password" required></p>
-          <button type="submit">Change Password</button>
+          <p><label>${t(lang, 'settings.current_password') || 'Current Password'}</label><input type="password" name="old_password" required></p>
+          <p><label>${t(lang, 'settings.new_password') || 'New Password (min 6 chars)'}</label><input type="password" name="new_password" required minlength="6"></p>
+          <p><label>${t(lang, 'settings.confirm_password') || 'Confirm New Password'}</label><input type="password" name="confirm_password" required></p>
+          <button type="submit">${t(lang, 'settings.change_password')}</button>
         </form>
       </div>
-    `, userId));
+      <div class="card err" style="border-color:var(--err)">
+        <h2>⚠️ ${t(lang, 'settings.danger_zone')}</h2>
+        <p>${t(lang, 'settings.delete_account_desc')}</p>
+        <form method="POST" action="/settings/delete-account" style="max-width:400px;margin-top:12px" onsubmit="return confirm(${JSON.stringify(t(lang, 'settings.delete_account_confirm'))})">
+          <p><label>${t(lang, 'settings.delete_account_password')}</label><input type="password" name="password" required></p>
+          <p><label>${t(lang, 'settings.delete_account_confirm')}</label><input type="text" name="confirm_text" required pattern="DELETE" placeholder="DELETE"></p>
+          <button type="submit" class="danger">${t(lang, 'settings.delete_account_btn')}</button>
+        </form>
+      </div>
+    `, userId, lang));
   });
 
   app.post('/settings/password', async (req, reply) => {
     const userId = (req as any).userId;
+    const lang = detectLang(req);
     const body = req.body as any;
     if (body.new_password !== body.confirm_password) {
-      return reply.type('text/html').send(shell('Settings', '<div class="card err">Passwords do not match.</div><a class="btn" href="/settings">Back</a>', userId, detectLang(req)));
+      return reply.type('text/html').send(shell(t(lang, 'settings.title'), '<div class="card err">' + escapeHtml(t(lang, 'settings.password_mismatch') || 'Passwords do not match.') + '</div><a class="btn" href="/settings">' + escapeHtml(t(lang, 'common.back') || 'Back') + '</a>', userId, lang));
     }
     const ok = changePassword(userId, body.old_password, body.new_password);
     if (!ok) {
-      return reply.type('text/html').send(shell('Settings', '<div class="card err">Current password is incorrect.</div><a class="btn" href="/settings">Back</a>', userId, detectLang(req)));
+      return reply.type('text/html').send(shell(t(lang, 'settings.title'), '<div class="card err">' + escapeHtml(t(lang, 'settings.password_wrong') || 'Current password is incorrect.') + '</div><a class="btn" href="/settings">' + escapeHtml(t(lang, 'common.back') || 'Back') + '</a>', userId, lang));
     }
-    return reply.type('text/html').send(shell('Settings', '<div class="card ok">✅ Password changed successfully.</div><a class="btn" href="/dashboard">Dashboard</a>', userId, detectLang(req)));
+    return reply.type('text/html').send(shell(t(lang, 'settings.title'), '<div class="card ok">✅ ' + escapeHtml(t(lang, 'settings.password_changed') || 'Password changed successfully.') + '</div><a class="btn" href="/dashboard">' + escapeHtml(t(lang, 'nav.dashboard')) + '</a>', userId, lang));
+  });
+
+  // POST /settings/delete-account — Self-service account deletion
+  app.post('/settings/delete-account', async (req, reply) => {
+    const userId = (req as any).userId;
+    const lang = detectLang(req);
+    const body = req.body as any;
+
+    // Verify password
+    const user = db.prepare('SELECT * FROM users WHERE id = ?').get(userId) as any;
+    if (!user) return reply.redirect('/logout', 303);
+    const bcrypt = await import('bcryptjs');
+    if (!bcrypt.compareSync(body.password || '', user.password_hash)) {
+      return reply.type('text/html').send(shell(t(lang, 'settings.title'), '<div class="card err">' + escapeHtml(t(lang, 'settings.password_wrong') || 'Current password is incorrect.') + '</div><a class="btn" href="/settings">' + escapeHtml(t(lang, 'common.back') || 'Back') + '</a>', userId, lang));
+    }
+
+    // Verify confirmation text
+    if (body.confirm_text !== 'DELETE') {
+      return reply.type('text/html').send(shell(t(lang, 'settings.title'), '<div class="card err">' + escapeHtml(t(lang, 'settings.delete_account_confirm')) + '</div><a class="btn" href="/settings">' + escapeHtml(t(lang, 'common.back') || 'Back') + '</a>', userId, lang));
+    }
+
+    // Don't allow admin to delete themselves if they're the only admin
+    const { isAdmin } = await import('../db/index.js');
+    if (isAdmin(userId)) {
+      const adminCount = (db.prepare('SELECT COUNT(*) as c FROM users WHERE is_admin = 1').get() as any).c;
+      if (adminCount <= 1) {
+        return reply.type('text/html').send(shell(t(lang, 'settings.title'), '<div class="card err">' + escapeHtml(t(lang, 'settings.last_admin') || 'Cannot delete the last admin account.') + '</div><a class="btn" href="/settings">' + escapeHtml(t(lang, 'common.back') || 'Back') + '</a>', userId, lang));
+      }
+    }
+
+    // Delete the account — cascading FK deletes all minds, memories, chat, etc.
+    const { deleteUserAdmin } = await import('../db/index.js');
+    deleteUserAdmin(userId);
+
+    // Clear session cookie and redirect to landing page
+    reply.clearCookie(SESSION_COOKIE, { path: '/' });
+    return reply.type('text/html').send(`<!doctype html><html><head><meta http-equiv="refresh" content="3;url=/"></head><body style="background:#0a0c10;color:#e6e9ef;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh"><div style="text-align:center"><h1>✅ ${escapeHtml(t(lang, 'settings.deleted'))}</h1><p>Redirecting...</p></div></body></html>`);
   });
 
   // ===== Agent Task Management =====

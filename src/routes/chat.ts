@@ -316,7 +316,7 @@ export default async function (app: FastifyInstance) {
 <header>
   <div class="brand">🧠 <span>Synapse</span> Chat</div>
   <span class="status-led" id="status-led"></span>
-  <span class="status-text" id="status-text">AI: offline</span>
+  <span class="status-text" id="status-text">${escapeHtml(t(lang, 'chat.last_seen'))}: ${escapeHtml(t(lang, 'chat.never'))}</span>
   <span class="badge" id="unread-badge">0</span>
   <button id="push-btn">🔔 Push</button>
   <a href="/dashboard">← Dashboard</a>
@@ -613,12 +613,14 @@ export default async function (app: FastifyInstance) {
       const led = document.getElementById('status-led');
       const text = document.getElementById('status-text');
       led.className = 'status-led ' + data.status;
-      // Prefix with "AI:" so the status is self-explanatory (was a bare "never")
-      const labelText = ${JSON.stringify(t(lang, 'chat.last_reply'))};
+      // "Last seen" = when the AI was last active (polled), not when it last sent a reply.
+      const labelText = ${JSON.stringify(t(lang, 'chat.last_seen'))};
+      const neverText = ${JSON.stringify(t(lang, 'chat.never'))};
+      const onlineText = ${JSON.stringify(t(lang, 'chat.online'))};
       if (data.status === 'online') {
-        text.textContent = 'AI: online';
+        text.textContent = labelText + ': ' + onlineText;
       } else if (data.text === 'never') {
-        text.textContent = labelText + ': ' + ${JSON.stringify(t(lang, 'chat.never'))};
+        text.textContent = labelText + ': ' + neverText;
       } else {
         text.textContent = labelText + ': ' + data.text;
       }
