@@ -47,6 +47,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - 13 new security tests (199/199 passing)
 
+**Iteration 4 (commit 378e53c):**
+- **Fixed** CRITICAL XSS in `onsubmit` confirm dialogs — `JSON.stringify()` produces `"` which breaks HTML attribute context, enabling attribute injection. Replaced ALL 10 `onsubmit` handlers with safe `data-confirm`/`data-email` + `this.dataset.*` pattern across `admin-routes.ts` and `admin/routes.ts`
+- **Fixed** Open Redirect via `Referer` header in verify/unverify endpoints — replaced attacker-controlled `req.headers.referer` with safe default redirect
+- **Fixed** SSRF in admin script import — added full URL validation (protocol check, private IP blocking, `redirect: 'manual'`)
+- **Fixed** SSRF in webhook dispatch — added `webhookSafeFetch()` that blocks redirect chains to internal IPs
+- **Fixed** Information Disclosure in registration error — replaced internal `e.message` with generic error message
+- **Fixed** Impersonation cookies missing `secure` flag — added conditional secure flag to 3 cookie operations
+- **Added** 3 new i18n keys (`scripts.invalid_url`, `scripts.only_http_https`, `scripts.no_private_ips`) across all 20 languages
+- **Added** CHANGELOG.md (this file) — documenting all changes from Cycles A through D
+- **Updated** tests for new patterns (217/217 passing, 23 new/updated)
+
 ## [Cycle C] — Mobile/PWA & Accessibility (2026-06-26)
 
 ### Changed
