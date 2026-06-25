@@ -5,6 +5,7 @@ import {
   createMind, listMinds, deleteMind,
 } from '../db/index.js';
 import { requireUser } from '../lib/auth.js';
+import { detectLang } from '../lib/i18n.js';
 
 const RegisterSchema = z.object({
   email: z.string().email(),
@@ -81,7 +82,7 @@ export default async function (app: FastifyInstance) {
       return reply.code(400).send({ error: 'invalid_body', details: parsed.error.flatten() });
     }
 
-    const mind = createMind(userId, parsed.data.name, parsed.data.description);
+    const mind = createMind(userId, parsed.data.name, parsed.data.description, detectLang(req));
     return reply.send({
       status: 'created',
       mind: {

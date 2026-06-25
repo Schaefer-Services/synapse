@@ -5,6 +5,7 @@
  */
 import type { FastifyInstance } from 'fastify';
 import { isSmtpConfigured } from '../lib/smtp.js';
+import { detectLang } from '../lib/i18n.js';
 
 export default async function (app: FastifyInstance) {
   app.get('/auth', async (req, reply) => {

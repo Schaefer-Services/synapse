@@ -214,7 +214,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
     const userId = (req as any).userId;
     const body = req.body as any;
     if (!body?.name) return reply.redirect('/dashboard', 303);
-    const mind = createMind(userId, body.name, body.description);
+    const mind = createMind(userId, body.name, body.description, detectLang(req));
     return reply.redirect(`/minds/${mind.id}/key`, 303);
   });
 
@@ -1013,7 +1013,7 @@ To search your memories:
     const token = createPasswordReset(email);
     if (token) {
       const resetLink = `https://${req.hostname}/reset-password?token=${token}`;
-      const sent = await sendPasswordResetEmail(email, resetLink);
+      const sent = await sendPasswordResetEmail(email, resetLink, detectLang(req));
       if (sent) {
         return reply.type('text/html').send(shell('Forgot Password', '<div class="card ok">✅ Reset link sent. Check your email.</div>', undefined, detectLang(req)));
       }

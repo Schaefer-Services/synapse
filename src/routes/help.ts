@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { detectLang } from '../lib/i18n.js';
 
 const HELP_HTML = `<!doctype html>
 <html lang="en">

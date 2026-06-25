@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requireUser, requireMind } from '../lib/auth.js';
 import { db, listMinds } from '../db/index.js';
+import { detectLang } from '../lib/i18n.js';
 
 const ImportSchema = z.object({
   format: z.enum(['html', 'json', 'text', 'zai']).default('text'),
@@ -359,7 +360,7 @@ export default async function (app: FastifyInstance) {
     const mindOptions = minds.map((m: any) => `<option value="${m.id}">${escapeHtmlAttr(m.name)}</option>`).join('');
 
     const html = `<!doctype html>
-<html lang="de">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -400,10 +401,10 @@ export default async function (app: FastifyInstance) {
 <body>
 <header>
   <h1>📥 Chat Import</h1>
-  <p class="muted">Importiere Chat-Verläufe als Erinnerungen. <a href="/dashboard">← Dashboard</a> · <a href="/chat">Chat</a></p>
+  <p class="muted">Import chat histories as memories. <a href="/dashboard">← Dashboard</a> · <a href="/chat">Chat</a></p>
 </header>
 
-<h2>1. Inhalt einfügen</h2>
+<h2>1. Paste content</h2>
 <div class="row">
   <label>Mind:</label>
   <select id="mind-select">
@@ -417,16 +418,16 @@ export default async function (app: FastifyInstance) {
   </select>
 </div>
 
-<textarea id="content" placeholder="Hier Chat-Verlauf einfügen...&#10;&#10;Human: Hallo&#10;Agent: Hi!&#10;Human: Was gibt es neues?&#10;Agent: ..."></textarea>
+<textarea id="content" placeholder="Paste chat history here...&#10;&#10;Human: Hallo&#10;Agent: Hi!&#10;Human: Was gibt es neues?&#10;Agent: ..."></textarea>
 
 <div class="row" style="margin-top:10px">
   <input type="file" id="file-input" accept=".html,.htm,.json,.txt,.md">
 </div>
 
-<h2>2. Vorschau & Import</h2>
+<h2>2. Preview & Import</h2>
 <div class="row">
-  <button id="preview-btn" onclick="doPreview()">👁 Vorschau</button>
-  <button id="import-btn" onclick="doImport()" disabled class="secondary">📥 Importieren</button>
+  <button id="preview-btn" onclick="doPreview()">👁 Preview</button>
+  <button id="import-btn" onclick="doImport()" disabled class="secondary">📥 Import</button>
 </div>
 
 <div id="preview"></div>
@@ -465,10 +466,10 @@ export default async function (app: FastifyInstance) {
 
   function doPreview() {
     var content = contentEl.value.trim();
-    if (!content) { alert('Bitte Inhalt einfügen'); return; }
+    if (!content) { alert('Please paste content first'); return; }
     resultEl.style.display = 'none';
     previewEl.classList.add('show');
-    previewEl.innerHTML = '<p class="muted">Lade Vorschau...</p>';
+    previewEl.innerHTML = '<p class="muted">Loading preview...</p>';
 
     fetch('/import', {
       method: 'POST',
@@ -478,33 +479,33 @@ export default async function (app: FastifyInstance) {
       if (!r.ok) {
         return r.text().then(function(t) {
           if (t.includes('413') || t.includes('Request Entity Too Large')) {
-            throw new Error('Datei zu groß (max 10MB). Bitte kleinere Export verwenden.');
+            throw new Error('File too large (max 10MB). Please use a smaller export.');
           }
-          throw new Error('Server Fehler ' + r.status + ': ' + t.substring(0, 200));
+          throw new Error('Server error ' + r.status + ': ' + t.substring(0, 200));
         });
       }
       return r.json();
     }).then(function(data) {
       if (data.error) {
-        previewEl.innerHTML = '<p style="color:var(--err)">Fehler: ' + data.error + '</p>';
+        previewEl.innerHTML = '<p style="color:var(--err)">Error: ' + data.error + '</p>';
         return;
       }
-      var html = '<p class="muted">' + data.message_count + ' Nachrichten gefunden. ' + data.preview.length + ' würden importiert:</p>';
+      var html = '<p class="muted">' + data.message_count + ' messages found. ' + data.preview.length + ' would be imported:</p>';
       for (var i = 0; i < Math.min(data.preview.length, 50); i++) {
         var m = data.preview[i];
         html += '<div class="msg-preview ' + m.role + '"><span class="role">' + m.role + '</span><span class="cat">[' + m.category + ' / ' + m.priority + ']</span><br>' + escapeHtml(m.content) + '</div>';
       }
-      if (data.preview.length > 50) html += '<p class="muted">... und ' + (data.preview.length - 50) + ' weitere</p>';
+      if (data.preview.length > 50) html += '<p class="muted">... and ' + (data.preview.length - 50) + ' more</p>';
       previewEl.innerHTML = html;
       importBtn.disabled = false;
-    }).catch(function(e) { previewEl.innerHTML = '<p style="color:var(--err)">Fehler: ' + e + '</p>'; });
+    }).catch(function(e) { previewEl.innerHTML = '<p style="color:var(--err)">Error: ' + e + '</p>'; });
   }
 
   function doImport() {
     var content = contentEl.value.trim();
     if (!content) return;
     importBtn.disabled = true;
-    importBtn.textContent = 'Importiere...';
+    importBtn.textContent = 'Importing...';
 
     fetch('/import', {
       method: 'POST',
@@ -516,27 +517,27 @@ export default async function (app: FastifyInstance) {
           if (t.includes('413') || t.includes('Request Entity Too Large')) {
             throw new Error('Datei zu groß (max 10MB).');
           }
-          throw new Error('Server Fehler ' + r.status);
+          throw new Error('Server error ' + r.status);
         });
       }
       return r.json();
     }).then(function(data) {
       if (data.error) {
         resultEl.className = 'error';
-        resultEl.textContent = 'Fehler: ' + data.error;
+        resultEl.textContent = 'Error: ' + data.error;
       } else {
         resultEl.className = 'success';
-        resultEl.innerHTML = '✅ ' + data.memories_created + ' Erinnerungen importiert!';
+        resultEl.innerHTML = '✅ ' + data.memories_created + ' memories imported!';
         previewEl.classList.remove('show');
       }
       resultEl.style.display = 'block';
-      importBtn.textContent = '📥 Importieren';
+      importBtn.textContent = '📥 Import';
     }).catch(function(e) {
       resultEl.className = 'error';
-      resultEl.textContent = 'Fehler: ' + e;
+      resultEl.textContent = 'Error: ' + e;
       resultEl.style.display = 'block';
       importBtn.disabled = false;
-      importBtn.textContent = '📥 Importieren';
+      importBtn.textContent = '📥 Import';
     });
   }
 
