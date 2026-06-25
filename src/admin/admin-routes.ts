@@ -437,10 +437,15 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
       return reply.type('text/html').send(shell('Error', '<div class="card err">Missing target user_id.</div><p><a class="btn" href="/admin/panel/minds">Back</a></p>', userId, detectLang(req), buildImpersonationBanner(req), true));
     }
     let parsed: any;
+    const rawJson = String(body?.json || '');
+    // Defensive size limit: reject unreasonably large imports (5 MB).
+    if (rawJson.length > 5 * 1024 * 1024) {
+      return reply.type('text/html').send(shell('Error', 'Import payload too large (max 5 MB). Split your export into smaller imports.', userId, detectLang(req), buildImpersonationBanner(req), true));
+    }
     try {
-      parsed = JSON.parse(String(body?.json || ''));
+      parsed = JSON.parse(rawJson);
     } catch (e: any) {
-      return reply.type('text/html').send(shell('Error', `<div class="card err">Invalid JSON: ${escapeHtml(e.message)}</div><p><a class="btn" href="/admin/panel/minds">Back</a></p>`, userId, detectLang(req), buildImpersonationBanner(req), true));
+      return reply.type('text/html').send(shell('Error', `Invalid JSON: ${escapeHtml(e.message)}`, userId, detectLang(req), buildImpersonationBanner(req), true));
     }
     // Accept both shapes: raw {name, description, memories} or envelope
     // {format: 'synapse-mind-export', mind: {name, description}, memories: [...]}.
@@ -470,8 +475,12 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
     const userId = (req as any).userId as string;
     const body = req.body as any;
     let parsed: any;
+    const rawJson2 = String(body?.json || '');
+    if (rawJson2.length > 5 * 1024 * 1024) {
+      return reply.type('text/html').send(shell('Error', 'Import payload too large (max 5 MB). Split your export into smaller imports.', userId, detectLang(req), buildImpersonationBanner(req), true));
+    }
     try {
-      parsed = JSON.parse(String(body?.json || ''));
+      parsed = JSON.parse(rawJson2);
     } catch (e: any) {
       return reply.type('text/html').send(shell('Error', `<div class="card err">Invalid JSON: ${escapeHtml(e.message)}</div><p><a class="btn" href="/admin/panel/minds/${encodeURIComponent(req.params.id)}">Back</a></p>`, userId, detectLang(req), buildImpersonationBanner(req), true));
     }

@@ -138,7 +138,7 @@ async function processPendingCalls(): Promise<void> {
   processorRunning = false;
 }
 
-/** Call a single webhook URL with the event payload. */
+/** Call a single webhook URL with the event payload. Retries on transient failures. */
 async function callWebhook(call: PendingCall): Promise<void> {
   const body = JSON.stringify({
     event: call.event,
@@ -159,35 +159,56 @@ async function callWebhook(call: PendingCall): Promise<void> {
     headers['X-Synapse-Signature'] = `sha256=${sig}`;
   }
 
-  try {
-    const res = await fetch(call.url, {
-      method: 'POST',
-      headers,
-      body,
-      signal: AbortSignal.timeout(10000), // 10s timeout
-    });
+  const MAX_RETRIES = 3;
+  const BASE_DELAY_MS = 1000; // 1s, 2s, 4s
 
-    db.prepare(`
-      UPDATE webhooks
-      SET last_call = ?, last_status = ?, last_error = NULL,
-          call_count = call_count + 1
-      WHERE id = ?
-    `).run(call.timestamp, res.status, call.webhookId);
+  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+    try {
+      const res = await fetch(call.url, {
+        method: 'POST',
+        headers,
+        body,
+        signal: AbortSignal.timeout(10000), // 10s timeout
+      });
 
-    // If webhook returns 410 Gone, disable it automatically
-    if (res.status === 410) {
-      db.prepare('UPDATE webhooks SET enabled = 0 WHERE id = ?').run(call.webhookId);
-      console.log(`[webhooks] auto-disabled webhook ${call.webhookId} (410 Gone)`);
+      db.prepare(`
+        UPDATE webhooks
+        SET last_call = ?, last_status = ?, last_error = NULL,
+            call_count = call_count + 1
+        WHERE id = ?
+      `).run(call.timestamp, res.status, call.webhookId);
+
+      // If webhook returns 410 Gone, disable it automatically
+      if (res.status === 410) {
+        db.prepare('UPDATE webhooks SET enabled = 0 WHERE id = ?').run(call.webhookId);
+        console.log(`[webhooks] auto-disabled webhook ${call.webhookId} (410 Gone)`);
+      }
+
+      // 4xx (except 429) = client error, don't retry
+      if (res.status >= 400 && res.status < 500 && res.status !== 429) {
+        return;
+      }
+
+      // 2xx or 429 = success (or rate-limited, which we don't retry aggressively)
+      return;
+    } catch (err: any) {
+      const isLastAttempt = attempt >= MAX_RETRIES;
+      db.prepare(`
+        UPDATE webhooks
+        SET last_call = ?, last_error = ?,
+            call_count = call_count + 1${isLastAttempt ? ', fail_count = fail_count + 1' : ''}
+        WHERE id = ?
+      `).run(call.timestamp, `${isLastAttempt ? '' : `attempt ${attempt + 1}/${MAX_RETRIES}: `}${err.message?.slice(0, 500)}`, call.webhookId);
+
+      if (isLastAttempt) {
+        console.error(`[webhooks] call to ${call.url} failed after ${MAX_RETRIES + 1} attempts:`, err.message);
+        return;
+      }
+
+      // Exponential backoff before retry
+      const delay = BASE_DELAY_MS * Math.pow(2, attempt);
+      await new Promise(resolve => setTimeout(resolve, delay));
     }
-  } catch (err: any) {
-    db.prepare(`
-      UPDATE webhooks
-      SET last_call = ?, last_error = ?,
-          call_count = call_count + 1,
-          fail_count = fail_count + 1
-      WHERE id = ?
-    `).run(call.timestamp, err.message?.slice(0, 500), call.webhookId);
-    console.error(`[webhooks] call to ${call.url} failed:`, err.message);
   }
 }
 
