@@ -9,7 +9,7 @@ import {
   getContradictions, writeAudit, getAuditLog,
   storeEmbedding, deleteEmbedding, hasEmbedding, countEmbeddings,
   semanticSearch,
-  CATEGORIES, PRIORITIES, SOURCES,
+  CATEGORIES, PRIORITIES, SOURCES, MAX_EXPORT_LIMIT,
 } from '../db/index.js';
 import { requireMind, requireUser, requireMindOrUser } from '../lib/auth.js';
 import { generateEmbedding, generateEmbeddings } from '../lib/embeddings.js';
@@ -45,6 +45,7 @@ async function handleEmbedBatch(mindId: string, limit: number) {
     const texts = batch.map((m: any) => m.content.slice(0, 2000));
     const embeddings = await generateEmbeddings(texts);
 
+<<<<<<< HEAD
     for (let j = 0; j < batch.length; j++) {
       const emb = embeddings[j];
       if (emb) {
@@ -52,12 +53,25 @@ async function handleEmbedBatch(mindId: string, limit: number) {
           await storeEmbedding(batch[j].id, emb.embedding, emb.model);
           embeddedCount++;
         } catch {
+=======
+    // Store embeddings in a single transaction per batch (N individual fsyncs → 1)
+    const storeBatch = db.transaction(() => {
+      for (let j = 0; j < batch.length; j++) {
+        const emb = embeddings[j];
+        if (emb) {
+          try {
+            storeEmbedding(batch[j].id, emb.embedding, emb.model);
+            embeddedCount++;
+          } catch {
+            failedCount++;
+          }
+        } else {
+>>>>>>> a97fde903f4f4935205a950e71a00b22e547cc4d
           failedCount++;
         }
-      } else {
-        failedCount++;
       }
-    }
+    });
+    storeBatch();
   }
 
   const totalWithEmbeddings = await countEmbeddings(mindId);
@@ -681,6 +695,7 @@ export default async function (app: FastifyInstance) {
     const query = req.query as any;
     const since = parseInt(query?.since || '0');
 
+<<<<<<< HEAD
     const { rows: memories } = await pool.query(
       'SELECT * FROM memories WHERE mind_id = $1 AND updated_at > $2 ORDER BY updated_at ASC',
       [mind.id, since]
@@ -690,10 +705,32 @@ export default async function (app: FastifyInstance) {
     return {
       memories: memories.map((r: any) => ({ ...r, tags: JSON.parse(r.tags || '[]') })),
       count: memories.length,
+=======
+    // Safety LIMIT: when since=0 (initial sync) the query would otherwise
+    // return the entire mind. Match MAX_EXPORT_LIMIT to bound memory use.
+    const DIFF_LIMIT = 50_000;
+    const totalCount = (db.prepare('SELECT COUNT(*) as c FROM memories WHERE mind_id = ? AND updated_at > ?').get(mind.id, since) as any).c as number;
+    const isTruncated = totalCount > DIFF_LIMIT;
+    const rows = db.prepare(
+      'SELECT * FROM memories WHERE mind_id = ? AND updated_at > ? ORDER BY updated_at ASC LIMIT ?'
+    ).all(mind.id, since, DIFF_LIMIT) as any[];
+
+    const now = Math.floor(Date.now() / 1000);
+    const response: any = {
+      memories: rows.map(r => ({ ...r, tags: JSON.parse(r.tags || '[]') })),
+      count: rows.length,
+>>>>>>> a97fde903f4f4935205a950e71a00b22e547cc4d
       since,
       current_time: now,
       hint: `Use current_time (${now}) as your next ?since= value for incremental updates.`,
     };
+    if (isTruncated) {
+      response.truncated = true;
+      response.total_in_mind = totalCount;
+      response.diff_limit = DIFF_LIMIT;
+      response.warning = `Diff truncated: ${totalCount} memories match ?since=${since} but the limit is ${DIFF_LIMIT}. Re-call with a more recent ?since= (e.g. the most recent updated_at in this response) to paginate.`;
+    }
+    return response;
   });
 
   // ===================================================================
@@ -911,12 +948,24 @@ export default async function (app: FastifyInstance) {
     const format = (req.query as any)?.format || 'json';
     const now = Math.floor(Date.now() / 1000);
 
+    // Get total count for truncation detection
+    const totalCount = (db.prepare('SELECT COUNT(*) as c FROM memories WHERE mind_id = ?').get(mindId) as any).c as number;
+    const isTruncated = totalCount > MAX_EXPORT_LIMIT;
+    const exportQuery = 'SELECT * FROM memories WHERE mind_id = ? ORDER BY created_at ASC LIMIT ?';
+
     if (format === 'csv') {
       // CSV export — compact, spreadsheet-friendly
+<<<<<<< HEAD
       const { rows } = await pool.query('SELECT * FROM memories WHERE mind_id = $1 ORDER BY created_at ASC', [mindId]);
+=======
+      const rows = db.prepare(exportQuery).all(mindId, MAX_EXPORT_LIMIT) as any[];
+>>>>>>> a97fde903f4f4935205a950e71a00b22e547cc4d
       const headers = ['id', 'category', 'key', 'content', 'tags', 'priority', 'source', 'confidence', 'verified_at', 'verified_by', 'created_at', 'updated_at', 'expires_at'];
       const escape = (v: string) => `"${String(v).replace(/"/g, '""')}"`;
       const lines = [headers.join(',')];
+      if (isTruncated) {
+        lines.push(`# WARNING: Export truncated. Mind has ${totalCount} memories but export limit is ${MAX_EXPORT_LIMIT}. Use ?offset= to paginate.`);
+      }
       for (const r of rows) {
         const tags = JSON.parse(r.tags || '[]').join('; ');
         lines.push([
@@ -931,9 +980,24 @@ export default async function (app: FastifyInstance) {
     }
 
     // JSON export (default) — complete with stats
+<<<<<<< HEAD
     const { rows } = await pool.query('SELECT * FROM memories WHERE mind_id = $1 ORDER BY created_at ASC', [mindId]);
     const memories = rows.map((r: any) => ({ ...r, tags: JSON.parse(r.tags || '[]') }));
     const stats = await getStats(mindId);
+=======
+    const rows = db.prepare(exportQuery).all(mindId, MAX_EXPORT_LIMIT) as any[];
+    const memories = rows.map(r => ({ ...r, tags: JSON.parse(r.tags || '[]') }));
+    const stats = getStats(mindId);
+>>>>>>> a97fde903f4f4935205a950e71a00b22e547cc4d
+
+    const meta: any = {
+      hint: `📥 Exported ${memories.length} memories from mind "${mindName}". Use this JSON for backup, migration, or analysis. To import into another Synapse instance, POST each memory to /memory/sync.`,
+    };
+    if (isTruncated) {
+      meta.warning = `Export truncated: mind has ${totalCount} memories but export limit is ${MAX_EXPORT_LIMIT}. Use ?offset= to paginate.`;
+      meta.total_in_mind = totalCount;
+      meta.export_limit = MAX_EXPORT_LIMIT;
+    }
 
     return {
       format: 'synapse-mind-export',
@@ -947,9 +1011,7 @@ export default async function (app: FastifyInstance) {
       stats,
       memories,
       total: memories.length,
-      _meta: {
-        hint: `📥 Exported ${memories.length} memories from mind "${mindName}". Use this JSON for backup, migration, or analysis. To import into another Synapse instance, POST each memory to /memory/sync.`,
-      },
+      _meta: meta,
     };
   });
 

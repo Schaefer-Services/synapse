@@ -1,114 +1,37 @@
-# =============================================================================
-# Synapse – LLM Memory API
-# CI pipeline using universal master.yml template + Docker Swarm deploy
-# =============================================================================
 include:
-  - project: schaeferms/ci-templates
-    ref: main
-    file: /templates/master.yml
-
+- project: schaeferms/ci-templates
+  ref: main
+  file: /templates/master.yml
+- project: schaeferms/ci-templates
+  ref: main
+  file: /templates/deploy-swarm.yml
 stages:
-  - lint
-  - test
-  - build
-  - deploy
-
-# =============================================================================
-# Test stage — runs unit/integration tests on every push.
-# Blocks deploy if tests fail (deploy:swarm needs test:node).
-# =============================================================================
+- lint
+- test
+- build
+- deploy
 test:node:
   stage: test
   image: node:22-slim
   tags:
-    - linux
-  needs: []  # don't wait for lint
+  - linux
+  needs: []
   before_script:
-    - apt-get update && apt-get install -y --no-install-recommends python3 make g++ && rm -rf /var/lib/apt/lists/*
-    - |
-      if [ -f package-lock.json ]; then
-        npm ci
-      else
-        npm install
-      fi
+  - apt-get update && apt-get install -y --no-install-recommends python3 make g++ && rm -rf /var/lib/apt/lists/*
+  - "if [ -f package-lock.json ]; then\n  npm ci\nelse\n  npm install\nfi\n"
   script:
-    - npm run build
-    - npm test
+  - npm run build
+  - npm test
   artifacts:
     when: always
     paths:
-      - tests/
+    - tests/
     expire_in: 7 days
-  coverage: '/All files\s*\|.*\|.*\|.*\|.*\|([0-9.]+)%/'
+  coverage: /All files\s*\|.*\|.*\|.*\|.*\|([0-9.]+)%/
   rules:
-    - if: $CI_COMMIT_BRANCH
-    - if: $CI_COMMIT_TAG
-
-# =============================================================================
-# Deploy — auto-deploy on main after build:docker + test:node succeed
-# =============================================================================
-deploy:swarm:
-  stage: deploy
-  image: alpine:latest
-  tags:
-    - linux
-    - docker
-  before_script:
-    - apk add --no-cache openssh-client
-    - eval $(ssh-agent -s)
-    - cp "$VPS1_SSH_KEY" /tmp/deploy_key
-    - echo "" >> /tmp/deploy_key
-    - chmod 600 /tmp/deploy_key
-    - ssh-add /tmp/deploy_key
-    - rm -f /tmp/deploy_key
-    - mkdir -p ~/.ssh && chmod 700 ~/.ssh
-    - ssh-keyscan vps1.schaefer.zone >> ~/.ssh/known_hosts 2>/dev/null
-  script:
-    - |
-      ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=10 root@vps1.schaefer.zone '
-        set -e
-        echo "=== Pulling latest image ==="
-        docker image pull registry.gitlab.com/schaefer-services/synapse:latest
-        echo "=== Updating service schaefer_memory-api ==="
-        docker service update --force --update-order start-first --image registry.gitlab.com/schaefer-services/synapse:latest schaefer_memory-api
-        echo "=== Waiting 20s for stabilization ==="
-        sleep 20
-        echo "=== Finding container ==="
-        CONTAINER_ID=$(docker ps -q -f "label=com.docker.swarm.service.name=schaefer_memory-api" | head -1)
-        if [ -z "$CONTAINER_ID" ]; then
-          echo "!!! No running container found"
-          docker service ps --no-trunc schaefer_memory-api --format "table {{.Name}}\t{{.Node}}\t{{.CurrentState}}\t{{.Error}}" | head -10
-          exit 1
-        fi
-        echo "Container: $CONTAINER_ID"
-        echo "=== Health check inside container (10 attempts) ==="
-        CODE=000
-        for i in 1 2 3 4 5 6 7 8 9 10; do
-          CODE=$(docker exec "$CONTAINER_ID" node -e "
-            fetch(\"http://localhost:12800/health\")
-              .then(r => r.ok ? r.json() : Promise.reject(new Error(\"HTTP \" + r.status)))
-              .then(d => { console.log(JSON.stringify(d)); process.exit(d.status === \"ok\" ? 0 : 1); })
-              .catch(e => { console.error(\"FETCH_ERR: \" + e.message); process.exit(2); });
-          " 2>&1 | tail -1 || echo "FAIL")
-          echo "Attempt $i: $CODE"
-          if echo "$CODE" | grep -q "\"status\":\"ok\""; then
-            echo "✅ Health check passed"
-            CODE=200
-            break
-          fi
-          sleep 6
-        done
-        if [ "$CODE" != "200" ]; then
-          echo "!!! Health check failed after 10 attempts"
-          docker service logs --tail 50 schaefer_memory-api 2>&1 | tail -30
-          exit 1
-        fi
-        echo "=== Service status ==="
-        docker service ls --filter name=schaefer_memory-api --format "table {{.Name}}\t{{.Image}}\t{{.Replicas}}\t{{.Ports}}"
-      '
-  only:
-    - main
-  needs:
-    - build:docker
-    - test:node
-  allow_failure: true
+  - if: $CI_COMMIT_BRANCH
+  - if: $CI_COMMIT_TAG
+variables:
+  DEPLOY_SERVICE_NAME: schaefer_memory-api
+  DEPLOY_HEALTH_URL: http://localhost:12800/health
+  DEPLOY_WAIT_SECONDS: '60'

@@ -3,6 +3,13 @@
 
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
+-- Performance PRAGMAs (Cycle E Iteration 4). These are also set at runtime in
+-- db/index.ts for existing databases; kept here so fresh DBs created by direct
+-- schema application get them too.
+PRAGMA synchronous = NORMAL;
+PRAGMA temp_store = MEMORY;
+PRAGMA cache_size = -64000;
+PRAGMA mmap_size = 268435456;
 
 -- Users (human account owners)
 CREATE TABLE IF NOT EXISTS users (

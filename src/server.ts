@@ -12,6 +12,9 @@ import { attachRateLimitHeaders } from './lib/auth.js';
 import rootRoute from './routes/root.js';
 import helpRoute from './routes/help.js';
 import humanRoute from './routes/human.js';
+import privacyRoute from './routes/privacy.js';
+import supportRoute from './routes/support.js';
+import privacyAppletvRoute from './routes/privacy_appletv.js';
 import authRoute from './routes/auth.js';
 import userRoute from './routes/user.js';
 import memoryRoute from './routes/memory.js';
@@ -85,6 +88,12 @@ app.addHook('onSend', async (req, reply, payload) => {
 await app.register(rootRoute);
 await app.register(helpRoute);
 await app.register(humanRoute);
+// Static web pages (privacy, support, privacy_appletv) — multi-language
+// (20 languages), design matches /human. Resolved from ?lang= query or
+// Accept-Language header, falling back to English.
+await app.register(privacyRoute);
+await app.register(supportRoute);
+await app.register(privacyAppletvRoute);
 await app.register(authRoute);
 
 // Health
