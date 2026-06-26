@@ -71,7 +71,7 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
   // encapsulated by default — the parent adminRoute's onRequest hook does
   // not propagate into this sibling plugin. Without this hook, /admin/panel/*
   // would be reachable without any auth at all.
-  app.addHook('onRequest', async async async (req, reply) => {
+  app.addHook('onRequest', async (req, reply) => {
     const cookie = (req as any).cookies?.[SESSION_COOKIE];
     if (!cookie) return reply.redirect('/login', 303);
     const payload = verifyToken(cookie);
@@ -89,7 +89,7 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
   // ===================================================================
   // GET /admin/panel — Dashboard
   // ===================================================================
-  app.get('/admin/panel', async async async (req, reply) => {
+  app.get('/admin/panel', async (req, reply) => {
     const adminOk = await requireAdmin(req, reply);
     if (!adminOk) return;
     const userId = (req as any).userId as string;
@@ -145,7 +145,7 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
   // ===================================================================
   // GET /admin/panel/users — User list
   // ===================================================================
-  app.get('/admin/panel/users', async async async (req, reply) => {
+  app.get('/admin/panel/users', async (req, reply) => {
     const adminOk = await requireAdmin(req, reply);
     if (!adminOk) return;
     const userId = (req as any).userId as string;
@@ -205,7 +205,7 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
   // ===================================================================
   // POST /admin/panel/users/create — Create a new user
   // ===================================================================
-  app.post('/admin/panel/users/create', async async async (req, reply) => {
+  app.post('/admin/panel/users/create', async (req, reply) => {
     const adminOk = await requireAdmin(req, reply);
     if (!adminOk) return;
     const userId = (req as any).userId as string;
@@ -229,7 +229,7 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
   // ===================================================================
   // POST /admin/panel/users/:id/delete — Permanently delete a user
   // ===================================================================
-  app.post<{ Params: { id: string } }>('/admin/panel/users/:id/delete', async async async (req, reply) => {
+  app.post<{ Params: { id: string } }>('/admin/panel/users/:id/delete', async (req, reply) => {
     const adminOk = await requireAdmin(req, reply);
     if (!adminOk) return;
     const userId = (req as any).userId as string;
@@ -245,7 +245,7 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
   // ===================================================================
   // POST /admin/panel/users/:id/disable — Lock a user out
   // ===================================================================
-  app.post<{ Params: { id: string } }>('/admin/panel/users/:id/disable', async async async (req, reply) => {
+  app.post<{ Params: { id: string } }>('/admin/panel/users/:id/disable', async (req, reply) => {
     const adminOk = await requireAdmin(req, reply);
     if (!adminOk) return;
     const userId = (req as any).userId as string;
@@ -261,7 +261,7 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
   // ===================================================================
   // POST /admin/panel/users/:id/enable — Unlock a user
   // ===================================================================
-  app.post<{ Params: { id: string } }>('/admin/panel/users/:id/enable', async async async (req, reply) => {
+  app.post<{ Params: { id: string } }>('/admin/panel/users/:id/enable', async (req, reply) => {
     const adminOk = await requireAdmin(req, reply);
     if (!adminOk) return;
     await setUserDisabled(req.params.id, false);
@@ -271,7 +271,7 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
   // ===================================================================
   // GET /admin/panel/minds — All minds (optionally filtered by ?user_id=)
   // ===================================================================
-  app.get('/admin/panel/minds', async async async (req, reply) => {
+  app.get('/admin/panel/minds', async (req, reply) => {
     const adminOk = await requireAdmin(req, reply);
     if (!adminOk) return;
     const userId = (req as any).userId as string;
@@ -337,7 +337,7 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
   // ===================================================================
   // GET /admin/panel/minds/:id — Mind details (all memories)
   // ===================================================================
-  app.get<{ Params: { id: string } }>('/admin/panel/minds/:id', async async async (req, reply) => {
+  app.get<{ Params: { id: string } }>('/admin/panel/minds/:id', async (req, reply) => {
     const adminOk = await requireAdmin(req, reply);
     if (!adminOk) return;
     const userId = (req as any).userId as string;
@@ -398,7 +398,7 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
   // ===================================================================
   // GET /admin/panel/minds/:id/export — Download mind as JSON
   // ===================================================================
-  app.get<{ Params: { id: string } }>('/admin/panel/minds/:id/export', async async async (req, reply) => {
+  app.get<{ Params: { id: string } }>('/admin/panel/minds/:id/export', async (req, reply) => {
     const adminOk = await requireAdmin(req, reply);
     if (!adminOk) return;
     const data = await exportMind(req.params.id);
@@ -428,7 +428,7 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
   // ===================================================================
   // POST /admin/panel/minds/import — Import JSON as a new mind
   // ===================================================================
-  app.post('/admin/panel/minds/import', async async async (req, reply) => {
+  app.post('/admin/panel/minds/import', async (req, reply) => {
     const adminOk = await requireAdmin(req, reply);
     if (!adminOk) return;
     const userId = (req as any).userId as string;
@@ -470,7 +470,7 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
   // ===================================================================
   // POST /admin/panel/minds/:id/import — Import memories into existing mind
   // ===================================================================
-  app.post<{ Params: { id: string } }>('/admin/panel/minds/:id/import', async async async (req, reply) => {
+  app.post<{ Params: { id: string } }>('/admin/panel/minds/:id/import', async (req, reply) => {
     const adminOk = await requireAdmin(req, reply);
     if (!adminOk) return;
     const userId = (req as any).userId as string;
@@ -502,7 +502,7 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
   // ===================================================================
   // GET /admin/panel/impersonate/:userId — Log in as another user
   // ===================================================================
-  app.get<{ Params: { userId: string } }>('/admin/panel/impersonate/:userId', async async async (req, reply) => {
+  app.get<{ Params: { userId: string } }>('/admin/panel/impersonate/:userId', async (req, reply) => {
     const adminOk = await requireAdmin(req, reply);
     if (!adminOk) return;
     const adminUserId = (req as any).userId as string;
@@ -552,7 +552,7 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
   // ===================================================================
   // GET /admin/panel/impersonate/exit — Restore the original admin session
   // ===================================================================
-  app.get('/admin/panel/impersonate/exit', async async async (req, reply) => {
+  app.get('/admin/panel/impersonate/exit', async (req, reply) => {
     // Note: this route doesn't require requireAdmin() on the current session,
     // because the current session IS the impersonated user (not an admin).
     // We trust the admin_impersonate cookie to find the original admin.
