@@ -20,6 +20,33 @@ interface RateLimitInfo {
   resetAt: number; // epoch ms
 }
 
+/**
+ * Check if an IP address belongs to an internal/trusted network.
+ * Internal IPs (Docker overlay, bridge, loopback) are exempt from
+ * Bearer rate limiting because they represent trusted services
+ * (MCP server, AutoSync, etc.) that need high-frequency access.
+ *
+ * Trusted ranges:
+ *   - 10.x.x.x       (Docker overlay network, WireGuard VPN)
+ *   - 172.16-31.x.x  (Docker bridge networks)
+ *   - 127.x.x.x       (loopback)
+ *   - ::1             (IPv6 loopback)
+ *   - fc00::/7        (IPv6 unique local addresses)
+ */
+function isInternalIp(ip: string): boolean {
+  if (!ip || ip === 'unknown') return true; // unknown IP — assume internal (Docker ingress)
+  if (ip.startsWith('10.')) return true;
+  if (ip.startsWith('127.')) return true;
+  if (ip.startsWith('::1')) return true;
+  if (ip.startsWith('fc') || ip.startsWith('fd')) return true;
+  // Docker bridge: 172.16.0.0 – 172.31.255.255
+  if (ip.startsWith('172.')) {
+    const second = parseInt(ip.split('.')[1], 10);
+    if (second >= 16 && second <= 31) return true;
+  }
+  return false;
+}
+
 function checkQpRateLimit(ip: string): boolean {
   return checkQpRateLimitDetailed(ip).allowed;
 }
@@ -65,12 +92,24 @@ export function attachRateLimitHeaders(req: FastifyRequest, reply: FastifyReply)
  * Check and enforce rate limit for Bearer-token (header) authenticated requests.
  * Returns rate-limit info for header attachment, or null if not limited.
  *
+ * Internal Docker network IPs (10.x, 172.16-31.x, 127.x, ::1) are exempt
+ * from rate limiting. These represent trusted services (MCP server, AutoSync,
+ * etc.) that need high-frequency access to the Synapse API.
+ *
  * @param identity - The authenticated identity (mind_id or user_id)
+ * @param ip - The request IP address (for internal/external check)
  * @returns RateLimitInfo if limit was checked, or null if in test mode (disabled)
  */
-export function checkBearerRateLimit(identity: string): RateLimitInfo | null {
+export function checkBearerRateLimit(identity: string, ip?: string): RateLimitInfo | null {
   // Disable in test mode to avoid flaky tests
   if (process.env.NODE_ENV === 'test') return null;
+
+  // Exempt internal Docker network IPs (overlay, bridge, loopback)
+  // These are trusted services (MCP server, AutoSync, etc.) that need
+  // high-frequency access without rate limiting.
+  if (ip && isInternalIp(ip)) {
+    return { allowed: true, remaining: 999999, limit: 999999, resetAt: Date.now() + 60_000 };
+  }
 
   const now = Date.now();
   const entry = bearerRateLimit.get(identity);
@@ -178,9 +217,10 @@ export async function requireMindOrUser(
   // 3. Try as Mind Key
   const mind = getMindByKey(rawKey);
   if (mind) {
-    // Rate limit Bearer-token (header) authenticated requests per identity
+    // Rate limit Bearer-token (header) authenticated requests per identity.
+    // Internal Docker network IPs are exempt (MCP server, AutoSync, etc.).
     if (!isQueryParamAuth) {
-      const rl = checkBearerRateLimit(mind.id);
+      const rl = checkBearerRateLimit(mind.id, req.ip || req.socket?.remoteAddress);
       if (rl && !rl.allowed) {
         reply.header('X-RateLimit-Limit', String(rl.limit));
         reply.header('X-RateLimit-Remaining', '0');
@@ -197,9 +237,10 @@ export async function requireMindOrUser(
   // 4. Try as JWT token
   const payload = verifyToken(rawKey);
   if (payload) {
-    // Rate limit Bearer-token (header) authenticated requests per identity
+    // Rate limit Bearer-token (header) authenticated requests per identity.
+    // Internal Docker network IPs are exempt (MCP server, AutoSync, etc.).
     if (!isQueryParamAuth) {
-      const rl = checkBearerRateLimit(payload.userId);
+      const rl = checkBearerRateLimit(payload.userId, req.ip || req.socket?.remoteAddress);
       if (rl && !rl.allowed) {
         reply.header('X-RateLimit-Limit', String(rl.limit));
         reply.header('X-RateLimit-Remaining', '0');
@@ -271,8 +312,9 @@ export async function requireMind(req: FastifyRequest, reply: FastifyReply): Pro
 
   // Rate limit Bearer-token (header) authenticated requests per identity.
   // Query-param auth is already rate-limited above (60/min per IP), so skip.
+  // Internal Docker network IPs are exempt (MCP server, AutoSync, etc.).
   if (!isQueryParamAuth) {
-    const rl = checkBearerRateLimit(mind.id);
+    const rl = checkBearerRateLimit(mind.id, req.ip || req.socket?.remoteAddress);
     if (rl && !rl.allowed) {
       reply.header('X-RateLimit-Limit', String(rl.limit));
       reply.header('X-RateLimit-Remaining', '0');
