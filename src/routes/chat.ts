@@ -667,9 +667,9 @@ export default async function (app: FastifyInstance) {
     } catch (e) {}
   }
 
-  // Start polling
-  setInterval(poll, 3000);
-  setInterval(checkStatus, 10000);
+  // Start polling (M-7: skip when tab is hidden to save bandwidth)
+  setInterval(function() { if (!document.hidden) poll(); }, 3000);
+  setInterval(function() { if (!document.hidden) checkStatus(); }, 10000);
   poll(); // initial
   checkStatus();
   updateBadge();

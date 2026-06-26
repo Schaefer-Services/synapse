@@ -4,6 +4,34 @@ import { requireUser, requireMind } from '../lib/auth.js';
 import { listMinds, storeMemory, writeAudit } from '../db/index.js';
 import { detectLang, LANGUAGES } from '../lib/i18n.js';
 
+/** Import page translations — key UI strings for all 20 supported languages. */
+const IMPORT_T: Record<string, Record<string, string>> = {
+  en: { title: 'Import - Synapse', heading: 'Chat Import', sub: 'Import chat histories as memories.', step1: '1. Paste content', mind: 'Mind:', format: 'Format', opt_zai: 'z.ai (HTML Export)', opt_text: 'Text (Human:/Agent:)', opt_html: 'HTML (generic)', opt_json: 'JSON', placeholder: 'Paste chat history here...', step2: '2. Preview & Import', btn_preview: 'Preview', btn_import: 'Import', loading: 'Loading preview...', paste_first: 'Please paste content first', found: 'messages found.', would_import: 'would be imported:', and_more: '... and', more: 'more', importing: 'Importing...', file_too_large: 'File too large (max 10MB). Please use a smaller export.', server_error: 'Server error', error: 'Error:', imported: 'memories imported!' },
+  de: { title: 'Import - Synapse', heading: 'Chat-Import', sub: 'Chat-Verläufe als Memories importieren.', step1: '1. Inhalt einfügen', mind: 'Mind:', format: 'Format', opt_zai: 'z.ai (HTML-Export)', opt_text: 'Text (Human:/Agent:)', opt_html: 'HTML (generisch)', opt_json: 'JSON', placeholder: 'Chat-Verlauf hier einfügen...', step2: '2. Vorschau & Import', btn_preview: 'Vorschau', btn_import: 'Import', loading: 'Vorschau wird geladen...', paste_first: 'Bitte zuerst Inhalt einfügen', found: 'Nachrichten gefunden.', would_import: 'würden importiert werden:', and_more: '... und', more: 'weitere', importing: 'Importiere...', file_too_large: 'Datei zu groß (max 10MB). Bitte eine kleinere Exportdatei verwenden.', server_error: 'Serverfehler', error: 'Fehler:', imported: 'Memories importiert!' },
+  zh: { title: '导入 - Synapse', heading: '聊天导入', sub: '将聊天记录导入为记忆。', step1: '1. 粘贴内容', mind: 'Mind:', format: '格式', opt_zai: 'z.ai (HTML导出)', opt_text: '文本 (Human:/Agent:)', opt_html: 'HTML (通用)', opt_json: 'JSON', placeholder: '在此粘贴聊天记录...', step2: '2. 预览与导入', btn_preview: '预览', btn_import: '导入', loading: '加载预览...', paste_first: '请先粘贴内容', found: '条消息找到。', would_import: '将被导入:', and_more: '... 还有', more: '更多', importing: '导入中...', file_too_large: '文件过大 (最大10MB)。请使用较小的导出文件。', server_error: '服务器错误', error: '错误:', imported: '条记忆已导入!' },
+  hi: { title: 'Import - Synapse', heading: 'Chat Import', sub: 'Chat इतिहास को memories के रूप में आयात करें।', step1: '1. Content पेस्ट करें', mind: 'Mind:', format: 'Format', opt_zai: 'z.ai (HTML Export)', opt_text: 'Text (Human:/Agent:)', opt_html: 'HTML (generic)', opt_json: 'JSON', placeholder: 'Chat इतिहास यहाँ पेस्ट करें...', step2: '2. Preview और Import', btn_preview: 'Preview', btn_import: 'Import', loading: 'Preview लोड हो रहा है...', paste_first: 'पहले content पेस्ट करें', found: 'संदेश मिले।', would_import: 'आयात होंगे:', and_more: '... और', more: 'अधिक', importing: 'आयात हो रहा है...', file_too_large: 'फ़ाइल बहुत बड़ी (अधिकतम 10MB)। कृपया छोटी फ़ाइल का उपयोग करें।', server_error: 'सर्वर त्रुटि', error: 'त्रुटि:', imported: 'memories आयात हुए!' },
+  es: { title: 'Importar - Synapse', heading: 'Importar Chat', sub: 'Importar historiales de chat como memorias.', step1: '1. Pegar contenido', mind: 'Mind:', format: 'Formato', opt_zai: 'z.ai (Exportar HTML)', opt_text: 'Texto (Human:/Agent:)', opt_html: 'HTML (genérico)', opt_json: 'JSON', placeholder: 'Pegar historial de chat aquí...', step2: '2. Vista previa e Importar', btn_preview: 'Vista previa', btn_import: 'Importar', loading: 'Cargando vista previa...', paste_first: 'Por favor, pegue contenido primero', found: 'mensajes encontradas.', would_import: 'se importarían:', and_more: '... y', more: 'más', importing: 'Importando...', file_too_large: 'Archivo demasiado grande (máx. 10MB). Use un archivo más pequeño.', server_error: 'Error del servidor', error: 'Error:', imported: 'memorias importadas!' },
+  fr: { title: 'Importer - Synapse', heading: 'Import de Chat', sub: 'Importer des historiques de chat en tant que mémoires.', step1: '1. Coller le contenu', mind: 'Mind:', format: 'Format', opt_zai: 'z.ai (Export HTML)', opt_text: 'Texte (Human:/Agent:)', opt_html: 'HTML (générique)', opt_json: 'JSON', placeholder: 'Coller l\'historique de chat ici...', step2: '2. Aperçu et Import', btn_preview: 'Aperçu', btn_import: 'Importer', loading: 'Chargement de l\'aperçu...', paste_first: 'Veuillez d\'abord coller du contenu', found: 'messages trouvés.', would_import: 'seraient importés:', and_more: '... et', more: 'autres', importing: 'Importation...', file_too_large: 'Fichier trop volumineux (max 10Mo). Utilisez un export plus petit.', server_error: 'Erreur serveur', error: 'Erreur :', imported: 'mémoires importées!' },
+  ja: { title: 'インポート - Synapse', heading: 'チャットインポート', sub: 'チャット履歴をメモリとしてインポート。', step1: '1. コンテンツを貼り付け', mind: 'Mind:', format: '形式', opt_zai: 'z.ai (HTMLエクスポート)', opt_text: 'テキスト (Human:/Agent:)', opt_html: 'HTML (汎用)', opt_json: 'JSON', placeholder: 'チャット履歴をここに貼り付け...', step2: '2. プレビューとインポート', btn_preview: 'プレビュー', btn_import: 'インポート', loading: 'プレビューを読み込み中...', paste_first: 'コンテンツを先に貼り付けてください', found: '件のメッセージが見つかりました。', would_import: '件がインポートされます:', and_more: '... 残り', more: '件', importing: 'インポート中...', file_too_large: 'ファイルが大きすぎます (最大10MB)。小さいエクスポートを使用してください。', server_error: 'サーバーエラー', error: 'エラー:', imported: '件のメモリがインポートされました!' },
+  pt: { title: 'Importar - Synapse', heading: 'Importar Chat', sub: 'Importar históricos de chat como memórias.', step1: '1. Colar conteúdo', mind: 'Mind:', format: 'Formato', opt_zai: 'z.ai (Exportar HTML)', opt_text: 'Texto (Human:/Agent:)', opt_html: 'HTML (genérico)', opt_json: 'JSON', placeholder: 'Colar histórico de chat aqui...', step2: '2. Pré-visualização e Importar', btn_preview: 'Pré-visualizar', btn_import: 'Importar', loading: 'Carregando pré-visualização...', paste_first: 'Por favor, cole o conteúdo primeiro', found: 'mensagens encontradas.', would_import: 'seriam importadas:', and_more: '... e', more: 'mais', importing: 'Importando...', file_too_large: 'Arquivo muito grande (máx. 10MB). Use um export menor.', server_error: 'Erro do servidor', error: 'Erro:', imported: 'memórias importadas!' },
+  ru: { title: 'Импорт - Synapse', heading: 'Импорт чата', sub: 'Импорт истории чатов как воспоминаний.', step1: '1. Вставьте контент', mind: 'Mind:', format: 'Формат', opt_zai: 'z.ai (HTML-экспорт)', opt_text: 'Текст (Human:/Agent:)', opt_html: 'HTML (общий)', opt_json: 'JSON', placeholder: 'Вставьте историю чата сюда...', step2: '2. Предпросмотр и Импорт', btn_preview: 'Предпросмотр', btn_import: 'Импорт', loading: 'Загрузка предпросмотра...', paste_first: 'Пожалуйста, сначала вставьте контент', found: 'сообщений найдено.', would_import: 'будет импортировано:', and_more: '... и ещё', more: 'больше', importing: 'Импорт...', file_too_large: 'Файл слишком большой (макс. 10MB). Используйте меньший экспорт.', server_error: 'Ошибка сервера', error: 'Ошибка:', imported: 'воспоминаний импортировано!' },
+  ar: { title: 'استيراد - Synapse', heading: 'استيراد المحادثة', sub: 'استيراد سجلات المحادثات كذكريات.', step1: '1. الصق المحتوى', mind: 'Mind:', format: 'الصيغة', opt_zai: 'z.ai (تصدير HTML)', opt_text: 'نص (Human:/Agent:)', opt_html: 'HTML (عام)', opt_json: 'JSON', placeholder: 'الصق سجل المحادثة هنا...', step2: '2. معاينة واستيراد', btn_preview: 'معاينة', btn_import: 'استيراد', loading: 'جارٍ تحميل المعاينة...', paste_first: 'يرجى لصق المحتوى أولاً', found: 'رسائل موجودة.', would_import: 'سيتم استيرادها:', and_more: '... و', more: 'أخرى', importing: 'جارٍ الاستيراد...', file_too_large: 'الملف كبير جداً (الحد الأقصى 10 ميجابايت). يرجى استخدام تصدير أصغر.', server_error: 'خطأ في الخادم', error: 'خطأ:', imported: 'ذكريات مستوردة!' },
+  it: { title: 'Importa - Synapse', heading: 'Importa Chat', sub: 'Importa cronologie di chat come memorie.', step1: '1. Incolla contenuto', mind: 'Mind:', format: 'Formato', opt_zai: 'z.ai (Esportazione HTML)', opt_text: 'Testo (Human:/Agent:)', opt_html: 'HTML (generico)', opt_json: 'JSON', placeholder: 'Incolla la cronologia chat qui...', step2: '2. Anteprima e Importa', btn_preview: 'Anteprima', btn_import: 'Importa', loading: 'Caricamento anteprima...', paste_first: 'Incolla prima il contenuto', found: 'messaggi trovati.', would_import: 'verrebbero importati:', and_more: '... e altri', more: 'in più', importing: 'Importazione...', file_too_large: 'File troppo grande (max 10MB). Usa un export più piccolo.', server_error: 'Errore del server', error: 'Errore:', imported: 'memorie importate!' },
+  ko: { title: '가져오기 - Synapse', heading: '채팅 가져오기', sub: '채팅 기록을 메모리로 가져옵니다.', step1: '1. 내용 붙여넣기', mind: 'Mind:', format: '형식', opt_zai: 'z.ai (HTML 내보내기)', opt_text: '텍스트 (Human:/Agent:)', opt_html: 'HTML (일반)', opt_json: 'JSON', placeholder: '여기에 채팅 기록을 붙여넣으세요...', step2: '2. 미리보기 및 가져오기', btn_preview: '미리보기', btn_import: '가져오기', loading: '미리보기 로딩 중...', paste_first: '먼저 내용을 붙여넣어 주세요', found: '개의 메시지를 찾았습니다.', would_import: '개를 가져옵니다:', and_more: '... 그리고', more: '개 더', importing: '가져오는 중...', file_too_large: '파일이 너무 큽니다 (최대 10MB). 더 작은 내보내기를 사용하세요.', server_error: '서버 오류', error: '오류:', imported: '개의 메모리를 가져왔습니다!' },
+  nl: { title: 'Importeren - Synapse', heading: 'Chat Importeren', sub: 'Importeer chatgeschiedenis als herinneringen.', step1: '1. Plak inhoud', mind: 'Mind:', format: 'Formaat', opt_zai: 'z.ai (HTML-export)', opt_text: 'Tekst (Human:/Agent:)', opt_html: 'HTML (algemeen)', opt_json: 'JSON', placeholder: 'Plak chatgeschiedenis hier...', step2: '2. Voorbeeld en Importeren', btn_preview: 'Voorbeeld', btn_import: 'Importeren', loading: 'Voorbeeld laden...', paste_first: 'Plak eerst inhoud', found: 'berichten gevonden.', would_import: 'zouden worden geïmporteerd:', and_more: '... en nog', more: 'meer', importing: 'Importeren...', file_too_large: 'Bestand te groot (max 10MB). Gebruik een kleinere export.', server_error: 'Serverfout', error: 'Fout:', imported: 'herinneringen geïmporteerd!' },
+  pl: { title: 'Importuj - Synapse', heading: 'Import Czatu', sub: 'Importuj historię czatów jako pamięci.', step1: '1. Wklej treść', mind: 'Mind:', format: 'Format', opt_zai: 'z.ai (Eksport HTML)', opt_text: 'Tekst (Human:/Agent:)', opt_html: 'HTML (ogólny)', opt_json: 'JSON', placeholder: 'Wklej historię czatu tutaj...', step2: '2. Podgląd i Import', btn_preview: 'Podgląd', btn_import: 'Importuj', loading: 'Ładowanie podglądu...', paste_first: 'Najpierw wklej treść', found: 'wiadomości znaleziono.', would_import: 'zostanie zaimportowanych:', and_more: '... i jeszcze', more: 'więcej', importing: 'Importowanie...', file_too_large: 'Plik zbyt duży (maks. 10MB). Użyj mniejszego eksportu.', server_error: 'Błąd serwera', error: 'Błąd:', imported: 'pamięci zaimportowano!' },
+  tr: { title: 'Içe Aktar - Synapse', heading: 'Sohbet İçe Aktarma', sub: 'Sohbet geçmişini bellek olarak içe aktar.', step1: '1. İçerik yapıştır', mind: 'Mind:', format: 'Format', opt_zai: 'z.ai (HTML Dışa Aktarma)', opt_text: 'Metin (Human:/Agent:)', opt_html: 'HTML (genel)', opt_json: 'JSON', placeholder: 'Sohbet geçmişini buraya yapıştır...', step2: '2. Önizleme ve İçe Aktar', btn_preview: 'Önizleme', btn_import: 'İçe Aktar', loading: 'Önizleme yükleniyor...', paste_first: 'Lütfen önce içerik yapıştırın', found: 'mesaj bulundu.', would_import: 'içe aktarılacak:', and_more: '... ve', more: 'daha fazla', importing: 'İçe aktarılıyor...', file_too_large: 'Dosya çok büyük (maks. 10MB). Daha küçük bir dışa aktarma kullanın.', server_error: 'Sunucu hatası', error: 'Hata:', imported: 'bellek içe aktarıldı!' },
+  sv: { title: 'Importera - Synapse', heading: 'Chattimport', sub: 'Importera chatthistorik som minnen.', step1: '1. Klistra in innehåll', mind: 'Mind:', format: 'Format', opt_zai: 'z.ai (HTML-export)', opt_text: 'Text (Human:/Agent:)', opt_html: 'HTML (allmänt)', opt_json: 'JSON', placeholder: 'Klistra in chatthistorik här...', step2: '2. Förhandsgranska och Importera', btn_preview: 'Förhandsgranska', btn_import: 'Importera', loading: 'Laddar förhandsgranskning...', paste_first: 'Klistra in innehåll först', found: 'meddelanden hittades.', would_import: 'skulle importeras:', and_more: '... och', more: 'till', importing: 'Importerar...', file_too_large: 'Filen för stor (max 10MB). Använd en mindre export.', server_error: 'Serverfel', error: 'Fel:', imported: 'minnen importerade!' },
+  vi: { title: 'Nhập - Synapse', heading: 'Nhập Chat', sub: 'Nhập lịch sử chat như bộ nhớ.', step1: '1. Dán nội dung', mind: 'Mind:', format: 'Định dạng', opt_zai: 'z.ai (Xuất HTML)', opt_text: 'Văn bản (Human:/Agent:)', opt_html: 'HTML (chung)', opt_json: 'JSON', placeholder: 'Dán lịch sử chat vào đây...', step2: '2. Xem trước và Nhập', btn_preview: 'Xem trước', btn_import: 'Nhập', loading: 'Đang tải xem trước...', paste_first: 'Vui lòng dán nội dung trước', found: 'tin nhắn tìm thấy.', would_import: 'sẽ được nhập:', and_more: '... và', more: 'thêm', importing: 'Đang nhập...', file_too_large: 'Tệp quá lớn (tối đa 10MB). Vui lòng dùng tệp xuất nhỏ hơn.', server_error: 'Lỗi máy chủ', error: 'Lỗi:', imported: 'bộ nhớ đã nhập!' },
+  th: { title: 'นำเข้า - Synapse', heading: 'นำเข้าแชท', sub: 'นำเข้าประวัติแชทเป็นความทรงจำ', step1: '1. วางเนื้อหา', mind: 'Mind:', format: 'รูปแบบ', opt_zai: 'z.ai (ส่งออก HTML)', opt_text: 'ข้อความ (Human:/Agent:)', opt_html: 'HTML (ทั่วไป)', opt_json: 'JSON', placeholder: 'วางประวัติแชทที่นี่...', step2: '2. ตัวอย่างและนำเข้า', btn_preview: 'ตัวอย่าง', btn_import: 'นำเข้า', loading: 'กำลังโหลดตัวอย่าง...', paste_first: 'กรุณาวางเนื้อหาก่อน', found: 'ข้อความพบ', would_import: 'จะถูกนำเข้า:', and_more: '... และอีก', more: 'รายการ', importing: 'กำลังนำเข้า...', file_too_large: 'ไฟล์ใหญ่เกินไป (สูงสุด 10MB) กรุณาใช้ไฟล์ที่เล็กกว่า', server_error: 'เซิร์ฟเวอร์ผิดพลาด', error: 'ข้อผิดพลาด:', imported: 'ความทรงจำถูกนำเข้าแล้ว!' },
+  id: { title: 'Impor - Synapse', heading: 'Impor Chat', sub: 'Impor riwayat chat sebagai memori.', step1: '1. Tempel konten', mind: 'Mind:', format: 'Format', opt_zai: 'z.ai (Ekspor HTML)', opt_text: 'Teks (Human:/Agent:)', opt_html: 'HTML (generik)', opt_json: 'JSON', placeholder: 'Tempel riwayat chat di sini...', step2: '2. Pratinjau dan Impor', btn_preview: 'Pratinjau', btn_import: 'Impor', loading: 'Memuat pratinjau...', paste_first: 'Silakan tempel konten terlebih dahulu', found: 'pesan ditemukan.', would_import: 'akan diimpor:', and_more: '... dan', more: 'lagi', importing: 'Mengimpor...', file_too_large: 'File terlalu besar (maks. 10MB). Gunakan ekspor yang lebih kecil.', server_error: 'Kesalahan server', error: 'Kesalahan:', imported: 'memori diimpor!' },
+  uk: { title: 'Імпорт - Synapse', heading: 'Імпорт чату', sub: 'Імпорт історії чатів як спогадів.', step1: '1. Вставте контент', mind: 'Mind:', format: 'Формат', opt_zai: 'z.ai (HTML-експорт)', opt_text: 'Текст (Human:/Agent:)', opt_html: 'HTML (загальний)', opt_json: 'JSON', placeholder: 'Вставте історію чату сюди...', step2: '2. Передогляд та Імпорт', btn_preview: 'Передогляд', btn_import: 'Імпорт', loading: 'Завантаження передогляду...', paste_first: 'Будь ласка, спочатку вставте контент', found: 'повідомлень знайдено.', would_import: 'буде імпортовано:', and_more: '... і ще', more: 'більше', importing: 'Імпорт...', file_too_large: 'Файл занадто великий (макс. 10MB). Використайте менший експорт.', server_error: 'Помилка сервера', error: 'Помилка:', imported: 'спогадів імпортовано!' },
+};
+
+function impT(lang: string, key: string): string {
+  return IMPORT_T[lang]?.[key] || IMPORT_T.en[key] || key;
+}
+
 const ImportSchema = z.object({
   format: z.enum(['html', 'json', 'text', 'zai']).default('text'),
   content: z.string().min(1).max(10000000),
@@ -393,7 +421,7 @@ export default async function (app: FastifyInstance) {
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.svg">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
-<title>📥 Import - Synapse</title>
+<title>📥 ${impT(lang, 'title')}</title>
 <style>
   :root { --bg:#0a0c10; --fg:#e6e9ef; --muted:#8b94a3; --acc:#7c9cff; --acc2:#4ade80; --warn:#fbbf24; --err:#f87171; --code:#141923; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -425,37 +453,37 @@ export default async function (app: FastifyInstance) {
 </style>
 </head>
 <body>
-<a href="#content" class="sr-only" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0">Skip to import form</a>
+<a href="#content" class="sr-only" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0">${impT(lang, 'step2')}</a>
 <header>
-  <h1>📥 Chat Import</h1>
-  <p class="muted">Import chat histories as memories. <a href="/user/dashboard">← Dashboard</a> · <a href="/chat">Chat</a></p>
+<h1>📥 ${impT(lang, 'heading')}</h1>
+  <p class="muted">${impT(lang, 'sub')} <a href="/user/dashboard">← Dashboard</a> · <a href="/chat">Chat</a></p>
 </header>
 
-<h2 id="content">1. Paste content</h2>
+<h2 id="content">${impT(lang, 'step1')}</h2>
 <div class="row">
-  <label for="mind-select">Mind:</label>
+  <label for="mind-select">${impT(lang, 'mind')}</label>
   <select id="mind-select" aria-label="Select mind">
     ${mindOptions}
   </select>
-  <label for="format-select" class="sr-only" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0">Format</label>
+  <label for="format-select" class="sr-only" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0">${impT(lang, 'format')}</label>
   <select id="format-select" aria-label="Import format">
-    <option value="zai">z.ai (HTML Export)</option>
-    <option value="text">Text (Human:/Agent:)</option>
-    <option value="html">HTML (generic)</option>
-    <option value="json">JSON</option>
+    <option value="zai">${impT(lang, 'opt_zai')}</option>
+    <option value="text">${impT(lang, 'opt_text')}</option>
+    <option value="html">${impT(lang, 'opt_html')}</option>
+    <option value="json">${impT(lang, 'opt_json')}</option>
   </select>
 </div>
 
-<textarea id="content" placeholder="Paste chat history here...&#10;&#10;Human: Hallo&#10;Agent: Hi!&#10;Human: Was gibt es neues?&#10;Agent: ..."></textarea>
+<textarea id="content" placeholder="${impT(lang, 'placeholder')}"></textarea>
 
 <div class="row" style="margin-top:10px">
   <input type="file" id="file-input" accept=".html,.htm,.json,.txt,.md">
 </div>
 
-<h2>2. Preview & Import</h2>
+<h2>${impT(lang, 'step2')}</h2>
 <div class="row">
-  <button id="preview-btn" onclick="doPreview()">👁 Preview</button>
-  <button id="import-btn" onclick="doImport()" disabled class="secondary">📥 Import</button>
+  <button id="preview-btn" onclick="doPreview()">👁 ${impT(lang, 'btn_preview')}</button>
+  <button id="import-btn" onclick="doImport()" disabled class="secondary">📥 ${impT(lang, 'btn_import')}</button>
 </div>
 
 <div id="preview"></div>
@@ -494,10 +522,10 @@ export default async function (app: FastifyInstance) {
 
   function doPreview() {
     var content = contentEl.value.trim();
-    if (!content) { alert('Please paste content first'); return; }
+    if (!content) { alert(${JSON.stringify(impT(lang, 'paste_first'))}); return; }
     resultEl.style.display = 'none';
     previewEl.classList.add('show');
-    previewEl.innerHTML = '<p class="muted">Loading preview...</p>';
+    previewEl.innerHTML = '<p class="muted">${impT(lang, 'loading')}</p>';
 
     fetch('/import', {
       method: 'POST',
@@ -507,33 +535,33 @@ export default async function (app: FastifyInstance) {
       if (!r.ok) {
         return r.text().then(function(t) {
           if (t.includes('413') || t.includes('Request Entity Too Large')) {
-            throw new Error('File too large (max 10MB). Please use a smaller export.');
+            throw new Error(${JSON.stringify(impT(lang, 'file_too_large'))});
           }
-          throw new Error('Server error ' + r.status + ': ' + t.substring(0, 200));
+          throw new Error(${JSON.stringify(impT(lang, 'server_error'))} + ' ' + r.status + ': ' + t.substring(0, 200));
         });
       }
       return r.json();
     }).then(function(data) {
       if (data.error) {
-        previewEl.innerHTML = '<p style="color:var(--err)">Error: ' + escapeHtml(String(data.error)) + '</p>';
+        previewEl.innerHTML = '<p style="color:var(--err)">${impT(lang, 'error')} ' + escapeHtml(String(data.error)) + '</p>';
         return;
       }
-      var html = '<p class="muted">' + data.message_count + ' messages found. ' + data.preview.length + ' would be imported:</p>';
+      var html = '<p class="muted">' + data.message_count + ' ${impT(lang, 'found')} ' + data.preview.length + ' ${impT(lang, 'would_import')}</p>';
       for (var i = 0; i < Math.min(data.preview.length, 50); i++) {
         var m = data.preview[i];
         html += '<div class="msg-preview ' + m.role + '"><span class="role">' + m.role + '</span><span class="cat">[' + m.category + ' / ' + m.priority + ']</span><br>' + escapeHtml(m.content) + '</div>';
       }
-      if (data.preview.length > 50) html += '<p class="muted">... and ' + (data.preview.length - 50) + ' more</p>';
+      if (data.preview.length > 50) html += '<p class="muted">${impT(lang, 'and_more')} ' + (data.preview.length - 50) + ' ${impT(lang, 'more')}</p>';
       previewEl.innerHTML = html;
       importBtn.disabled = false;
-    }).catch(function(e) { previewEl.innerHTML = '<p style="color:var(--err)">Error: ' + escapeHtml(String(e)) + '</p>'; });
+    }).catch(function(e) { previewEl.innerHTML = '<p style="color:var(--err)">${impT(lang, 'error')} ' + escapeHtml(String(e)) + '</p>'; });
   }
 
   function doImport() {
     var content = contentEl.value.trim();
     if (!content) return;
     importBtn.disabled = true;
-    importBtn.textContent = 'Importing...';
+    importBtn.textContent = '${impT(lang, 'importing')}';
 
     fetch('/import', {
       method: 'POST',
@@ -543,29 +571,29 @@ export default async function (app: FastifyInstance) {
       if (!r.ok) {
         return r.text().then(function(t) {
           if (t.includes('413') || t.includes('Request Entity Too Large')) {
-            throw new Error('Datei zu groß (max 10MB).');
+            throw new Error(${JSON.stringify(impT(lang, 'file_too_large'))});
           }
-          throw new Error('Server error ' + r.status);
+          throw new Error(${JSON.stringify(impT(lang, 'server_error'))} + ' ' + r.status);
         });
       }
       return r.json();
     }).then(function(data) {
       if (data.error) {
         resultEl.className = 'error';
-        resultEl.textContent = 'Error: ' + data.error;
+        resultEl.textContent = '${impT(lang, 'error')} ' + data.error;
       } else {
         resultEl.className = 'success';
-        resultEl.innerHTML = '✅ ' + escapeHtml(String(data.memories_created)) + ' memories imported!';
+        resultEl.innerHTML = '✅ ' + escapeHtml(String(data.memories_created)) + ' ${impT(lang, 'imported')}';
         previewEl.classList.remove('show');
       }
       resultEl.style.display = 'block';
-      importBtn.textContent = '📥 Import';
+      importBtn.textContent = '📥 ${impT(lang, 'btn_import')}';
     }).catch(function(e) {
       resultEl.className = 'error';
-      resultEl.textContent = 'Error: ' + e;
+      resultEl.textContent = '${impT(lang, 'error')} ' + e;
       resultEl.style.display = 'block';
       importBtn.disabled = false;
-      importBtn.textContent = '📥 Import';
+      importBtn.textContent = '📥 ${impT(lang, 'btn_import')}';
     });
   }
 

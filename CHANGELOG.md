@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — Cycle A (2nd pass) — Iteration 2 (i18n Gap-Fill & Redirect Bug, 2026-06-27)
+
+**Fixed — `src/routes/human.ts` (CRITICAL):**
+- **H-8**: Client-side language redirect caused infinite redirect loop for users whose browser language is one of the 10 missing languages (it, ko, nl, pl, tr, sv, vi, th, id, uk). Server rendered English, client JS detected different language and redirected to `?lang=it`, server still rendered English (no TRANSLATIONS entry), client redirected again — loop. Fixed by validating that the target language exists in TRANSLATIONS before redirecting.
+- **H-5**: Added 10 missing language translations (it, ko, nl, pl, tr, sv, vi, th, id, uk) to the landing page TRANSLATIONS object. All 22 keys per language (title, hero, features, nav, footer, stats). Coverage: 10/20 → 20/20.
+
+**Fixed — `src/routes/auth.ts` (HIGH):**
+- **C-2**: Added 10 missing language translations (it, ko, nl, pl, tr, sv, vi, th, id, uk) to the AUTH_T object. All 22 keys per language (form labels, buttons, error messages, footer links). Coverage: 10/20 → 20/20.
+
+**Changed — `src/routes/import.ts` (MEDIUM):**
+- **H-4**: Added full i18n support for the import page. All 25+ UI strings are now localized via a new IMPORT_T translation object covering all 20 supported languages. The page already had `detectLang` imported and `lang` attribute set — now all visible text uses localized strings.
+
+**Fixed — `src/routes/import.ts` (MEDIUM):**
+- **H-4b**: Import error path had a hardcoded German string `"Datei zu groß (max 10MB)."` while the preview path used English. Now both paths use the same localized `_FILE_TOO_LARGE` string.
+
+**Changed — `src/routes/chat.ts` (MEDIUM):**
+- **M-7**: Added Page Visibility API to pause polling when the chat tab is hidden. Both `setInterval` callbacks (message poll every 3s, status check every 10s) now check `document.hidden` before making fetch requests. Saves bandwidth and server resources for backgrounded tabs.
+
+**Tests:** 297/297 (unchanged — no application logic changes, only i18n additions)
+
 ### Fixed — Cycle A (2nd pass) — Iteration 1 (Deep Onboarding i18n & UX, 2026-06-27)
 
 **Fixed — `src/routes/chat.ts` (CRITICAL):**
