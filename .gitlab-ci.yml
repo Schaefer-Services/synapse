@@ -30,15 +30,31 @@ test:node:
     PGPASSWORD: synapse
     PGDATABASE: synapse_test_node
   before_script:
-  # Install build tools, postgresql server (for in-job DB), and client
-  - apt-get update && apt-get install -y --no-install-recommends python3 make g++ postgresql-15 postgresql-client-15 sudo && rm -rf /var/lib/apt/lists/*
+  # Install build tools + postgresql server (for in-job DB) + client.
+  # Use debconf-set-selections to prevent postgresql-common from creating
+  # the default /var/lib/postgresql/15/main cluster (fails with 'No space
+  # left on device' in the constrained GitLab runner filesystem).
+  - apt-get update
+  - |
+    # Pre-seed debconf to skip the default cluster creation during install
+    echo "postgresql-common postgresql-common/unsupported-version boolean false" | debconf-set-selections
+    echo "postgresql-common postgresql-common/pg_createcluster boolean false" | debconf-set-selections
+    # Install postgresql-common first so we can set its config before
+    # postgresql-15 itself runs its postinst (which creates the default cluster)
+    apt-get install -y --no-install-recommends postgresql-common >/dev/null 2>&1
+    # Disable default cluster creation
+    mkdir -p /etc/postgresql-common
+    echo 'create_main_cluster = false' > /etc/postgresql-common/createcluster.conf
+    # Now install the rest — postgresql-15 will respect the config above
+    apt-get install -y --no-install-recommends python3 make g++ postgresql-15 postgresql-client-15 sudo
+    rm -rf /var/lib/apt/lists/*
   - "if [ -f package-lock.json ]; then\n  npm ci\nelse\n  npm install\nfi\n"
   # Start postgres in-job (no GitLab service mechanism — avoids health-check
   # race conditions that were causing 'Address already in use' on socket bind).
-  # We use the postgres user, init a fresh data dir, and start the server
-  # listening on 127.0.0.1:5432 only.
+  # We use the postgres user, init a fresh data dir in /tmp, and start the
+  # server listening on 127.0.0.1:5432 only.
   - |
-    # Initialize a fresh postgres data directory
+    # Initialize a fresh postgres data directory in /tmp (writable)
     mkdir -p /tmp/pgdata
     chown postgres:postgres /tmp/pgdata
     sudo -u postgres /usr/lib/postgresql/15/bin/initdb -D /tmp/pgdata --auth=trust --username=synapse >/dev/null 2>&1
