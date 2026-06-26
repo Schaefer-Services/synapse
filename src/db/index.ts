@@ -43,8 +43,21 @@ const pool = new Pool({
 // Load schema on startup. schema-postgres.sql is idempotent (CREATE TABLE IF
 // NOT EXISTS, CREATE INDEX IF NOT EXISTS), so this is safe to run on every
 // boot. The file also contains the trigger that keeps search_vector in sync.
+//
+// We wrap the schema apply in a session-level advisory lock so that parallel
+// test forks (or parallel server boots during integration tests) don't race
+// on CREATE TRIGGER / CREATE FUNCTION and deadlock. The lock is acquired with
+// `pg_advisory_lock` (blocks until available) and released in a `finally`. All
+// concurrent waiters then re-run the same idempotent DDL, which is a no-op
+// thanks to IF NOT EXISTS / OR REPLACE.
 const _schemaSql = readFileSync(join(__dirname, 'schema-postgres.sql'), 'utf-8');
-await pool.query(_schemaSql);
+const SCHEMA_ADVISORY_LOCK_KEY = 987654321;
+await pool.query('SELECT pg_advisory_lock($1)', [SCHEMA_ADVISORY_LOCK_KEY]);
+try {
+  await pool.query(_schemaSql);
+} finally {
+  await pool.query('SELECT pg_advisory_unlock($1)', [SCHEMA_ADVISORY_LOCK_KEY]);
+}
 
 // === Bootstrap admin: michael@schaefer.zone ===
 // The site operator is auto-promoted to admin on every startup. This is
@@ -315,7 +328,9 @@ export async function getMindByKey(mindKey: string) {
     'UPDATE minds SET last_access = $1 WHERE mind_key = $2 RETURNING *',
     [Math.floor(Date.now() / 1000), mindKey]
   );
-  return rows[0] || null;
+  // Return undefined (not null) when not found — matches original better-sqlite3
+  // semantics. Tests and callers use `=== undefined` checks.
+  return rows[0];
 }
 
 // === Memory operations ===
@@ -864,7 +879,10 @@ export async function usePasswordReset(token: string, newPassword: string): Prom
 
 export async function getUserById(userId: string) {
   const { rows } = await pool.query('SELECT id, email, display_name, created_at FROM users WHERE id = $1', [userId]);
-  return rows[0] || null;
+  // Return undefined (not null) when the user doesn't exist — this matches the
+  // original better-sqlite3 semantics where `.get()` returned undefined for
+  // missing rows. Many callers and tests rely on `=== undefined` checks.
+  return rows[0];
 }
 
 // === Admin: list all users ===
@@ -1217,7 +1235,9 @@ export async function listComputers(userId: string) {
 
 export async function getComputer(userId: string, computerId: string) {
   const { rows } = await pool.query('SELECT * FROM computers WHERE id = $1 AND user_id = $2', [computerId, userId]);
-  return rows[0] || null;
+  // Return undefined (not null) when not found — matches original better-sqlite3
+  // semantics. Tests and callers use `=== undefined` checks.
+  return rows[0];
 }
 
 export async function deleteComputer(userId: string, computerId: string): Promise<boolean> {

@@ -1,10 +1,9 @@
-import { rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { Pool } from 'pg';
 
 // PostgreSQL test database setup.
-// Each test file forks (pool: 'forks' in vitest.config.ts), so we use a
-// shared test database. The schema is loaded by db/index.ts on import.
 //
 // Connection defaults: localhost PostgreSQL with a "synapse_test" database.
 // Override via env vars (PGHOST, PGPORT, PGUSER, PGPASSWORD, PGDATABASE)
@@ -24,9 +23,12 @@ process.env.VAPID_PUBLIC_KEY = '';
 process.env.VAPID_PRIVATE_KEY = '';
 process.env.VAPID_SUBJECT = '';
 
-// Clean the test database before each test file runs, so tests start fresh.
-// We truncate all tables except those that need seed data. This is faster
-// than dropping and recreating the schema.
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const schemaSql = readFileSync(
+  join(__dirname, '..', 'src', 'db', 'schema-postgres.sql'),
+  'utf-8'
+);
+
 const cleanupPool = new Pool({
   host: process.env.PGHOST,
   port: parseInt(process.env.PGPORT),
@@ -35,33 +37,51 @@ const cleanupPool = new Pool({
   password: process.env.PGPASSWORD,
 });
 
-async function cleanDatabase() {
+// Apply the schema (idempotent — CREATE TABLE IF NOT EXISTS, CREATE INDEX IF
+// NOT EXISTS, CREATE OR REPLACE FUNCTION) so the tables exist before we
+// truncate them. This is necessary because setupFiles run BEFORE the test
+// file's imports, so src/db/index.ts hasn't applied the schema yet when
+// cleanDatabase() runs. Without this, the TRUNCATE silently fails (caught by
+// the try/catch below) and leftover data from previous test runs causes
+// spurious UNIQUE constraint violations.
+//
+// We use a session-level advisory lock to serialize concurrent schema applies
+// (matches the pattern in src/db/index.ts). This prevents deadlocks when
+// multiple test forks boot simultaneously.
+const SCHEMA_ADVISORY_LOCK_KEY = 987654321;
+
+async function ensureSchemaAndClean() {
+  const client = await cleanupPool.connect();
   try {
-    const client = await cleanupPool.connect();
+    // Serialize schema application across forks.
+    await client.query('SELECT pg_advisory_lock($1)', [SCHEMA_ADVISORY_LOCK_KEY]);
     try {
-      // Disable FK checks during truncate for speed, then re-enable.
-      await client.query('SET session_replication_role = replica');
-      const { rows: tables } = await client.query(`
-        SELECT tablename FROM pg_tables
-        WHERE schemaname = 'public' AND tablename != 'pg_stat_statements'
-      `);
-      for (const { tablename } of tables) {
-        await client.query(`TRUNCATE TABLE "${tablename}" RESTART IDENTITY CASCADE`);
-      }
-      await client.query('SET session_replication_role = DEFAULT');
+      await client.query(schemaSql);
     } finally {
-      client.release();
+      await client.query('SELECT pg_advisory_unlock($1)', [SCHEMA_ADVISORY_LOCK_KEY]);
     }
+
+    // Now truncate all tables for a fresh test run.
+    await client.query('SET session_replication_role = replica');
+    const { rows: tables } = await client.query(`
+      SELECT tablename FROM pg_tables
+      WHERE schemaname = 'public' AND tablename != 'pg_stat_statements'
+    `);
+    for (const { tablename } of tables) {
+      await client.query(`TRUNCATE TABLE "${tablename}" RESTART IDENTITY CASCADE`);
+    }
+    await client.query('SET session_replication_role = DEFAULT');
   } catch (e) {
-    // Database may not exist yet — db/index.ts will create the schema.
-    // Tests that need a clean DB will fail loudly if this is wrong.
-    console.error('[test-setup] Failed to clean test database:', e);
+    // If the database itself doesn't exist, the tests will fail loudly with a
+    // connection error — that's the correct signal. We log here for debugging.
+    console.error('[test-setup] Failed to apply schema or clean test database:', e);
+  } finally {
+    client.release();
   }
 }
 
-// Clean before the test file's suite runs. Vitest calls setupFiles once per
-// fork, and with pool:'forks' each test file gets its own fork.
-await cleanDatabase();
+// Apply schema + clean before each test file's suite runs.
+await ensureSchemaAndClean();
 
 process.on('exit', () => {
   cleanupPool.end();

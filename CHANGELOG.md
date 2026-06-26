@@ -7,6 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — Cycle F — Iteration 1 (PostgreSQL Test Infrastructure Repair, 2026-06-27)
+
+The maintainer's SQLite→PostgreSQL migration (commits `583665b`/`7383e4d`) landed with broken test infrastructure. The async bcrypt conversion (commit `5daf395`, Cycle F E-3) was on top, but 69/217 tests were failing due to PG-specific issues. This iteration repairs the entire test layer without changing application behavior.
+
+**Fixed — `src/db/index.ts`:**
+- **Schema-apply deadlock** (F-1, CRITICAL): Parallel test forks all ran `await pool.query(_schemaSql)` at module load, racing on `CREATE TRIGGER`/`CREATE FUNCTION` and deadlocking. Wrapped the schema apply in a `pg_advisory_lock(987654321)` session lock with `try/finally` unlock. All concurrent waiters re-run the idempotent DDL (IF NOT EXISTS / OR REPLACE) as a no-op.
+- **`null` vs `undefined` return values** (F-2): Three DB functions (`getUserById`, `getMindByKey`, `getComputer`) returned `null` for not-found rows (`rows[0] || null`). The original better-sqlite3 `.get()` returns `undefined`, and many callers/tests use `=== undefined` checks. Changed all three to `return rows[0]` (naturally `undefined` when array is empty) with explanatory comments.
+
+**Fixed — `src/routes/user.ts`:**
+- **UNIQUE constraint detection on registration** (F-3, regression from Cycle D M-5): The duplicate-email handler checked `e.message?.includes('UNIQUE')` (case-sensitive). SQLite's error contains uppercase "UNIQUE", but PostgreSQL's error is lowercase: `duplicate key value violates unique constraint "users_email_key"`. This caused duplicate registrations to return 500 instead of the generic 200 (re-introducing the user enumeration vulnerability that Cycle D M-5 fixed). Now checks `e.code === '23505'` (PostgreSQL unique_violation) first, then falls back to case-insensitive message match for SQLite compatibility.
+
+**Fixed — `tests/setup.ts`:**
+- **Schema not applied before truncate** (F-4, CRITICAL): The setup file ran `cleanDatabase()` (TRUNCATE all tables) BEFORE the test file imported `src/db/index.ts` (which applies the schema). On the first run the TRUNCATE silently failed (no tables yet); on subsequent runs leftover data from previous test runs caused spurious `users_email_key` UNIQUE constraint violations across all test files. The setup now reads `schema-postgres.sql` and applies it (with the same advisory-lock pattern as `src/db/index.ts`) BEFORE truncating, ensuring a clean slate every run.
+- **Env var defaults**: Preserved the `PGHOST=localhost` etc. defaults but now also ensures the schema file path resolves correctly via `import.meta.url` (ESM-compatible `__dirname` shim).
+
+**Fixed — `vitest.config.ts`:**
+- **`pool: 'forks'` silently skipped `setupFiles`** (F-5, CRITICAL): vitest 2.1.9 with `pool: 'forks'` does NOT execute `setupFiles` in the forked process — the setup file is silently ignored (verified by marker-file test). This meant no env vars were set and no truncate ran, causing the `ENOTFOUND postgres` errors and all duplicate-key failures. Removed `pool: 'forks'` (now uses default pool) and kept `fileParallelism: false` for sequential execution. Setup file is now correctly loaded before each test file.
+
+**Fixed — `tests/admin.test.ts`:**
+- **`db.prepare()` → `pool.query()`** (F-6): Three test sites used SQLite sync syntax (`db.prepare('...?...').run(...)`) for direct DB manipulation. Converted to PostgreSQL async (`await pool.query('...$1...', [...])`). Changed import from `db` to `pool`.
+- **`buildImpersonationBanner` not awaited** (F-7): Three tests called the now-async `buildImpersonationBanner()` synchronously and expected `undefined`. Made the test callbacks `async` and added `await`.
+- **Double-await in `rejects.toThrow()`** (F-8): `await expect(await createUserAdmin(...)).rejects.toThrow()` — the inner `await` throws before `expect` sees the promise. Removed the inner `await`.
+
+**Fixed — `tests/computers.test.ts`:**
+- **`db!.prepare()` → `pool.query()`** (F-6): The "rejects expired code" test used SQLite `db.prepare().run()` to manually expire an install code. Converted to `await pool.query('...$1...', [...])`. Changed default import to named `pool` import.
+- **Double-await in `rejects.toThrow()`** (F-8): Two command-validation tests had the same inner-await bug. Fixed.
+
+**Fixed — `tests/db.test.ts`:**
+- **Double-await in `rejects.toThrow()`** (F-8): Three tests (duplicate email, invalid category, invalid priority) had the inner-await bug. Fixed.
+
+**Tests:** 217/217 passing (6 files: admin=55, db=60, routes=42, security=23, computers=22, chat=15). Duration ~17s (sequential execution).
+
 ### Added — Cycle A+ (Web Pages: privacy / support / privacy_appletv, 2026-06-26)
 
 - **Three new multi-language web pages: `/privacy`, `/support`, `/privacy_appletv`.** These replace the static HTML files that previously lived in the `synapse-chat` iOS repo's `/web` folder. Each page is served by a Fastify route (`src/routes/privacy.ts`, `support.ts`, `privacy_appletv.ts`) that resolves the user's language from `?lang=` query param > `Accept-Language` header > `en` fallback.

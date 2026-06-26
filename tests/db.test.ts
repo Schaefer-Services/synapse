@@ -41,7 +41,7 @@ describe('User operations', async () => {
 
   it('rejects duplicate email (UNIQUE constraint)', async () => {
     await createUser('dup@example.com', 'pw1', 'Dup1');
-    await expect(await createUser('dup@example.com', 'pw2', 'Dup2')).rejects.toThrow();
+    await expect(createUser('dup@example.com', 'pw2', 'Dup2')).rejects.toThrow();
   });
 });
 
@@ -154,13 +154,13 @@ describe('Memory storage', async () => {
   it('rejects invalid category', async () => {
     const user = await createUser('cat@example.com', 'pw', 'Cat User');
     const mind = await createMind(user.id, 'cat-mind');
-    await expect(await storeMemory(mind.id, { category: 'invalid-cat', content: 'x' } as any)).rejects.toThrow();
+    await expect(storeMemory(mind.id, { category: 'invalid-cat', content: 'x' } as any)).rejects.toThrow();
   });
 
   it('rejects invalid priority', async () => {
     const user = await createUser('prio@example.com', 'pw', 'Prio User');
     const mind = await createMind(user.id, 'prio-mind');
-    await expect(await storeMemory(mind.id, { category: 'fact', priority: 'urgent', content: 'x' } as any)).rejects.toThrow();
+    await expect(storeMemory(mind.id, { category: 'fact', priority: 'urgent', content: 'x' } as any)).rejects.toThrow();
   });
 
   it('upserts when key is provided (same key+mind = update)', async () => {
@@ -475,10 +475,10 @@ describe('Audit log', async () => {
     expect(entry!.details).toEqual({ key: 'value', num: 42 });
   });
 
-  it('never throws on insert failure (transparency, not critical path)', () => {
+  it('never throws on insert failure (transparency, not critical path)', async () => {
     // writeAudit should not throw even with invalid input — it logs
     // to stderr and continues.
-    expect(() => await writeAudit('nonexistent-mind', { action: 'test' })).not.toThrow();
+    await expect(writeAudit('nonexistent-mind', { action: 'test' })).resolves.not.toThrow();
   });
 });
 

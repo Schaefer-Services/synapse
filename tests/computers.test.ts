@@ -1,5 +1,4 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import db from '../src/db/index.js';
 import {
   createUser,
   createInstallCode, redeemInstallCode,
@@ -7,6 +6,7 @@ import {
   createCommand, listCommands, getCommand,
   postCommandResult, pollCommandsAsync,
   VALID_COMMAND_TYPES,
+  pool,
 } from '../src/db/index.js';
 
 async function makeUser() {
@@ -57,9 +57,11 @@ describe('Computer install codes', async () => {
   it('rejects expired code', async () => {
     const user = await makeUser();
     const code = await createInstallCode(user.id);
-    // Manually expire it via raw SQL
-    db!.prepare('UPDATE computer_install_codes SET expires_at = ? WHERE code = ?')
-      .run(Math.floor(Date.now() / 1000) - 1, code.code);
+    // Manually expire it via raw SQL (PostgreSQL parameterized query).
+    await pool.query(
+      'UPDATE computer_install_codes SET expires_at = $1 WHERE code = $2',
+      [Math.floor(Date.now() / 1000) - 1, code.code]
+    );
     expect(await redeemInstallCode(code.code, {
       name: 'test', platform: 'linux', platform_release: '6.0', python: '3.12',
     })).toBeNull();
@@ -146,11 +148,11 @@ describe('Computer commands', async () => {
   });
 
   it('rejects invalid command type', async () => {
-    await expect(await createCommand(userId, computerId, 'hack-the-planet' as any, {})).rejects.toThrow();
+    await expect(createCommand(userId, computerId, 'hack-the-planet' as any, {})).rejects.toThrow();
   });
 
   it('rejects command for non-existent computer', async () => {
-    await expect(await createCommand(userId, 'nonexistent-comp', 'screenshot', {})).rejects.toThrow();
+    await expect(createCommand(userId, 'nonexistent-comp', 'screenshot', {})).rejects.toThrow();
   });
 
   it('polls pending commands and marks them as running', async () => {
@@ -255,7 +257,7 @@ describe('Computer registration rate limiting (M-10)', async () => {
     // Rate limiting is disabled when NODE_ENV=test.
     // Verify that multiple install codes can be created and redeemed in tests.
     const user = await makeUser();
-    const codes = Array.from({ length: 3 }, () => await createInstallCode(user.id));
+    const codes = await Promise.all(Array.from({ length: 3 }, () => createInstallCode(user.id)));
     // Each code should work (only the latest one, as older ones are invalidated)
     const result = await redeemInstallCode(codes[2].code, {
       name: 'rate-test', platform: 'linux', platform_release: '6.0', python: '3.12',

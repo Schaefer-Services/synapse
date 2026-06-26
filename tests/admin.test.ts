@@ -8,7 +8,7 @@ import {
   isAdmin, setUserDisabled, isUserDisabled, deleteUserAdmin,
   exportMind, importMind, importIntoMind, listMindsForUser, getMindDetails,
   getUserById, listAllUsers,
-  db,
+  pool,
 } from '../src/db/index.js';
 import { buildImpersonationBanner } from '../src/admin/routes.js';
 
@@ -68,9 +68,9 @@ describe('Admin DB functions', async () => {
     it('reflects promotion/demotion via direct DB update', async () => {
       const u = await createUser(uniqueEmail('promote'), 'pw123456');
       expect(await isAdmin(u.id)).toBe(false);
-      db.prepare('UPDATE users SET is_admin = 1 WHERE id = ?').run(u.id);
+      await pool.query('UPDATE users SET is_admin = 1 WHERE id = $1', [u.id]);
       expect(await isAdmin(u.id)).toBe(true);
-      db.prepare('UPDATE users SET is_admin = 0 WHERE id = ?').run(u.id);
+      await pool.query('UPDATE users SET is_admin = 0 WHERE id = $1', [u.id]);
       expect(await isAdmin(u.id)).toBe(false);
     });
   });
@@ -130,7 +130,7 @@ describe('Admin DB functions', async () => {
     it('throws on duplicate email (UNIQUE constraint)', async () => {
       const email = uniqueEmail('dup-admin');
       await createUserAdmin(email, 'pw123456');
-      await expect(await createUserAdmin(email, 'pw123456')).rejects.toThrow();
+      await expect(createUserAdmin(email, 'pw123456')).rejects.toThrow();
     });
   });
 
@@ -155,8 +155,8 @@ describe('Admin DB functions', async () => {
       // Minds are gone (cascade)
       expect((await listMindsForUser(u.id)).length).toBe(0);
       // Memories are gone (cascade through mind)
-      const remaining = db.prepare('SELECT COUNT(*) as c FROM memories WHERE mind_id = ?').get(mind.id) as any;
-      expect(remaining.c).toBe(0);
+      const { rows: remainingRows } = await pool.query('SELECT COUNT(*)::int as c FROM memories WHERE mind_id = $1', [mind.id]);
+      expect(remainingRows[0].c).toBe(0);
     });
 
     it('returns false when the user does not exist', async () => {
@@ -658,21 +658,21 @@ describe('Admin Panel: impersonation', async () => {
     expect(impCookie.value).toBe(admin.id);
   });
 
-  it('buildImpersonationBanner() returns undefined when not impersonating', () => {
+  it('buildImpersonationBanner() returns undefined when not impersonating', async () => {
     const fakeReq = { cookies: {}, userId: admin.id, headers: {} };
-    expect(buildImpersonationBanner(fakeReq)).toBeUndefined();
+    expect(await buildImpersonationBanner(fakeReq)).toBeUndefined();
   });
 
-  it('buildImpersonationBanner() returns banner HTML when impersonating', () => {
+  it('buildImpersonationBanner() returns banner HTML when impersonating', async () => {
     const fakeReq = { cookies: { admin_impersonate: admin.id }, userId: target.id, headers: {} };
-    const banner = buildImpersonationBanner(fakeReq);
+    const banner = await buildImpersonationBanner(fakeReq);
     expect(banner).toBeDefined();
     expect(banner).toContain('/admin/panel/impersonate/exit');
   });
 
-  it('buildImpersonationBanner() returns undefined when admin_impersonate === current user (not impersonating)', () => {
+  it('buildImpersonationBanner() returns undefined when admin_impersonate === current user (not impersonating)', async () => {
     const fakeReq = { cookies: { admin_impersonate: admin.id }, userId: admin.id };
-    expect(buildImpersonationBanner(fakeReq)).toBeUndefined();
+    expect(await buildImpersonationBanner(fakeReq)).toBeUndefined();
   });
 
   it('GET /admin/panel/impersonate/exit restores the original admin session', async () => {
