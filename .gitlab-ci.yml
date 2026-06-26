@@ -28,7 +28,7 @@ test:node:
     PGPORT: "5432"
     PGUSER: synapse
     PGPASSWORD: synapse
-    PGDATABASE: synapse_test_node
+    PGDATABASE: synapse_test
   before_script:
   # Install build tools + postgresql server (for in-job DB) + client.
   # Use debconf-set-selections to prevent postgresql-common from creating
@@ -66,7 +66,12 @@ test:node:
     # Start postgres (verbose, fails the job if it can't start)
     sudo -u postgres /usr/lib/postgresql/15/bin/pg_ctl -D /tmp/pgdata -l /tmp/pg.log start -w -t 30
     # Create the synapse user + test database
-    sudo -u postgres psql -h 127.0.0.1 -U synapse -d postgres -c "CREATE DATABASE synapse_test_node;" || true
+    # tests/setup.ts hardcodes 'synapse_test' as the DB name (it also tries
+    # to CREATE DATABASE itself, but with --auth=trust the user might lack
+    # CREATE DB privilege). We create it here to be safe.
+    sudo -u postgres psql -h 127.0.0.1 -U synapse -d postgres -c "CREATE DATABASE synapse_test;" || true
+    # Grant CREATE DB privilege to synapse user (so setup.ts can create it if missing)
+    sudo -u postgres psql -h 127.0.0.1 -U synapse -d postgres -c "ALTER USER synapse CREATEDB;" || true
     # Show ready status
     sudo -u postgres pg_isready -h 127.0.0.1 -p 5432
   script:
