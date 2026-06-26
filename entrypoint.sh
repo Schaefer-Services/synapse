@@ -61,7 +61,13 @@ if [ -n "$DATABASE_URL" ]; then
     echo "=== Waiting for PostgreSQL ==="
     MAX_WAIT=${POSTGRES_WAIT_TIMEOUT:-60}
     WAITED=0
-    until node dist/scripts/migrate-to-postgres.js --check-empty >/dev/null 2>&1; do
+    # Use a simple connection probe instead of --check-empty (which returns 1
+    # when the DB has data, causing an infinite wait loop).
+    until node -e "
+      const { Pool } = require('pg');
+      const p = new Pool({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 2000 });
+      p.query('SELECT 1').then(() => { process.exit(0); }).catch(() => { process.exit(1); }).finally(() => p.end());
+    " 2>/dev/null; do
         WAITED=$((WAITED + 2))
         if [ "$WAITED" -ge "$MAX_WAIT" ]; then
             echo "ERROR: PostgreSQL not reachable after ${MAX_WAIT}s — proceeding anyway (app may crash)."
