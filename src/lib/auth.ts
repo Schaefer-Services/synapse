@@ -215,7 +215,7 @@ export async function requireMindOrUser(
   }
 
   // 3. Try as Mind Key
-  const mind = getMindByKey(rawKey);
+  const mind = await getMindByKey(rawKey);
   if (mind) {
     // Rate limit Bearer-token (header) authenticated requests per identity.
     // Internal Docker network IPs are exempt (MCP server, AutoSync, etc.).
@@ -304,7 +304,7 @@ export async function requireMind(req: FastifyRequest, reply: FastifyReply): Pro
     return false;
   }
 
-  const mind = getMindByKey(mindKey);
+  const mind = await getMindByKey(mindKey);
   if (!mind) {
     reply.code(401).send({ error: 'invalid_mind_key', message: 'The provided Mind Key was not found.' });
     return false;

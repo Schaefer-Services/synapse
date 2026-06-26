@@ -16,23 +16,13 @@
 
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import db from '../db/index.js';
+import { pool } from '../db/index.js';
 import { requireUser } from '../lib/auth.js';
 
 // === Schema ===
-db.exec(`
-  CREATE TABLE IF NOT EXISTS mind_shares (
-    id           TEXT PRIMARY KEY,
-    mind_id      TEXT NOT NULL REFERENCES minds(id) ON DELETE CASCADE,
-    shared_with_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    acl          TEXT NOT NULL DEFAULT 'read',  -- read | write | admin
-    shared_by    TEXT NOT NULL REFERENCES users(id),
-    created_at   INTEGER NOT NULL DEFAULT (unixepoch()),
-    UNIQUE(mind_id, shared_with_user_id)
-  );
-  CREATE INDEX IF NOT EXISTS idx_shares_mind ON mind_shares(mind_id);
-  CREATE INDEX IF NOT EXISTS idx_shares_user ON mind_shares(shared_with_user_id);
-`);
+// (The mind_shares table is created by schema-postgres.sql on startup, so
+// the idempotent CREATE TABLE IF NOT EXISTS that lived here in the SQLite
+// version is no longer needed.)
 
 const ShareSchema = z.object({
   mind_id: z.string().uuid(),
@@ -62,21 +52,27 @@ export default async function sharingRoutes(app: FastifyInstance) {
     }
 
     // Verify the mind belongs to the current user
-    const mind = db.prepare('SELECT id, user_id FROM minds WHERE id = ?').get(parsed.data.mind_id) as any;
+    const { rows: mindRows } = await pool.query('SELECT id, user_id FROM minds WHERE id = $1', [parsed.data.mind_id]);
+    const mind = mindRows[0] as any;
     if (!mind) return reply.code(404).send({ error: 'mind_not_found' });
     if (mind.user_id !== userId) {
       // Check if user has admin share
-      const share = db.prepare(
-        'SELECT acl FROM mind_shares WHERE mind_id = ? AND shared_with_user_id = ? AND acl = ?',
-      ).get(parsed.data.mind_id, userId, 'admin') as any;
+      const { rows: shareRows } = await pool.query(
+        'SELECT acl FROM mind_shares WHERE mind_id = $1 AND shared_with_user_id = $2 AND acl = $3',
+        [parsed.data.mind_id, userId, 'admin']
+      );
+      const share = shareRows[0] as any;
       if (!share) {
         return reply.code(403).send({ error: 'forbidden', message: 'Only the mind owner or admin-share can share.' });
       }
     }
 
     // Find target user by email
-    const targetUser = db.prepare('SELECT id, email, display_name FROM users WHERE email = ?')
-      .get(parsed.data.user_email.toLowerCase()) as any;
+    const { rows: targetRows } = await pool.query(
+      'SELECT id, email, display_name FROM users WHERE email = $1',
+      [parsed.data.user_email.toLowerCase()]
+    );
+    const targetUser = targetRows[0] as any;
     if (!targetUser) {
       return reply.code(404).send({ error: 'user_not_found', message: 'No user with that email.' });
     }
@@ -89,9 +85,10 @@ export default async function sharingRoutes(app: FastifyInstance) {
     const now = Math.floor(Date.now() / 1000);
     const shareId = require('node:crypto').randomUUID();
     try {
-      db.prepare(
-        'INSERT INTO mind_shares (id, mind_id, shared_with_user_id, acl, shared_by, created_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(mind_id, shared_with_user_id) DO UPDATE SET acl = excluded.acl',
-      ).run(shareId, parsed.data.mind_id, targetUser.id, parsed.data.acl, userId, now);
+      await pool.query(
+        'INSERT INTO mind_shares (id, mind_id, shared_with_user_id, acl, shared_by, created_at) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT(mind_id, shared_with_user_id) DO UPDATE SET acl = EXCLUDED.acl',
+        [shareId, parsed.data.mind_id, targetUser.id, parsed.data.acl, userId, now]
+      );
     } catch (e: any) {
       return reply.code(500).send({ error: 'share_failed', message: e.message });
     }
@@ -115,32 +112,36 @@ export default async function sharingRoutes(app: FastifyInstance) {
     if (!ok) return;
     const userId = (req as any).userId;
 
-    const mind = db.prepare('SELECT id, user_id, name FROM minds WHERE id = ?').get(req.params.id) as any;
+    const { rows: mindRows } = await pool.query('SELECT id, user_id, name FROM minds WHERE id = $1', [req.params.id]);
+    const mind = mindRows[0] as any;
     if (!mind) return reply.code(404).send({ error: 'mind_not_found' });
 
     // Owner or any share can view
     const isOwner = mind.user_id === userId;
-    const share = db.prepare(
-      'SELECT acl FROM mind_shares WHERE mind_id = ? AND shared_with_user_id = ?',
-    ).get(req.params.id, userId) as any;
+    const { rows: shareRows } = await pool.query(
+      'SELECT acl FROM mind_shares WHERE mind_id = $1 AND shared_with_user_id = $2',
+      [req.params.id, userId]
+    );
+    const share = shareRows[0] as any;
     if (!isOwner && !share) {
       return reply.code(403).send({ error: 'forbidden' });
     }
 
-    const shares = db.prepare(`
-      SELECT ms.id, ms.acl, ms.created_at,
+    const { rows: shares } = await pool.query(
+      `SELECT ms.id, ms.acl, ms.created_at,
              u.id as user_id, u.email, u.display_name,
              owner.id as shared_by_id, owner.email as shared_by_email
       FROM mind_shares ms
       JOIN users u ON ms.shared_with_user_id = u.id
       JOIN users owner ON ms.shared_by = owner.id
-      WHERE ms.mind_id = ?
-      ORDER BY ms.created_at DESC
-    `).all(req.params.id) as any[];
+      WHERE ms.mind_id = $1
+      ORDER BY ms.created_at DESC`,
+      [req.params.id]
+    );
 
     return {
       mind: { id: mind.id, name: mind.name, owner_id: mind.user_id },
-      shares: shares.map(s => ({
+      shares: shares.map((s: any) => ({
         id: s.id,
         user: {
           id: s.user_id,
@@ -169,22 +170,26 @@ export default async function sharingRoutes(app: FastifyInstance) {
       return reply.code(400).send({ error: 'invalid_body', details: parsed.error.flatten() });
     }
 
-    const mind = db.prepare('SELECT id, user_id FROM minds WHERE id = ?').get(req.params.id) as any;
+    const { rows: mindRows } = await pool.query('SELECT id, user_id FROM minds WHERE id = $1', [req.params.id]);
+    const mind = mindRows[0] as any;
     if (!mind) return reply.code(404).send({ error: 'mind_not_found' });
 
     if (mind.user_id !== userId) {
-      const share = db.prepare(
-        'SELECT acl FROM mind_shares WHERE mind_id = ? AND shared_with_user_id = ? AND acl = ?',
-      ).get(req.params.id, userId, 'admin') as any;
+      const { rows: shareRows } = await pool.query(
+        'SELECT acl FROM mind_shares WHERE mind_id = $1 AND shared_with_user_id = $2 AND acl = $3',
+        [req.params.id, userId, 'admin']
+      );
+      const share = shareRows[0] as any;
       if (!share) {
         return reply.code(403).send({ error: 'forbidden' });
       }
     }
 
-    const result = db.prepare(
-      'UPDATE mind_shares SET acl = ? WHERE id = ? AND mind_id = ?',
-    ).run(parsed.data.acl, req.params.shareId, req.params.id);
-    if (result.changes === 0) return reply.code(404).send({ error: 'share_not_found' });
+    const result = await pool.query(
+      'UPDATE mind_shares SET acl = $1 WHERE id = $2 AND mind_id = $3',
+      [parsed.data.acl, req.params.shareId, req.params.id]
+    );
+    if (result.rowCount === 0) return reply.code(404).send({ error: 'share_not_found' });
 
     return { status: 'updated', id: req.params.shareId, acl: parsed.data.acl };
   });
@@ -195,21 +200,26 @@ export default async function sharingRoutes(app: FastifyInstance) {
     if (!ok) return;
     const userId = (req as any).userId;
 
-    const mind = db.prepare('SELECT id, user_id FROM minds WHERE id = ?').get(req.params.id) as any;
+    const { rows: mindRows } = await pool.query('SELECT id, user_id FROM minds WHERE id = $1', [req.params.id]);
+    const mind = mindRows[0] as any;
     if (!mind) return reply.code(404).send({ error: 'mind_not_found' });
 
     if (mind.user_id !== userId) {
-      const share = db.prepare(
-        'SELECT acl FROM mind_shares WHERE mind_id = ? AND shared_with_user_id = ? AND acl = ?',
-      ).get(req.params.id, userId, 'admin') as any;
+      const { rows: shareRows } = await pool.query(
+        'SELECT acl FROM mind_shares WHERE mind_id = $1 AND shared_with_user_id = $2 AND acl = $3',
+        [req.params.id, userId, 'admin']
+      );
+      const share = shareRows[0] as any;
       if (!share) {
         return reply.code(403).send({ error: 'forbidden' });
       }
     }
 
-    const result = db.prepare('DELETE FROM mind_shares WHERE id = ? AND mind_id = ?')
-      .run(req.params.shareId, req.params.id);
-    if (result.changes === 0) return reply.code(404).send({ error: 'share_not_found' });
+    const result = await pool.query(
+      'DELETE FROM mind_shares WHERE id = $1 AND mind_id = $2',
+      [req.params.shareId, req.params.id]
+    );
+    if (result.rowCount === 0) return reply.code(404).send({ error: 'share_not_found' });
 
     return { status: 'revoked', id: req.params.shareId };
   });
@@ -220,19 +230,20 @@ export default async function sharingRoutes(app: FastifyInstance) {
     if (!ok) return;
     const userId = (req as any).userId;
 
-    const shared = db.prepare(`
-      SELECT m.id, m.name, m.description, m.created_at,
+    const { rows: shared } = await pool.query(
+      `SELECT m.id, m.name, m.description, m.created_at,
              ms.acl, ms.created_at as shared_at,
              u.id as owner_id, u.email as owner_email, u.display_name as owner_name
       FROM mind_shares ms
       JOIN minds m ON ms.mind_id = m.id
       JOIN users u ON m.user_id = u.id
-      WHERE ms.shared_with_user_id = ?
-      ORDER BY ms.created_at DESC
-    `).all(userId) as any[];
+      WHERE ms.shared_with_user_id = $1
+      ORDER BY ms.created_at DESC`,
+      [userId]
+    );
 
     return {
-      shared_minds: shared.map(s => ({
+      shared_minds: shared.map((s: any) => ({
         id: s.id,
         name: s.name,
         description: s.description,

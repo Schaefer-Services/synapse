@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import db from '../db/index.js';
+import { pool } from '../db/index.js';
 import {
   storeMemory, listMemories, searchMemories,
   updateMemory, deleteMemory, getStats, syncMemories,
@@ -19,19 +19,20 @@ async function handleEmbedBatch(mindId: string, limit: number) {
   const batchSize = 20;
   const cappedLimit = Math.min(Math.max(parseInt(String(limit), 10) || 100, 1), 1000);
 
-  const memories = db.prepare(`
-    SELECT m.id, m.content FROM memories m
+  const { rows: memories } = await pool.query(
+    `SELECT m.id, m.content FROM memories m
     LEFT JOIN memory_embeddings me ON m.id = me.memory_id
-    WHERE m.mind_id = ? AND me.memory_id IS NULL
+    WHERE m.mind_id = $1 AND me.memory_id IS NULL
     ORDER BY m.created_at ASC
-    LIMIT ?
-  `).all(mindId, cappedLimit) as any[];
+    LIMIT $2`,
+    [mindId, cappedLimit]
+  );
 
   if (memories.length === 0) {
     return {
       status: 'already_embedded',
       embedded: 0,
-      total_with_embeddings: countEmbeddings(mindId),
+      total_with_embeddings: await countEmbeddings(mindId),
       _meta: { hint: '✅ All memories already have embeddings. Nothing to do.' },
     };
   }
@@ -48,7 +49,7 @@ async function handleEmbedBatch(mindId: string, limit: number) {
       const emb = embeddings[j];
       if (emb) {
         try {
-          storeEmbedding(batch[j].id, emb.embedding, emb.model);
+          await storeEmbedding(batch[j].id, emb.embedding, emb.model);
           embeddedCount++;
         } catch {
           failedCount++;
@@ -59,15 +60,16 @@ async function handleEmbedBatch(mindId: string, limit: number) {
     }
   }
 
+  const totalWithEmbeddings = await countEmbeddings(mindId);
   return {
     status: 'batch_complete',
     embedded: embeddedCount,
     failed: failedCount,
     processed: memories.length,
-    total_with_embeddings: countEmbeddings(mindId),
+    total_with_embeddings: totalWithEmbeddings,
     _meta: {
       hint: embeddedCount > 0
-        ? `✅ Generated ${embeddedCount} embeddings${failedCount > 0 ? ` (${failedCount} failed)` : ''}. ${countEmbeddings(mindId)} total memories now have embeddings. Call again to process more.`
+        ? `✅ Generated ${embeddedCount} embeddings${failedCount > 0 ? ` (${failedCount} failed)` : ''}. ${totalWithEmbeddings} total memories now have embeddings. Call again to process more.`
         : '⚠️ No embeddings generated — Ollama may be unavailable. Check server logs.',
     },
   };
@@ -123,7 +125,7 @@ export default async function (app: FastifyInstance) {
     const mind = (req as any).mind;
 
     const query = req.query as any;
-    const memories = listMemories(mind.id, {
+    const memories = await listMemories(mind.id, {
       category: query.category,
       tag: query.tag,
       limit: parseInt(query.limit) || 500,
@@ -142,7 +144,7 @@ export default async function (app: FastifyInstance) {
     const ok = await requireMind(req, reply);
     if (!ok) return;
     const mind = (req as any).mind;
-    const prompt = recallAsPrompt(mind.id, mind.name);
+    const prompt = await recallAsPrompt(mind.id, mind.name);
     reply.type('text/plain').send(prompt);
   });
 
@@ -155,7 +157,7 @@ export default async function (app: FastifyInstance) {
     const q = (req.query as any).q;
     if (!q) return reply.code(400).send({ error: 'missing_query', message: 'Use ?q=your+search+term' });
 
-    const results = searchMemories(mind.id, q, 50);
+    const results = await searchMemories(mind.id, q, 50);
     return {
       results,
       count: results.length,
@@ -169,7 +171,7 @@ export default async function (app: FastifyInstance) {
     const ok = await requireMind(req, reply);
     if (!ok) return;
     const mind = (req as any).mind;
-    const stats = getStats(mind.id);
+    const stats = await getStats(mind.id);
     return { ...stats, _meta: META_HINT };
   });
 
@@ -178,7 +180,7 @@ export default async function (app: FastifyInstance) {
     const ok = await requireMind(req, reply);
     if (!ok) return;
     const mind = (req as any).mind;
-    const related = getRelatedMemories(mind.id, req.params.id, 20);
+    const related = await getRelatedMemories(mind.id, req.params.id, 20);
     return {
       memories: related,
       count: related.length,
@@ -199,7 +201,7 @@ export default async function (app: FastifyInstance) {
     const mind = (req as any).mind;
     const query = req.query as any;
     const limit = parseInt(query?.limit) || 100;
-    const memories = getUnverifiedMemories(mind.id, limit);
+    const memories = await getUnverifiedMemories(mind.id, limit);
     return {
       memories,
       count: memories.length,
@@ -218,7 +220,7 @@ export default async function (app: FastifyInstance) {
     const mind = (req as any).mind;
     const query = req.query as any;
     const within = parseInt(query?.within) || 86400; // default 24h
-    const contradictions = getContradictions(mind.id, within);
+    const contradictions = await getContradictions(mind.id, within);
     return {
       contradictions,
       count: contradictions.length,
@@ -247,13 +249,14 @@ export default async function (app: FastifyInstance) {
     }
     // If user-auth: verify the mind belongs to this user.
     if (auth.type === 'user') {
-      const mind = db.prepare('SELECT id FROM minds WHERE id = ? AND user_id = ?').get(mindId, auth.userId) as any;
+      const { rows } = await pool.query('SELECT id FROM minds WHERE id = $1 AND user_id = $2', [mindId, auth.userId]);
+      const mind = rows[0] as any;
       if (!mind) return reply.code(403).send({ error: 'forbidden', message: 'This mind does not belong to your account.' });
     }
     const query = req.query as any;
     const limit = parseInt(query?.limit) || 100;
     const action = query?.action;
-    const log = getAuditLog(mindId, limit, action);
+    const log = await getAuditLog(mindId, limit, action);
     return {
       audit_log: log,
       count: log.length,
@@ -273,17 +276,19 @@ export default async function (app: FastifyInstance) {
     const memoryId = req.params.id;
 
     // Find the memory across all of this user's minds.
-    const memory = db.prepare(`
-      SELECT m.* FROM memories m
+    const { rows: memRows } = await pool.query(
+      `SELECT m.* FROM memories m
       JOIN minds mi ON m.mind_id = mi.id
-      WHERE m.id = ? AND mi.user_id = ?
-    `).get(memoryId, userId) as any;
+      WHERE m.id = $1 AND mi.user_id = $2`,
+      [memoryId, userId]
+    );
+    const memory = memRows[0] as any;
     if (!memory) return reply.code(404).send({ error: 'not_found', message: 'Memory not found in any of your minds.' });
 
-    const result = verifyMemory(memory.mind_id, memoryId, userId);
+    const result = await verifyMemory(memory.mind_id, memoryId, userId);
     if (!result) return reply.code(404).send({ error: 'not_found' });
 
-    writeAudit(memory.mind_id, {
+    await writeAudit(memory.mind_id, {
       action: 'memory.verified',
       target_id: memoryId,
       details: { verified_by: userId },
@@ -302,17 +307,19 @@ export default async function (app: FastifyInstance) {
     const userId = (req as any).userId;
     const memoryId = req.params.id;
 
-    const memory = db.prepare(`
-      SELECT m.* FROM memories m
+    const { rows: memRows } = await pool.query(
+      `SELECT m.* FROM memories m
       JOIN minds mi ON m.mind_id = mi.id
-      WHERE m.id = ? AND mi.user_id = ?
-    `).get(memoryId, userId) as any;
+      WHERE m.id = $1 AND mi.user_id = $2`,
+      [memoryId, userId]
+    );
+    const memory = memRows[0] as any;
     if (!memory) return reply.code(404).send({ error: 'not_found', message: 'Memory not found in any of your minds.' });
 
-    const result = unverifyMemory(memory.mind_id, memoryId);
+    const result = await unverifyMemory(memory.mind_id, memoryId);
     if (!result) return reply.code(404).send({ error: 'not_found' });
 
-    writeAudit(memory.mind_id, {
+    await writeAudit(memory.mind_id, {
       action: 'memory.unverified',
       target_id: memoryId,
       details: { revoked_by: userId },
@@ -346,10 +353,10 @@ export default async function (app: FastifyInstance) {
     }
 
     try {
-      const result = storeMemory(mind.id, parsed.data);
+      const result = await storeMemory(mind.id, parsed.data);
       const response = { status: result.updated ? 'updated' : 'stored', id: result.id, _meta: META_HINT };
 
-      writeAudit(mind.id, {
+      await writeAudit(mind.id, {
         action: result.updated ? 'memory.updated' : 'memory.stored',
         target_id: result.id,
         details: {
@@ -379,9 +386,9 @@ export default async function (app: FastifyInstance) {
       // unavailable, this silently does nothing (graceful degradation).
       // We embed the content (+ optional key as context) so semantic
       // search can match on the actual meaning of the memory.
-      generateEmbedding(parsed.data.content).then(emb => {
+      generateEmbedding(parsed.data.content).then(async emb => {
         if (emb) {
-          try { storeEmbedding(result.id, emb.embedding, emb.model); } catch (e) { /* ignore embedding errors */ }
+          try { await storeEmbedding(result.id, emb.embedding, emb.model); } catch (e) { /* ignore embedding errors */ }
         }
       }).catch(() => { /* ignore — embedding is best-effort */ });
 
@@ -407,9 +414,9 @@ export default async function (app: FastifyInstance) {
       return reply.code(400).send({ error: 'invalid_body', details: parsed.error.flatten() });
     }
 
-    const result = syncMemories(mind.id, parsed.data.memories);
+    const result = await syncMemories(mind.id, parsed.data.memories);
 
-    writeAudit(mind.id, {
+    await writeAudit(mind.id, {
       action: 'memory.bulk_sync',
       target_id: null,
       details: { stored: result.stored, updated: result.updated, total: result.total },
@@ -431,10 +438,10 @@ export default async function (app: FastifyInstance) {
       return reply.code(400).send({ error: 'invalid_body', details: parsed.error.flatten() });
     }
 
-    const result = updateMemory(mind.id, req.params.id, parsed.data);
+    const result = await updateMemory(mind.id, req.params.id, parsed.data);
     if (!result) return reply.code(404).send({ error: 'not_found' });
 
-    writeAudit(mind.id, {
+    await writeAudit(mind.id, {
       action: 'memory.updated',
       target_id: req.params.id,
       details: {
@@ -461,10 +468,10 @@ export default async function (app: FastifyInstance) {
     if (!ok) return;
     const mind = (req as any).mind;
 
-    const deleted = deleteMemory(mind.id, req.params.id);
+    const deleted = await deleteMemory(mind.id, req.params.id);
     if (!deleted) return reply.code(404).send({ error: 'not_found' });
 
-    writeAudit(mind.id, {
+    await writeAudit(mind.id, {
       action: 'memory.deleted',
       target_id: req.params.id,
       details: {},
@@ -520,9 +527,9 @@ export default async function (app: FastifyInstance) {
     }
 
     try {
-      const result = storeMemory(mind.id, parsed.data);
+      const result = await storeMemory(mind.id, parsed.data);
 
-      writeAudit(mind.id, {
+      await writeAudit(mind.id, {
         action: result.updated ? 'memory.updated' : 'memory.stored',
         target_id: result.id,
         details: {
@@ -562,10 +569,10 @@ export default async function (app: FastifyInstance) {
       return reply.code(400).send({ error: 'invalid_params', details: parsed.error.flatten() });
     }
 
-    const result = updateMemory(mind.id, req.params.id, parsed.data);
+    const result = await updateMemory(mind.id, req.params.id, parsed.data);
     if (!result) return reply.code(404).send({ error: 'not_found' });
 
-    writeAudit(mind.id, {
+    await writeAudit(mind.id, {
       action: 'memory.updated',
       target_id: req.params.id,
       details: {
@@ -587,10 +594,10 @@ export default async function (app: FastifyInstance) {
     if (!ok) return;
     const mind = (req as any).mind;
 
-    const deleted = deleteMemory(mind.id, req.params.id);
+    const deleted = await deleteMemory(mind.id, req.params.id);
     if (!deleted) return reply.code(404).send({ error: 'not_found' });
 
-    writeAudit(mind.id, {
+    await writeAudit(mind.id, {
       action: 'memory.deleted',
       target_id: req.params.id,
       details: {},
@@ -620,33 +627,38 @@ export default async function (app: FastifyInstance) {
     }
 
     // Build delete query with filters
-    let sql = 'DELETE FROM memories WHERE mind_id = ?';
+    let sql = 'DELETE FROM memories WHERE mind_id = $1';
     const params: any[] = [mind.id];
+    let nextParamIdx = 2;
 
     if (query.tag) {
-      sql += ' AND tags LIKE ?';
+      sql += ` AND tags LIKE $${nextParamIdx}`;
       params.push(`%"${query.tag}"%`);
+      nextParamIdx++;
     }
     if (query.category) {
-      sql += ' AND category = ?';
+      sql += ` AND category = $${nextParamIdx}`;
       params.push(query.category);
+      nextParamIdx++;
     }
     if (query.older_than) {
-      sql += ' AND created_at < ?';
+      sql += ` AND created_at < $${nextParamIdx}`;
       params.push(parseInt(query.older_than));
+      nextParamIdx++;
     }
 
-    const result = db.prepare(sql).run(...params);
+    const result = await pool.query(sql, params);
+    const deletedCount = result.rowCount || 0;
 
-    writeAudit(mind.id, {
+    await writeAudit(mind.id, {
       action: 'memory.bulk_deleted',
       target_id: null,
-      details: { count: result.changes, filter: { tag: query.tag, category: query.category, older_than: query.older_than } },
+      details: { count: deletedCount, filter: { tag: query.tag, category: query.category, older_than: query.older_than } },
       ...reqMeta(req),
       actor: 'agent',
     });
 
-    return { status: 'bulk_deleted', count: result.changes, filter: { tag: query.tag, category: query.category, older_than: query.older_than } };
+    return { status: 'bulk_deleted', count: deletedCount, filter: { tag: query.tag, category: query.category, older_than: query.older_than } };
   });
 
   // GET /memory/by-tag?tag=... – Alias for /memory?tag=... (more discoverable)
@@ -656,7 +668,7 @@ export default async function (app: FastifyInstance) {
     const mind = (req as any).mind;
     const query = req.query as any;
     if (!query?.tag) return reply.code(400).send({ error: 'missing_tag', message: 'Use ?tag=tagname' });
-    const memories = listMemories(mind.id, { tag: query.tag, limit: parseInt(query.limit) || 500 });
+    const memories = await listMemories(mind.id, { tag: query.tag, limit: parseInt(query.limit) || 500 });
     return { memories, count: memories.length, tag: query.tag };
   });
 
@@ -669,13 +681,14 @@ export default async function (app: FastifyInstance) {
     const query = req.query as any;
     const since = parseInt(query?.since || '0');
 
-    const memories = db.prepare(
-      'SELECT * FROM memories WHERE mind_id = ? AND updated_at > ? ORDER BY updated_at ASC'
-    ).all(mind.id, since) as any[];
+    const { rows: memories } = await pool.query(
+      'SELECT * FROM memories WHERE mind_id = $1 AND updated_at > $2 ORDER BY updated_at ASC',
+      [mind.id, since]
+    );
 
     const now = Math.floor(Date.now() / 1000);
     return {
-      memories: memories.map(r => ({ ...r, tags: JSON.parse(r.tags || '[]') })),
+      memories: memories.map((r: any) => ({ ...r, tags: JSON.parse(r.tags || '[]') })),
       count: memories.length,
       since,
       current_time: now,
@@ -718,33 +731,40 @@ export default async function (app: FastifyInstance) {
     const now = Math.floor(Date.now() / 1000);
 
     // Total count
-    const totalRow = db.prepare('SELECT COUNT(*) as count FROM memories WHERE mind_id = ?').get(mindId) as any;
+    const { rows: totalRows } = await pool.query('SELECT COUNT(*) as count FROM memories WHERE mind_id = $1', [mindId]);
+    const totalRow = totalRows[0] as any;
 
     // Verified vs unverified
-    const verifiedRow = db.prepare('SELECT COUNT(*) as count FROM memories WHERE mind_id = ? AND verified_at IS NOT NULL').get(mindId) as any;
-    const unverifiedRow = db.prepare('SELECT COUNT(*) as count FROM memories WHERE mind_id = ? AND verified_at IS NULL').get(mindId) as any;
+    const { rows: verifiedRows } = await pool.query('SELECT COUNT(*) as count FROM memories WHERE mind_id = $1 AND verified_at IS NOT NULL', [mindId]);
+    const verifiedRow = verifiedRows[0] as any;
+    const { rows: unverifiedRows } = await pool.query('SELECT COUNT(*) as count FROM memories WHERE mind_id = $1 AND verified_at IS NULL', [mindId]);
+    const unverifiedRow = unverifiedRows[0] as any;
 
     // Average confidence
-    const confRow = db.prepare('SELECT AVG(confidence) as avg FROM memories WHERE mind_id = ?').get(mindId) as any;
+    const { rows: confRows } = await pool.query('SELECT AVG(confidence) as avg FROM memories WHERE mind_id = $1', [mindId]);
+    const confRow = confRows[0] as any;
 
     // Contradictions (same key, different content, updated in last 24h)
-    const contradictions = getContradictions(mindId, 86400).length;
+    const contradictions = (await getContradictions(mindId, 86400)).length;
 
     // Expired memories (expires_at in the past, not yet cleaned up)
-    const expiredRow = db.prepare('SELECT COUNT(*) as count FROM memories WHERE mind_id = ? AND expires_at IS NOT NULL AND expires_at < ?').get(mindId, now) as any;
+    const { rows: expiredRows } = await pool.query('SELECT COUNT(*) as count FROM memories WHERE mind_id = $1 AND expires_at IS NOT NULL AND expires_at < $2', [mindId, now]);
+    const expiredRow = expiredRows[0] as any;
 
     // Memories expiring in next 7 days
-    const expiringSoonRow = db.prepare('SELECT COUNT(*) as count FROM memories WHERE mind_id = ? AND expires_at IS NOT NULL AND expires_at >= ? AND expires_at < ?').get(mindId, now, now + 7 * 86400) as any;
+    const { rows: expiringSoonRows } = await pool.query('SELECT COUNT(*) as count FROM memories WHERE mind_id = $1 AND expires_at IS NOT NULL AND expires_at >= $2 AND expires_at < $3', [mindId, now, now + 7 * 86400]);
+    const expiringSoonRow = expiringSoonRows[0] as any;
 
     // Oldest memory age
-    const oldestRow = db.prepare('SELECT MIN(created_at) as oldest FROM memories WHERE mind_id = ?').get(mindId) as any;
+    const { rows: oldestRows } = await pool.query('SELECT MIN(created_at) as oldest FROM memories WHERE mind_id = $1', [mindId]);
+    const oldestRow = oldestRows[0] as any;
     const oldestAgeDays = oldestRow.oldest ? Math.floor((now - oldestRow.oldest) / 86400) : 0;
 
     // Category distribution
-    const byCategory = db.prepare('SELECT category, COUNT(*) as count FROM memories WHERE mind_id = ? GROUP BY category').all(mindId) as any[];
+    const { rows: byCategory } = await pool.query('SELECT category, COUNT(*) as count FROM memories WHERE mind_id = $1 GROUP BY category', [mindId]);
 
     // Source distribution
-    const bySource = db.prepare('SELECT source, COUNT(*) as count FROM memories WHERE mind_id = ? GROUP BY source').all(mindId) as any[];
+    const { rows: bySource } = await pool.query('SELECT source, COUNT(*) as count FROM memories WHERE mind_id = $1 GROUP BY source', [mindId]);
 
     // === Health Score Calculation (0-100) ===
     // Components (each contributes to the final score):
@@ -753,10 +773,10 @@ export default async function (app: FastifyInstance) {
     //   3. Contradiction penalty (20 pts max, minus 5 per contradiction, min 0)
     //   4. Freshness (20 pts max) — newer memories score higher
     let score = 0;
-    const total = totalRow.count;
-    const verified = verifiedRow.count;
-    const unverified = unverifiedRow.count;
-    const avgConfidence = confRow.avg || 0;
+    const total = parseInt(totalRow.count, 10);
+    const verified = parseInt(verifiedRow.count, 10);
+    const unverified = parseInt(unverifiedRow.count, 10);
+    const avgConfidence = confRow.avg ? parseFloat(confRow.avg) : 0;
 
     // 1. Verification rate (40 pts): 100% verified = 40 pts, 0% = 0 pts
     const verifyRate = total > 0 ? verified / total : 0;
@@ -794,11 +814,11 @@ export default async function (app: FastifyInstance) {
       verification_rate: Math.round(verifyRate * 100),
       average_confidence: Math.round(avgConfidence * 100) / 100,
       contradictions,
-      expired: expiredRow.count,
-      expiring_soon: expiringSoonRow.count,
+      expired: parseInt(expiredRow.count, 10),
+      expiring_soon: parseInt(expiringSoonRow.count, 10),
       oldest_memory_age_days: oldestAgeDays,
-      categories: Object.fromEntries(byCategory.map(r => [r.category, r.count])),
-      sources: Object.fromEntries(bySource.map(r => [r.source, r.count])),
+      categories: Object.fromEntries(byCategory.map((r: any) => [r.category, parseInt(r.count, 10)])),
+      sources: Object.fromEntries(bySource.map((r: any) => [r.source, parseInt(r.count, 10)])),
       _meta: {
         hint: `🩺 Memory health: ${rating} (${healthScore}/100). Verified ${verified}/${total}, ${contradictions} contradictions, avg confidence ${Math.round(avgConfidence * 100)}%.`,
         scale: '0-100 (80+ excellent, 60+ good, 40+ fair, 20+ poor, <20 critical)',
@@ -835,14 +855,15 @@ export default async function (app: FastifyInstance) {
     const now = Math.floor(Date.now() / 1000);
     const cutoff = days > 0 ? now + days * 86400 : Number.MAX_SAFE_INTEGER;
 
-    const rows = db.prepare(`
-      SELECT * FROM memories
-      WHERE mind_id = ? AND expires_at IS NOT NULL AND expires_at < ?
+    const { rows } = await pool.query(
+      `SELECT * FROM memories
+      WHERE mind_id = $1 AND expires_at IS NOT NULL AND expires_at < $2
       ORDER BY expires_at ASC
-      LIMIT 500
-    `).all(mindId, cutoff) as any[];
+      LIMIT 500`,
+      [mindId, cutoff]
+    );
 
-    const memories = rows.map(r => ({ ...r, tags: JSON.parse(r.tags || '[]') }));
+    const memories = rows.map((r: any) => ({ ...r, tags: JSON.parse(r.tags || '[]') }));
 
     return {
       memories,
@@ -882,7 +903,8 @@ export default async function (app: FastifyInstance) {
         });
       }
       mindId = query.mind_id;
-      const mindRow = db.prepare('SELECT name FROM minds WHERE id = ?').get(mindId) as any;
+      const { rows: mindRows } = await pool.query('SELECT name FROM minds WHERE id = $1', [mindId]);
+      const mindRow = mindRows[0] as any;
       if (mindRow) mindName = mindRow.name;
     }
 
@@ -891,7 +913,7 @@ export default async function (app: FastifyInstance) {
 
     if (format === 'csv') {
       // CSV export — compact, spreadsheet-friendly
-      const rows = db.prepare('SELECT * FROM memories WHERE mind_id = ? ORDER BY created_at ASC').all(mindId) as any[];
+      const { rows } = await pool.query('SELECT * FROM memories WHERE mind_id = $1 ORDER BY created_at ASC', [mindId]);
       const headers = ['id', 'category', 'key', 'content', 'tags', 'priority', 'source', 'confidence', 'verified_at', 'verified_by', 'created_at', 'updated_at', 'expires_at'];
       const escape = (v: string) => `"${String(v).replace(/"/g, '""')}"`;
       const lines = [headers.join(',')];
@@ -909,9 +931,9 @@ export default async function (app: FastifyInstance) {
     }
 
     // JSON export (default) — complete with stats
-    const rows = db.prepare('SELECT * FROM memories WHERE mind_id = ? ORDER BY created_at ASC').all(mindId) as any[];
-    const memories = rows.map(r => ({ ...r, tags: JSON.parse(r.tags || '[]') }));
-    const stats = getStats(mindId);
+    const { rows } = await pool.query('SELECT * FROM memories WHERE mind_id = $1 ORDER BY created_at ASC', [mindId]);
+    const memories = rows.map((r: any) => ({ ...r, tags: JSON.parse(r.tags || '[]') }));
+    const stats = await getStats(mindId);
 
     return {
       format: 'synapse-mind-export',
@@ -982,7 +1004,7 @@ export default async function (app: FastifyInstance) {
     const queryEmbedding = await generateEmbedding(q);
     if (!queryEmbedding) {
       // Ollama not available — graceful degradation
-      const embeddedCount = countEmbeddings(mindId);
+      const embeddedCount = await countEmbeddings(mindId);
       return reply.send({
         memories: [],
         count: 0,
@@ -996,11 +1018,11 @@ export default async function (app: FastifyInstance) {
     }
 
     // Search for similar memories
-    const results = semanticSearch(mindId, queryEmbedding.embedding, limit, minSim);
-    const embeddedCount = countEmbeddings(mindId);
+    const results = await semanticSearch(mindId, queryEmbedding.embedding, limit, minSim);
+    const embeddedCount = await countEmbeddings(mindId);
 
     return {
-      memories: results.map(r => ({
+      memories: results.map((r: any) => ({
         ...r.memory,
         similarity: Math.round(r.similarity * 1000) / 1000, // round to 3 decimals
         similarity_percent: Math.round(r.similarity * 100),

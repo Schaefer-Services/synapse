@@ -43,7 +43,7 @@ export default async function (app: FastifyInstance) {
       return reply.code(400).send({ error: 'invalid_body', details: parsed.error.flatten() });
     }
     try {
-      const user = createUser(parsed.data.email, parsed.data.password, parsed.data.display_name);
+      const user = await createUser(parsed.data.email, parsed.data.password, parsed.data.display_name);
       const token = createToken(user.id);
       reply.setCookie('memory_session', token, {
         httpOnly: true, secure: process.env.NODE_ENV !== 'test',
@@ -65,7 +65,7 @@ export default async function (app: FastifyInstance) {
     if (!parsed.success) {
       return reply.code(400).send({ error: 'invalid_body' });
     }
-    const user = verifyUser(parsed.data.email, parsed.data.password);
+    const user = await verifyUser(parsed.data.email, parsed.data.password);
     if (!user) {
       return reply.code(401).send({ error: 'invalid_credentials' });
     }
@@ -94,7 +94,7 @@ export default async function (app: FastifyInstance) {
       return reply.code(400).send({ error: 'invalid_body', details: parsed.error.flatten() });
     }
 
-    const mind = createMind(userId, parsed.data.name, parsed.data.description, detectLang(req));
+    const mind = await createMind(userId, parsed.data.name, parsed.data.description, detectLang(req));
     return reply.send({
       status: 'created',
       mind: {
@@ -112,7 +112,7 @@ export default async function (app: FastifyInstance) {
     const ok = await requireUser(req, reply);
     if (!ok) return;
     const userId = (req as any).userId;
-    const minds = listMinds(userId);
+    const minds = await listMinds(userId);
     // Security: truncate mind keys in list response (full key only on dedicated endpoint)
     return {
       minds: minds.map((m: any) => ({
@@ -128,7 +128,7 @@ export default async function (app: FastifyInstance) {
     const ok = await requireUser(req, reply);
     if (!ok) return;
     const userId = (req as any).userId;
-    const deleted = deleteMind(userId, req.params.id);
+    const deleted = await deleteMind(userId, req.params.id);
     if (!deleted) return reply.code(404).send({ error: 'not_found' });
     return reply.send({ status: 'deleted', id: req.params.id });
   });

@@ -47,33 +47,14 @@ function isWebhookUrlAllowed(urlStr: string): boolean {
   }
   return true;
 }
-import db from '../db/index.js';
+import { pool } from '../db/index.js';
 import { requireMind, requireMindOrUser } from '../lib/auth.js';
 import { randomUUID } from 'node:crypto';
 
 // === Schema ===
-// Webhooks are registered per MIND (one mind can have multiple webhooks).
-// Each webhook filters events by a comma-separated list of event patterns
-// (e.g. "memory.*,chat.message_received").
-db.exec(`
-  CREATE TABLE IF NOT EXISTS webhooks (
-    id          TEXT PRIMARY KEY,
-    mind_id     TEXT NOT NULL REFERENCES minds(id) ON DELETE CASCADE,
-    url         TEXT NOT NULL,
-    events      TEXT NOT NULL DEFAULT '*',          -- comma-separated patterns
-    secret      TEXT,                                 -- HMAC-SHA256 secret for signing
-    enabled     INTEGER DEFAULT 1,
-    last_call   INTEGER,                              -- epoch seconds of last call
-    last_status INTEGER,                              -- HTTP status of last call
-    last_error  TEXT,
-    call_count  INTEGER DEFAULT 0,
-    fail_count  INTEGER DEFAULT 0,
-    created_at  INTEGER NOT NULL DEFAULT (unixepoch()),
-    updated_at  INTEGER NOT NULL DEFAULT (unixepoch())
-  );
-  CREATE INDEX IF NOT EXISTS idx_webhooks_mind ON webhooks(mind_id);
-  CREATE INDEX IF NOT EXISTS idx_webhooks_enabled ON webhooks(mind_id, enabled);
-`);
+// (The webhooks table is created by schema-postgres.sql on startup, so the
+// idempotent CREATE TABLE IF NOT EXISTS that lived here in the SQLite version
+// is no longer needed.)
 
 // === Event types ===
 export type WebhookEvent =
@@ -129,13 +110,12 @@ const pendingCalls: PendingCall[] = [];
 let processorRunning = false;
 
 /** Notify all webhooks for a mind about an event. Called from storeMemory, etc. */
-export function notifyWebhooks(mindId: string, event: WebhookEvent, data: unknown): void {
+export async function notifyWebhooks(mindId: string, event: WebhookEvent, data: unknown): Promise<void> {
   try {
-    const hooks = db.prepare(
-      'SELECT * FROM webhooks WHERE mind_id = ? AND enabled = 1',
-    ).all(mindId) as Array<{
-      id: string; url: string; events: string; secret: string | null;
-    }>;
+    const { rows: hooks } = await pool.query(
+      'SELECT * FROM webhooks WHERE mind_id = $1 AND enabled = 1',
+      [mindId]
+    ) as { rows: Array<{ id: string; url: string; events: string; secret: string | null }> };
 
     for (const hook of hooks) {
       if (!eventMatches(event, hook.events)) continue;
@@ -224,16 +204,17 @@ async function callWebhook(call: PendingCall): Promise<void> {
         signal: AbortSignal.timeout(10000), // 10s timeout
       });
 
-      db.prepare(`
-        UPDATE webhooks
-        SET last_call = ?, last_status = ?, last_error = NULL,
+      await pool.query(
+        `UPDATE webhooks
+        SET last_call = $1, last_status = $2, last_error = NULL,
             call_count = call_count + 1
-        WHERE id = ?
-      `).run(call.timestamp, res.status, call.webhookId);
+        WHERE id = $3`,
+        [call.timestamp, res.status, call.webhookId]
+      );
 
       // If webhook returns 410 Gone, disable it automatically
       if (res.status === 410) {
-        db.prepare('UPDATE webhooks SET enabled = 0 WHERE id = ?').run(call.webhookId);
+        await pool.query('UPDATE webhooks SET enabled = 0 WHERE id = $1', [call.webhookId]);
         console.log(`[webhooks] auto-disabled webhook ${call.webhookId} (410 Gone)`);
       }
 
@@ -246,12 +227,24 @@ async function callWebhook(call: PendingCall): Promise<void> {
       return;
     } catch (err: any) {
       const isLastAttempt = attempt >= MAX_RETRIES;
-      db.prepare(`
-        UPDATE webhooks
-        SET last_call = ?, last_error = ?,
-            call_count = call_count + 1${isLastAttempt ? ', fail_count = fail_count + 1' : ''}
-        WHERE id = ?
-      `).run(call.timestamp, `${isLastAttempt ? '' : `attempt ${attempt + 1}/${MAX_RETRIES}: `}${err.message?.slice(0, 500)}`, call.webhookId);
+      const errorMsg = `${isLastAttempt ? '' : `attempt ${attempt + 1}/${MAX_RETRIES}: `}${err.message?.slice(0, 500)}`;
+      if (isLastAttempt) {
+        await pool.query(
+          `UPDATE webhooks
+          SET last_call = $1, last_error = $2,
+              call_count = call_count + 1, fail_count = fail_count + 1
+          WHERE id = $3`,
+          [call.timestamp, errorMsg, call.webhookId]
+        );
+      } else {
+        await pool.query(
+          `UPDATE webhooks
+          SET last_call = $1, last_error = $2,
+              call_count = call_count + 1
+          WHERE id = $3`,
+          [call.timestamp, errorMsg, call.webhookId]
+        );
+      }
 
       if (isLastAttempt) {
         console.error(`[webhooks] call to ${call.url} failed after ${MAX_RETRIES + 1} attempts:`, err.message);
@@ -264,18 +257,6 @@ async function callWebhook(call: PendingCall): Promise<void> {
     }
   }
 }
-
-// === Hook into existing Synapse operations ===
-// We need to call notifyWebhooks() at the right places. Since we can't modify
-// storeMemory/sendChatMessage directly without risk, we use the audit log:
-// writeAudit() is already called for every state-changing operation.
-// We wrap writeAudit to also fire webhooks.
-
-// Save reference to original writeAudit
-const originalWriteAudit = db.prepare.bind(db);
-
-// Note: We don't wrap writeAudit here because the hook needs to be added in
-// db/index.ts. Instead, we expose notifyWebhooks and let db/index.ts call it.
 
 // === HTTP routes ===
 
@@ -310,7 +291,8 @@ export default async function webhookRoutes(app: FastifyInstance) {
     }
 
     // Rate limit: max 20 webhooks per mind to prevent abuse
-    const count = (db.prepare('SELECT COUNT(*) as c FROM webhooks WHERE mind_id = ?').get(mind.id) as any).c;
+    const { rows: countRows } = await pool.query('SELECT COUNT(*) as c FROM webhooks WHERE mind_id = $1', [mind.id]);
+    const count = parseInt(countRows[0].c, 10);
     if (count >= 20) {
       return reply.code(429).send({
         error: 'webhook_limit_reached',
@@ -321,10 +303,11 @@ export default async function webhookRoutes(app: FastifyInstance) {
 
     const id = randomUUID();
     const now = Math.floor(Date.now() / 1000);
-    db.prepare(`
-      INSERT INTO webhooks (id, mind_id, url, events, secret, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `).run(id, mind.id, parsed.data.url, parsed.data.events, parsed.data.secret || null, now, now);
+    await pool.query(
+      `INSERT INTO webhooks (id, mind_id, url, events, secret, created_at, updated_at)
+      VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [id, mind.id, parsed.data.url, parsed.data.events, parsed.data.secret || null, now, now]
+    );
 
     return reply.code(201).send({
       id,
@@ -346,12 +329,13 @@ export default async function webhookRoutes(app: FastifyInstance) {
     if (!ok) return;
     const mind = (req as any).mind;
 
-    const hooks = db.prepare(
-      'SELECT id, url, events, enabled, last_call, last_status, last_error, call_count, fail_count, created_at FROM webhooks WHERE mind_id = ? ORDER BY created_at DESC',
-    ).all(mind.id) as any[];
+    const { rows: hooks } = await pool.query(
+      'SELECT id, url, events, enabled, last_call, last_status, last_error, call_count, fail_count, created_at FROM webhooks WHERE mind_id = $1 ORDER BY created_at DESC',
+      [mind.id]
+    );
 
     return {
-      webhooks: hooks.map((h) => ({
+      webhooks: hooks.map((h: any) => ({
         ...h,
         enabled: !!h.enabled,
       })),
@@ -365,9 +349,11 @@ export default async function webhookRoutes(app: FastifyInstance) {
     if (!ok) return;
     const mind = (req as any).mind;
 
-    const hook = db.prepare(
-      'SELECT * FROM webhooks WHERE id = ? AND mind_id = ?',
-    ).get(req.params.id, mind.id) as any;
+    const { rows } = await pool.query(
+      'SELECT * FROM webhooks WHERE id = $1 AND mind_id = $2',
+      [req.params.id, mind.id]
+    );
+    const hook = rows[0] as any;
 
     if (!hook) return reply.code(404).send({ error: 'not_found' });
     hook.enabled = !!hook.enabled;
@@ -385,8 +371,11 @@ export default async function webhookRoutes(app: FastifyInstance) {
       return reply.code(400).send({ error: 'invalid_body', details: parsed.error.flatten() });
     }
 
-    const existing = db.prepare('SELECT id FROM webhooks WHERE id = ? AND mind_id = ?').get(req.params.id, mind.id);
-    if (!existing) return reply.code(404).send({ error: 'not_found' });
+    const { rows: existingRows } = await pool.query(
+      'SELECT id FROM webhooks WHERE id = $1 AND mind_id = $2',
+      [req.params.id, mind.id]
+    );
+    if (existingRows.length === 0) return reply.code(404).send({ error: 'not_found' });
 
     // Security: validate URL if being updated (SSRF protection)
     if (parsed.data.url !== undefined && !isWebhookUrlAllowed(parsed.data.url)) {
@@ -395,17 +384,20 @@ export default async function webhookRoutes(app: FastifyInstance) {
 
     const updates: string[] = [];
     const values: any[] = [];
-    if (parsed.data.url !== undefined) { updates.push('url = ?'); values.push(parsed.data.url); }
-    if (parsed.data.events !== undefined) { updates.push('events = ?'); values.push(parsed.data.events); }
-    if (parsed.data.secret !== undefined) { updates.push('secret = ?'); values.push(parsed.data.secret); }
-    if (parsed.data.enabled !== undefined) { updates.push('enabled = ?'); values.push(parsed.data.enabled ? 1 : 0); }
-    updates.push('updated_at = ?');
+    let nextParamIdx = 1;
+    if (parsed.data.url !== undefined) { updates.push(`url = $${nextParamIdx}`); values.push(parsed.data.url); nextParamIdx++; }
+    if (parsed.data.events !== undefined) { updates.push(`events = $${nextParamIdx}`); values.push(parsed.data.events); nextParamIdx++; }
+    if (parsed.data.secret !== undefined) { updates.push(`secret = $${nextParamIdx}`); values.push(parsed.data.secret); nextParamIdx++; }
+    if (parsed.data.enabled !== undefined) { updates.push(`enabled = $${nextParamIdx}`); values.push(parsed.data.enabled ? 1 : 0); nextParamIdx++; }
+    updates.push(`updated_at = $${nextParamIdx}`);
     values.push(Math.floor(Date.now() / 1000));
+    nextParamIdx++;
     values.push(req.params.id);
 
-    db.prepare(`UPDATE webhooks SET ${updates.join(', ')} WHERE id = ?`).run(...values);
+    await pool.query(`UPDATE webhooks SET ${updates.join(', ')} WHERE id = $${nextParamIdx}`, values);
 
-    const updated = db.prepare('SELECT * FROM webhooks WHERE id = ?').get(req.params.id) as any;
+    const { rows: updatedRows } = await pool.query('SELECT * FROM webhooks WHERE id = $1', [req.params.id]);
+    const updated = updatedRows[0] as any;
     updated.enabled = !!updated.enabled;
     return updated;
   });
@@ -416,8 +408,8 @@ export default async function webhookRoutes(app: FastifyInstance) {
     if (!ok) return;
     const mind = (req as any).mind;
 
-    const result = db.prepare('DELETE FROM webhooks WHERE id = ? AND mind_id = ?').run(req.params.id, mind.id);
-    if (result.changes === 0) return reply.code(404).send({ error: 'not_found' });
+    const result = await pool.query('DELETE FROM webhooks WHERE id = $1 AND mind_id = $2', [req.params.id, mind.id]);
+    if (result.rowCount === 0) return reply.code(404).send({ error: 'not_found' });
     return { status: 'deleted', id: req.params.id };
   });
 
@@ -427,7 +419,8 @@ export default async function webhookRoutes(app: FastifyInstance) {
     if (!ok) return;
     const mind = (req as any).mind;
 
-    const hook = db.prepare('SELECT * FROM webhooks WHERE id = ? AND mind_id = ?').get(req.params.id, mind.id) as any;
+    const { rows } = await pool.query('SELECT * FROM webhooks WHERE id = $1 AND mind_id = $2', [req.params.id, mind.id]);
+    const hook = rows[0] as any;
     if (!hook) return reply.code(404).send({ error: 'not_found' });
 
     // Fire test event directly (bypass pattern matching)
@@ -441,7 +434,8 @@ export default async function webhookRoutes(app: FastifyInstance) {
       timestamp: Math.floor(Date.now() / 1000),
     });
 
-    const updated = db.prepare('SELECT last_status, last_error, call_count, fail_count FROM webhooks WHERE id = ?').get(req.params.id) as any;
+    const { rows: updatedRows } = await pool.query('SELECT last_status, last_error, call_count, fail_count FROM webhooks WHERE id = $1', [req.params.id]);
+    const updated = updatedRows[0] as any;
     return {
       status: 'test_sent',
       id: req.params.id,

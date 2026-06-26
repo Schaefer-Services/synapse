@@ -8,7 +8,7 @@ import {
   createMind, listMinds, deleteMind,
   listMemories, searchMemories, deleteMemory, getStats, updateMemory,
   changePassword, createPasswordReset, verifyPasswordReset, usePasswordReset,
-  getUserById, listAllUsers, db,
+  getUserById, listAllUsers, pool,
   isAdmin, isUserDisabled, getUserBannerInfo,
   CATEGORIES, PRIORITIES, SOURCES,
   verifyMemory, unverifyMemory, getUnverifiedMemories,
@@ -40,12 +40,12 @@ function escapeHtml(s: string): string {
  * Exported so admin-routes.ts (the admin-panel plugin) can reuse the exact
  * same banner markup, ensuring visual consistency across all pages.
  */
-export function buildImpersonationBanner(req: any): string | undefined {
+export async function buildImpersonationBanner(req: any): Promise<string | undefined> {
   const adminUserId = req?.cookies?.['admin_impersonate'];
   const currentUserId = req?.userId as string | undefined;
   if (!adminUserId || !currentUserId || adminUserId === currentUserId) return undefined;
   // Look up the impersonated user's display info for the banner text.
-  const info = getUserBannerInfo(currentUserId);
+  const info = await getUserBannerInfo(currentUserId);
   const displayName = info?.display_name || info?.email || currentUserId;
   const lang = detectLang(req);
   return `<span>${t(lang, 'imp.banner_text', { name: escapeHtml(displayName) })}</span>` +
@@ -62,7 +62,7 @@ export function buildImpersonationBanner(req: any): string | undefined {
  * compatible.
  *
  * `isAdmin` (6th arg, optional) controls whether the 👑 Admin Panel link is
- * shown in the nav. The route layer checks isAdmin(userId) once per request
+ * shown in the nav. The route layer checks await isAdmin(userId) once per request
  * and threads the result through, so the shell doesn't have to query the DB
  * for every nav render.
  */
@@ -205,7 +205,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
     // keep using their existing session. We clear the cookie and bounce them
     // to /login so the next login attempt sees the disabled error. This runs
     // AFTER verifyToken (so we have a userId) and BEFORE any route handler.
-    if (isUserDisabled(payload.userId)) {
+    if (await isUserDisabled(payload.userId)) {
       reply.clearCookie(SESSION_COOKIE, { path: '/' });
       return reply.redirect('/login?error=disabled', 303);
     }
@@ -216,12 +216,12 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
   app.get('/dashboard', async (req, reply) => {
     const userId = (req as any).userId;
     const lang = detectLang(req);
-    const minds = listMinds(userId);
+    const minds = await listMinds(userId);
     let totalMemories = 0;
     let totalUnverified = 0;
     let totalVerified = 0;
     for (const m of minds) {
-      const stats = getStats(m.id);
+      const stats = await getStats(m.id);
       (m as any).memory_count = stats.total;
       (m as any).unverified_count = stats.unverified || 0;
       (m as any).verified_count = stats.verified || 0;
@@ -286,7 +286,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
           <a class="btn secondary" href="/import">${t(lang, 'dash.import_export')}</a>
           <a class="btn secondary" href="/memories">🔍 ${t(lang, 'dash.view_memories')}</a>
           <a class="btn secondary" href="/audit">${t(lang, 'dash.view_audit')}</a>
-          ${isAdmin(userId) ? `<a class="btn secondary" href="/admin/panel" style="background:#4a3a1a;color:var(--warn)">${t(lang, 'shell.admin_panel')}</a>` : ''}
+          ${await isAdmin(userId) ? `<a class="btn secondary" href="/admin/panel" style="background:#4a3a1a;color:var(--warn)">${t(lang, 'shell.admin_panel')}</a>` : ''}
         </p>
         <p class="muted" style="margin-top:8px;font-size:0.85em">
           ${t(lang, 'dash.import_hint')}
@@ -299,7 +299,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
         <p><label for="a11y-dash.desc-label-2">${t(lang, 'dash.desc_label')}</label><input id="a11y-dash.desc-label-2" type="text" name="description"></p>
         <button type="submit">${t(lang, 'dash.create_mind')}</button>
       </form>
-    `, userId, lang, buildImpersonationBanner(req), isAdmin(userId)));
+    `, userId, lang, await buildImpersonationBanner(req), await isAdmin(userId)));
   });
 
   // POST /minds/new (form)
@@ -307,7 +307,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
     const userId = (req as any).userId;
     const body = req.body as any;
     if (!body?.name) return reply.redirect('/dashboard', 303);
-    const mind = createMind(userId, body.name, body.description, detectLang(req));
+    const mind = await createMind(userId, body.name, body.description, detectLang(req));
     return reply.redirect(`/minds/${mind.id}/key`, 303);
   });
 
@@ -315,7 +315,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
   app.get<{ Params: { id: string } }>('/minds/:id/key', async (req, reply) => {
     const userId = (req as any).userId;
     const lang = detectLang(req);
-    const minds = listMinds(userId);
+    const minds = await listMinds(userId);
     const mind = minds.find(m => m.id === req.params.id);
     if (!mind) return reply.code(404).type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${t(lang, 'minds.not_found')}</div>`, userId, lang));
     // The system prompt is fully i18n'd — the user gives it to their LLM,
@@ -372,7 +372,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
   app.get('/memories', async (req, reply) => {
     const userId = (req as any).userId;
     const lang = detectLang(req);
-    const minds = listMinds(userId);
+    const minds = await listMinds(userId);
     const mindId = (req.query as any).mind || minds[0]?.id;
     const mind = minds.find(m => m.id === mindId);
     if (!mind) return reply.redirect('/dashboard', 303);
@@ -381,14 +381,14 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
     const category = (req.query as any).category;
     let memories: any[];
     if (q) {
-      memories = searchMemories(mind.id, q, 200);
+      memories = await searchMemories(mind.id, q, 200);
     } else {
-      memories = listMemories(mind.id, { category, limit: 500 });
+      memories = await listMemories(mind.id, { category, limit: 500 });
     }
-    const stats = getStats(mind.id);
+    const stats = await getStats(mind.id);
 
     const mindSelect = minds.map((m: any) =>
-      `<option value="${m.id}" ${m.id === mindId ? 'selected' : ''}>${escapeHtml(m.name)} (${m.id === mindId ? stats.total : getStats(m.id).total})</option>`
+      `<option value="${m.id}" ${m.id === mindId ? 'selected' : ''}>${escapeHtml(m.name)} (${m.id === mindId ? stats.total : await getStats(m.id).total})</option>`
     ).join('');
 
     return reply.type('text/html').send(shell(t(lang, 'mem.title'), `
@@ -463,20 +463,20 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
         </div>
         <button type="submit">${t(lang, 'mem.store_memory')}</button>
       </form>
-    `, userId, lang, buildImpersonationBanner(req), isAdmin(userId)));
+    `, userId, lang, await buildImpersonationBanner(req), await isAdmin(userId)));
   });
 
   // POST /memories/new (form)
   app.post('/memories/new', async (req, reply) => {
     const userId = (req as any).userId;
-    const minds = listMinds(userId);
+    const minds = await listMinds(userId);
     const mindId = (req.query as any).mind;
     const mind = minds.find(m => m.id === mindId);
     if (!mind) return reply.redirect('/dashboard', 303);
 
     const body = req.body as any;
     const tags = (body.tags || '').split(',').map((t: string) => t.trim()).filter(Boolean);
-    const result = storeMemory(mind.id, {
+    const result = await storeMemory(mind.id, {
       category: body.category,
       key: body.key || undefined,
       content: body.content,
@@ -484,7 +484,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
       priority: body.priority || 'normal',
       source: body.source || 'user',  // human-created via admin UI defaults to 'user'
     });
-    writeAudit(mind.id, {
+    await writeAudit(mind.id, {
       action: result.updated ? 'memory.updated' : 'memory.stored',
       target_id: result.id,
       details: { category: body.category, key: body.key || null, source: body.source || 'user', priority: body.priority || 'normal', via: 'admin_ui' },
@@ -497,12 +497,12 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
   app.get<{ Params: { id: string } }>('/memories/:id/edit', async (req, reply) => {
     const userId = (req as any).userId;
     const lang = detectLang(req);
-    const minds = listMinds(userId);
+    const minds = await listMinds(userId);
     const mindId = (req.query as any).mind;
     const mind = minds.find(m => m.id === mindId);
     if (!mind) return reply.redirect('/dashboard', 303);
 
-    const memories = listMemories(mind.id, { limit: 10000 });
+    const memories = await listMemories(mind.id, { limit: 10000 });
     const mem = memories.find(m => m.id === req.params.id);
     if (!mem) return reply.code(404).type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${t(lang, 'mem.not_found')}</div>`, userId, lang));
 
@@ -526,14 +526,14 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
   // POST /memories/:id/update
   app.post<{ Params: { id: string } }>('/memories/:id/update', async (req, reply) => {
     const userId = (req as any).userId;
-    const minds = listMinds(userId);
+    const minds = await listMinds(userId);
     const mindId = (req.query as any).mind;
     const mind = minds.find(m => m.id === mindId);
     if (!mind) return reply.redirect('/dashboard', 303);
 
     const body = req.body as any;
     const tags = (body.tags || '').split(',').map((t: string) => t.trim()).filter(Boolean);
-    updateMemory(mind.id, req.params.id, {
+    await updateMemory(mind.id, req.params.id, {
       category: body.category,
       content: body.content,
       tags,
@@ -545,12 +545,12 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
   // POST /memories/:id/delete
   app.post<{ Params: { id: string } }>('/memories/:id/delete', async (req, reply) => {
     const userId = (req as any).userId;
-    const minds = listMinds(userId);
+    const minds = await listMinds(userId);
     const mindId = (req.query as any).mind;
     const mind = minds.find(m => m.id === mindId);
     if (!mind) return reply.redirect('/dashboard', 303);
-    deleteMemory(mind.id, req.params.id);
-    writeAudit(mind.id, {
+    await deleteMemory(mind.id, req.params.id);
+    await writeAudit(mind.id, {
       action: 'memory.deleted',
       target_id: req.params.id,
       details: { via: 'admin_ui' },
@@ -562,13 +562,13 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
   // POST /memories/:id/verify — mark as human-verified ground truth
   app.post<{ Params: { id: string } }>('/memories/:id/verify', async (req, reply) => {
     const userId = (req as any).userId;
-    const minds = listMinds(userId);
+    const minds = await listMinds(userId);
     const mindId = (req.query as any).mind;
     const mind = minds.find(m => m.id === mindId);
     if (!mind) return reply.redirect('/dashboard', 303);
-    const result = verifyMemory(mind.id, req.params.id, userId);
+    const result = await verifyMemory(mind.id, req.params.id, userId);
     if (result) {
-      writeAudit(mind.id, {
+      await writeAudit(mind.id, {
         action: 'memory.verified',
         target_id: req.params.id,
         details: { verified_by: userId, via: 'admin_ui' },
@@ -582,13 +582,13 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
   // POST /memories/:id/unverify — revoke human verification
   app.post<{ Params: { id: string } }>('/memories/:id/unverify', async (req, reply) => {
     const userId = (req as any).userId;
-    const minds = listMinds(userId);
+    const minds = await listMinds(userId);
     const mindId = (req.query as any).mind;
     const mind = minds.find(m => m.id === mindId);
     if (!mind) return reply.redirect('/dashboard', 303);
-    const result = unverifyMemory(mind.id, req.params.id);
+    const result = await unverifyMemory(mind.id, req.params.id);
     if (result) {
-      writeAudit(mind.id, {
+      await writeAudit(mind.id, {
         action: 'memory.unverified',
         target_id: req.params.id,
         details: { revoked_by: userId, via: 'admin_ui' },
@@ -607,21 +607,21 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
   app.get('/verify', async (req, reply) => {
     const userId = (req as any).userId;
     const lang = detectLang(req);
-    const minds = listMinds(userId);
+    const minds = await listMinds(userId);
     const selectedMindId = (req.query as any).mind || minds[0]?.id;
 
     // Gather unverified memories from the selected mind (or all minds).
     let unverified: any[] = [];
     const mindMap = new Map(minds.map((m: any) => [m.id, m]));
     if (selectedMindId && mindMap.has(selectedMindId)) {
-      unverified = getUnverifiedMemories(selectedMindId, 200).map((m: any) => ({
+      unverified = await getUnverifiedMemories(selectedMindId, 200).map((m: any) => ({
         ...m,
         mind_name: mindMap.get(selectedMindId).name,
       }));
     } else {
       // Aggregate across all minds (cap at 50 per mind to avoid overload)
       for (const m of minds) {
-        const items = getUnverifiedMemories(m.id, 50).map((item: any) => ({
+        const items = await getUnverifiedMemories(m.id, 50).map((item: any) => ({
           ...item,
           mind_name: m.name,
         }));
@@ -631,11 +631,11 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
 
     // Also surface potential contradictions as a separate section.
     const contradictions = selectedMindId && mindMap.has(selectedMindId)
-      ? getContradictions(selectedMindId)
+      ? await getContradictions(selectedMindId)
       : [];
 
     const mindSelect = minds.map((m: any) => {
-      const s = getStats(m.id);
+      const s = await getStats(m.id);
       return `<option value="${m.id}" ${m.id === selectedMindId ? 'selected' : ''}>${escapeHtml(m.name)} (${s.unverified || 0} ${t(lang, 'verify.pending_count')})</option>`;
     }).join('');
     const allMindsOption = `<option value="" ${!selectedMindId ? 'selected' : ''}>${t(lang, 'verify.all_minds')}</option>`;
@@ -722,7 +722,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
   app.get('/audit', async (req, reply) => {
     const userId = (req as any).userId;
     const lang = detectLang(req);
-    const minds = listMinds(userId);
+    const minds = await listMinds(userId);
     const selectedMindId = (req.query as any).mind || minds[0]?.id;
     const actionFilter = (req.query as any).action;
 
@@ -734,7 +734,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
     }
 
     const mind = minds.find((m: any) => m.id === selectedMindId);
-    const log = getAuditLog(selectedMindId, 200, actionFilter);
+    const log = await getAuditLog(selectedMindId, 200, actionFilter);
     const mindSelect = minds.map((m: any) =>
       `<option value="${m.id}" ${m.id === selectedMindId ? 'selected' : ''}>${escapeHtml(m.name)}</option>`
     ).join('');
@@ -778,11 +778,11 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
   app.get('/admin/minds', async (req, reply) => {
     const userId = (req as any).userId;
     const lang = detectLang(req);
-    const minds = listMinds(userId);
+    const minds = await listMinds(userId);
     return reply.type('text/html').send(shell(t(lang, 'minds.title'), `
       <h1>${t(lang, 'dash.your_minds')}</h1>
       ${minds.map((m: any) => {
-        const stats = getStats(m.id);
+        const stats = await getStats(m.id);
         return `
           <div class="card">
             <h2>${escapeHtml(m.name)}</h2>
@@ -811,7 +811,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
   // POST /minds/:id/delete
   app.post<{ Params: { id: string } }>('/minds/:id/delete', async (req, reply) => {
     const userId = (req as any).userId;
-    deleteMind(userId, req.params.id);
+    await deleteMind(userId, req.params.id);
     return reply.redirect('/dashboard', 303);
   });
 
@@ -819,7 +819,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
   app.get('/settings', async (req, reply) => {
     const userId = (req as any).userId;
     const lang = detectLang(req);
-    const user = getUserById(userId);
+    const user = await getUserById(userId);
     return reply.type('text/html').send(shell(t(lang, 'settings.title'), `
       <h1>${t(lang, 'settings.title')}</h1>
       <div class="card">
@@ -861,7 +861,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
     if (body.new_password !== body.confirm_password) {
       return reply.type('text/html').send(shell(t(lang, 'settings.title'), '<div class="card err">' + escapeHtml(t(lang, 'settings.password_mismatch') || 'Passwords do not match.') + '</div><a class="btn" href="/settings">' + escapeHtml(t(lang, 'common.back') || 'Back') + '</a>', userId, lang));
     }
-    const ok = changePassword(userId, body.old_password, body.new_password);
+    const ok = await changePassword(userId, body.old_password, body.new_password);
     if (!ok) {
       return reply.type('text/html').send(shell(t(lang, 'settings.title'), '<div class="card err">' + escapeHtml(t(lang, 'settings.password_wrong') || 'Current password is incorrect.') + '</div><a class="btn" href="/settings">' + escapeHtml(t(lang, 'common.back') || 'Back') + '</a>', userId, lang));
     }
@@ -875,7 +875,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
     const body = req.body as any;
 
     // Verify password
-    const user = db.prepare('SELECT * FROM users WHERE id = ?').get(userId) as any;
+    const user = (await pool.query(`SELECT * FROM users WHERE id = $1`, [userId])).rows[0] as any;
     if (!user) return reply.redirect('/logout', 303);
     const bcrypt = await import('bcryptjs');
     if (!bcrypt.compareSync(body.password || '', user.password_hash)) {
@@ -889,8 +889,8 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
 
     // Don't allow admin to delete themselves if they're the only admin
     const { isAdmin } = await import('../db/index.js');
-    if (isAdmin(userId)) {
-      const adminCount = (db.prepare('SELECT COUNT(*) as c FROM users WHERE is_admin = 1').get() as any).c;
+    if (await isAdmin(userId)) {
+      const adminCount = ((await pool.query(`SELECT COUNT(*) as c FROM users WHERE is_admin = 1`, [])).rows[0] as any).c;
       if (adminCount <= 1) {
         return reply.type('text/html').send(shell(t(lang, 'settings.title'), '<div class="card err">' + escapeHtml(t(lang, 'settings.last_admin') || 'Cannot delete the last admin account.') + '</div><a class="btn" href="/settings">' + escapeHtml(t(lang, 'common.back') || 'Back') + '</a>', userId, lang));
       }
@@ -898,7 +898,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
 
     // Delete the account — cascading FK deletes all minds, memories, chat, etc.
     const { deleteUserAdmin } = await import('../db/index.js');
-    deleteUserAdmin(userId);
+    await deleteUserAdmin(userId);
 
     // Clear session cookie and redirect to landing page
     reply.clearCookie(SESSION_COOKIE, { path: '/' });
@@ -908,28 +908,15 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
   // ===== Agent Task Management =====
 
   // Ensure agent_tasks table exists
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS agent_tasks (
-      id          TEXT PRIMARY KEY,
-      mind_id     TEXT NOT NULL,
-      title       TEXT NOT NULL,
-      description TEXT,
-      status      TEXT DEFAULT 'pending',
-      priority    TEXT DEFAULT 'normal',
-      due_at      INTEGER,
-      created_at  INTEGER NOT NULL,
-      updated_at  INTEGER NOT NULL,
-      completed_at INTEGER
-    );
-    CREATE INDEX IF NOT EXISTS idx_tasks_mind ON agent_tasks(mind_id);
-    CREATE INDEX IF NOT EXISTS idx_tasks_status ON agent_tasks(mind_id, status);
-  `);
+  // (agent_tasks table is created by schema-postgres.sql on startup, so the
+  // idempotent CREATE TABLE IF NOT EXISTS that lived here in the SQLite version
+  // is no longer needed.)
 
   // GET /tasks – List all tasks for all minds (or filter by mind)
   app.get('/tasks', async (req, reply) => {
     const userId = (req as any).userId;
     const lang = detectLang(req);
-    const minds = listMinds(userId);
+    const minds = await listMinds(userId);
 
     if (minds.length === 0) return reply.redirect('/dashboard', 303);
 
@@ -941,16 +928,17 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
     let sql: string;
     const params: any[] = [];
     if (selectedMind === 'all') {
-      const placeholders = mindIds.map(() => '?').join(',');
+      const placeholders = mindIds.map((_, i) => `$${i + 1}`).join(',');
       sql = `SELECT * FROM agent_tasks WHERE mind_id IN (${placeholders})`;
       params.push(...mindIds);
     } else {
-      sql = 'SELECT * FROM agent_tasks WHERE mind_id = ?';
+      sql = 'SELECT * FROM agent_tasks WHERE mind_id = $1';
       params.push(selectedMind);
     }
-    if (statusFilter) { sql += ' AND status = ?'; params.push(statusFilter); }
+    if (statusFilter) { sql += ` AND status = $${params.length + 1}`; params.push(statusFilter); }
     sql += ' ORDER BY CASE priority WHEN \'critical\' THEN 0 WHEN \'high\' THEN 1 WHEN \'normal\' THEN 2 WHEN \'low\' THEN 3 ELSE 2 END, created_at DESC';
-    const tasks = db.prepare(sql).all(...params) as any[];
+    const { rows: taskRows } = await pool.query(sql, params);
+    const tasks = taskRows as any[];
 
     // Index minds for quick lookup
     const mindById = new Map(minds.map((m: any) => [m.id, m]));
@@ -1052,7 +1040,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
   // POST /tasks/new – Create task via form
   app.post('/tasks/new', async (req, reply) => {
     const userId = (req as any).userId;
-    const minds = listMinds(userId);
+    const minds = await listMinds(userId);
     const mindId = (req.query as any).mind;
     const mind = minds.find(m => m.id === mindId);
     if (!mind) return reply.redirect('/dashboard', 303);
@@ -1065,15 +1053,15 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
     const now = Math.floor(Date.now() / 1000);
     const dueAt = body.due_date ? Math.floor(new Date(body.due_date).getTime() / 1000) : null;
 
-    db.prepare('INSERT INTO agent_tasks (id, mind_id, title, description, status, priority, due_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(id, mind.id, body.title.trim(), body.description?.trim() || null, 'pending', body.priority || 'normal', dueAt, now, now);
+    await pool.query('INSERT INTO agent_tasks (id, mind_id, title, description, status, priority, due_at, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)',
+      [id, mind.id, body.title.trim(), body.description?.trim() || null, 'pending', body.priority || 'normal', dueAt, now, now]);
     return reply.redirect(`/tasks`, 303);
   });
 
   // POST /tasks/:id/status – Change task status
   app.post<{ Params: { id: string } }>('/tasks/:id/status', async (req, reply) => {
     const userId = (req as any).userId;
-    const minds = listMinds(userId);
+    const minds = await listMinds(userId);
     const mindId = (req.query as any).mind;
     const mind = minds.find(m => m.id === mindId);
     if (!mind) return reply.redirect('/dashboard', 303);
@@ -1086,8 +1074,8 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
 
     const now = Math.floor(Date.now() / 1000);
     const completedAt = newStatus === 'done' ? now : null;
-    db.prepare('UPDATE agent_tasks SET status = ?, updated_at = ?, completed_at = COALESCE(?, completed_at) WHERE id = ? AND mind_id = ?')
-      .run(newStatus, now, completedAt, req.params.id, mind.id);
+    await pool.query('UPDATE agent_tasks SET status = $1, updated_at = $2, completed_at = COALESCE($3, completed_at) WHERE id = $4 AND mind_id = $5',
+      [newStatus, now, completedAt, req.params.id, mind.id]);
     return reply.redirect(`/tasks`, 303);
   });
 
@@ -1095,12 +1083,12 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
   app.get<{ Params: { id: string } }>('/tasks/:id/edit', async (req, reply) => {
     const userId = (req as any).userId;
     const lang = detectLang(req);
-    const minds = listMinds(userId);
+    const minds = await listMinds(userId);
     const mindId = (req.query as any).mind;
     const mind = minds.find(m => m.id === mindId);
     if (!mind) return reply.redirect('/dashboard', 303);
 
-    const task = db.prepare('SELECT * FROM agent_tasks WHERE id = ? AND mind_id = ?').get(req.params.id, mind.id) as any;
+    const task = (await pool.query(`SELECT * FROM agent_tasks WHERE id = $1 AND mind_id = $2`, [req.params.id, mind.id])).rows[0] as any;
     if (!task) return reply.type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${t(lang, 'tasks.not_found')}</div>`, userId, lang));
 
     const dueDate = task.due_at ? new Date(task.due_at * 1000).toISOString().slice(0, 10) : '';
@@ -1147,7 +1135,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
   // POST /tasks/:id/update – Save edited task
   app.post<{ Params: { id: string } }>('/tasks/:id/update', async (req, reply) => {
     const userId = (req as any).userId;
-    const minds = listMinds(userId);
+    const minds = await listMinds(userId);
     const mindId = (req.query as any).mind;
     const mind = minds.find(m => m.id === mindId);
     if (!mind) return reply.redirect('/dashboard', 303);
@@ -1157,20 +1145,20 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
     const dueAt = body.due_date ? Math.floor(new Date(body.due_date).getTime() / 1000) : null;
     const completedAt = body.status === 'done' ? now : null;
 
-    db.prepare('UPDATE agent_tasks SET title = ?, description = ?, priority = ?, status = ?, due_at = ?, updated_at = ?, completed_at = COALESCE(?, completed_at) WHERE id = ? AND mind_id = ?')
-      .run(body.title?.trim(), body.description?.trim() || null, body.priority || 'normal', body.status || 'pending', dueAt, now, completedAt, req.params.id, mind.id);
+    await pool.query('UPDATE agent_tasks SET title = $1, description = $2, priority = $3, status = $4, due_at = $5, updated_at = $6, completed_at = COALESCE($7, completed_at) WHERE id = $8 AND mind_id = $9',
+      [body.title?.trim(), body.description?.trim() || null, body.priority || 'normal', body.status || 'pending', dueAt, now, completedAt, req.params.id, mind.id]);
     return reply.redirect(`/tasks`, 303);
   });
 
   // POST /tasks/:id/delete – Delete task
   app.post<{ Params: { id: string } }>('/tasks/:id/delete', async (req, reply) => {
     const userId = (req as any).userId;
-    const minds = listMinds(userId);
+    const minds = await listMinds(userId);
     const mindId = (req.query as any).mind;
     const mind = minds.find(m => m.id === mindId);
     if (!mind) return reply.redirect('/dashboard', 303);
 
-    db.prepare('DELETE FROM agent_tasks WHERE id = ? AND mind_id = ?').run(req.params.id, mind.id);
+    await pool.query(`DELETE FROM agent_tasks WHERE id = $1 AND mind_id = $2`, [req.params.id, mind.id]);
     return reply.redirect(`/tasks`, 303);
   });
 
@@ -1193,7 +1181,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
     const lang = detectLang(req);
     const email = (req.body as any)?.email;
     if (!email) return reply.redirect('/forgot-password', 303);
-    const token = createPasswordReset(email);
+    const token = await createPasswordReset(email);
     if (token) {
       const resetLink = `https://${req.hostname}/reset-password?token=${token}`;
       const sent = await sendPasswordResetEmail(email, resetLink, lang);
@@ -1210,7 +1198,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
     const lang = detectLang(req);
     const token = (req.query as any).token;
     if (!token) return reply.redirect('/forgot-password', 303);
-    const reset = verifyPasswordReset(token);
+    const reset = await verifyPasswordReset(token);
     if (!reset) {
       return reply.type('text/html').send(shell(t(lang, 'auth.reset_password'), `<div class="card err">${t(lang, 'reset.invalid_link')}</div><a class="btn" href="/forgot-password">${t(lang, 'reset.request_new')}</a>`, undefined, lang));
     }
@@ -1231,7 +1219,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
     if (body.new_password !== body.confirm_password) {
       return reply.type('text/html').send(shell(t(lang, 'auth.reset_password'), `<div class="card err">${t(lang, 'settings.password_mismatch')}</div>`, undefined, lang));
     }
-    const ok = usePasswordReset(body.token, body.new_password);
+    const ok = await usePasswordReset(body.token, body.new_password);
     if (!ok) {
       return reply.type('text/html').send(shell(t(lang, 'auth.reset_password'), `<div class="card err">${t(lang, 'reset.invalid_token')}</div>`, undefined, lang));
     }
@@ -1243,7 +1231,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
     const userId = (req as any).userId;
     const lang = detectLang(req);
     // First registered user = admin
-    const users = listAllUsers();
+    const users = await listAllUsers();
     const isFirst = users.length > 0 && users[0].id === userId;
     if (!isFirst) {
       return reply.type('text/html').send(shell(t(lang, 'admin.access_required'), `<div class="card err">${t(lang, 'admin.access_required')}</div>`, userId, lang));
@@ -1272,12 +1260,13 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
   app.get('/admin/scripts', async (req, reply) => {
     const userId = (req as any).userId;
     const lang = detectLang(req);
-    const scripts = db.prepare(
+    const { rows: scripts } = await pool.query(
       `SELECT name, description, language, length(content) as size,
               created_at, updated_at
-       FROM agent_scripts WHERE user_id = ?
-       ORDER BY name`
-    ).all(userId) as any[];
+       FROM agent_scripts WHERE user_id = $1
+       ORDER BY name`,
+      [userId]
+    );
 
     const scriptsHtml = scripts.length === 0
       ? `<p class="muted" style="text-align:center;padding:40px">${t(lang, 'scripts.no_scripts_body')}</p>`
@@ -1349,8 +1338,8 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
     const description = body.description ? String(body.description).slice(0, 1024) : null;
     const now = Math.floor(Date.now() / 1000);
     try {
-      db.prepare('INSERT INTO agent_scripts (user_id, name, content, description, language, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-        .run(userId, name, String(body.content), description, language, now, now);
+      await pool.query('INSERT INTO agent_scripts (user_id, name, content, description, language, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+        [userId, name, String(body.content), description, language, now, now]);
     } catch (e: any) {
       return reply.type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${t(lang, 'scripts.failed_save', { msg: e.message })}</div><p><a class="btn" href="/admin/scripts">${t(lang, 'common.back')}</a></p>`, userId, lang));
     }
@@ -1361,7 +1350,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
   app.get<{ Params: { name: string } }>('/admin/scripts/:name/edit', async (req, reply) => {
     const userId = (req as any).userId;
     const lang = detectLang(req);
-    const script = db.prepare('SELECT * FROM agent_scripts WHERE user_id = ? AND name = ?').get(userId, req.params.name) as any;
+    const script = (await pool.query(`SELECT * FROM agent_scripts WHERE user_id = $1 AND name = $2`, [userId, req.params.name])).rows[0] as any;
     if (!script) return reply.type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${t(lang, 'scripts.not_found')}</div>`, userId, lang));
     return reply.type('text/html').send(shell(t(lang, 'scripts.edit_title'), `
       <h1>${t(lang, 'scripts.edit_script_title', { name: script.name })}</h1>
@@ -1387,8 +1376,8 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
     const language = ['bash', 'python', 'text'].includes(body.language) ? body.language : 'bash';
     const description = body.description ? String(body.description).slice(0, 1024) : null;
     const now = Math.floor(Date.now() / 1000);
-    db.prepare('UPDATE agent_scripts SET content = ?, description = ?, language = ?, updated_at = ? WHERE user_id = ? AND name = ?')
-      .run(String(body.content), description, language, now, userId, req.params.name);
+    await pool.query('UPDATE agent_scripts SET content = $1, description = $2, language = $3, updated_at = $4 WHERE user_id = $5 AND name = $6',
+      [String(body.content), description, language, now, userId, req.params.name]);
     return reply.redirect('/admin/scripts', 303);
   });
 
@@ -1396,7 +1385,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
   app.get<{ Params: { name: string } }>('/admin/scripts/:name/view', async (req, reply) => {
     const userId = (req as any).userId;
     const lang = detectLang(req);
-    const script = db.prepare('SELECT * FROM agent_scripts WHERE user_id = ? AND name = ?').get(userId, req.params.name) as any;
+    const script = (await pool.query(`SELECT * FROM agent_scripts WHERE user_id = $1 AND name = $2`, [userId, req.params.name])).rows[0] as any;
     if (!script) return reply.type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${t(lang, 'scripts.not_found')}</div>`, userId, lang));
     return reply.type('text/html').send(shell(t(lang, 'scripts.view_title', { name: script.name }), `
       <h1>📜 ${escapeHtml(script.name)}</h1>
@@ -1412,7 +1401,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
   // POST /scripts/:name/delete — delete a script
   app.post<{ Params: { name: string } }>('/admin/scripts/:name/delete', async (req, reply) => {
     const userId = (req as any).userId;
-    db.prepare('DELETE FROM agent_scripts WHERE user_id = ? AND name = ?').run(userId, req.params.name);
+    await pool.query(`DELETE FROM agent_scripts WHERE user_id = $1 AND name = $2`, [userId, req.params.name]);
     return reply.redirect('/admin/scripts', 303);
   });
 
@@ -1513,11 +1502,11 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
       if (content.length > 1024 * 1024) throw new Error(t(lang, 'scripts.too_large'));
       const now = Math.floor(Date.now() / 1000);
       // Upsert
-      const existing = db.prepare('SELECT id FROM agent_scripts WHERE user_id = ? AND name = ?').get(userId, name);
+      const existing = (await pool.query(`SELECT id FROM agent_scripts WHERE user_id = $1 AND name = $2`, [userId, name])).rows[0];
       if (existing) {
-        db.prepare('UPDATE agent_scripts SET content = ?, language = ?, updated_at = ? WHERE id = ?').run(content, language, now, (existing as any).id);
+        await pool.query(`UPDATE agent_scripts SET content = $1, language = $2, updated_at = $3 WHERE id = $4`, [content, language, now, (existing as any).id]);
       } else {
-        db.prepare('INSERT INTO agent_scripts (user_id, name, content, description, language, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(userId, name, content, t(lang, 'scripts.imported_from', { url: body.url }), language, now, now);
+        await pool.query(`INSERT INTO agent_scripts (user_id, name, content, description, language, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7)`, [userId, name, content, t(lang, 'scripts.imported_from', { url: body.url }), language, now, now]);
       }
       return reply.redirect('/admin/scripts', 303);
     } catch (e: any) {
@@ -1544,11 +1533,11 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
 
       const language = ['bash', 'python', 'text'].includes(fields?.language) ? fields.language : 'bash';
       const now = Math.floor(Date.now() / 1000);
-      const existing = db.prepare('SELECT id FROM agent_scripts WHERE user_id = ? AND name = ?').get(userId, name);
+      const existing = (await pool.query(`SELECT id FROM agent_scripts WHERE user_id = $1 AND name = $2`, [userId, name])).rows[0];
       if (existing) {
-        db.prepare('UPDATE agent_scripts SET content = ?, language = ?, updated_at = ? WHERE id = ?').run(content, language, now, (existing as any).id);
+        await pool.query(`UPDATE agent_scripts SET content = $1, language = $2, updated_at = $3 WHERE id = $4`, [content, language, now, (existing as any).id]);
       } else {
-        db.prepare('INSERT INTO agent_scripts (user_id, name, content, description, language, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(userId, name, content, t(lang, 'scripts.uploaded_from', { filename: file.filename || '' }), language, now, now);
+        await pool.query(`INSERT INTO agent_scripts (user_id, name, content, description, language, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7)`, [userId, name, content, t(lang, 'scripts.uploaded_from', { filename: file.filename || '' }), language, now, now]);
       }
       return reply.redirect('/admin/scripts', 303);
     } catch (e: any) {
@@ -1562,7 +1551,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
   app.get('/computers', async (req, reply) => {
     const userId = (req as any).userId;
     const lang = detectLang(req);
-    const computers = listComputers(userId);
+    const computers = await listComputers(userId);
     const installCode = (req.query as any).code;
 
     let installCodeCard = '';
@@ -1647,7 +1636,7 @@ python install.py --synapse ${proto}://${host} --code ${escapeHtml(installCode)}
   // POST /computers/install-code — generate code (WebUI form action)
   app.post('/computers/install-code', async (req, reply) => {
     const userId = (req as any).userId;
-    const result = createInstallCode(userId);
+    const result = await createInstallCode(userId);
     return reply.redirect(`/computers?code=${encodeURIComponent(result.code)}`, 303);
   });
 
@@ -1655,10 +1644,10 @@ python install.py --synapse ${proto}://${host} --code ${escapeHtml(installCode)}
   app.get<{ Params: { id: string } }>('/computers/:id/view', async (req, reply) => {
     const userId = (req as any).userId;
     const lang = detectLang(req);
-    const computer = getComputer(userId, req.params.id);
+    const computer = await getComputer(userId, req.params.id);
     if (!computer) return reply.code(404).send(shell(t(lang, 'common.error'), `<div class="card err">${t(lang, 'comp.computer_not_found')}</div>`, userId, lang));
 
-    const commands = listCommands(userId, computer.id, 50);
+    const commands = await listCommands(userId, computer.id, 50);
 
     const statusColors: Record<string, string> = {
       pending: '#fbbf24', running: '#7c9cff', done: '#4ade80', error: '#f87171',
@@ -1739,7 +1728,7 @@ python install.py --synapse ${proto}://${host} --code ${escapeHtml(installCode)}
       } else if (body.type === 'scroll') {
         payload = { dx: parseInt(body.dx || '0'), dy: parseInt(body.dy || '0') };
       }
-      const cmd = createCommand(userId, req.params.id, body.type, payload);
+      const cmd = await createCommand(userId, req.params.id, body.type, payload);
       return reply.redirect(`/computers/${req.params.id}/view#cmd-${cmd.id}`, 303);
     } catch (e: any) {
       return reply.code(400).send(shell('Error', `<div class="card err">${escapeHtml(e.message)}</div>`, userId, detectLang(req)));
@@ -1751,14 +1740,14 @@ python install.py --synapse ${proto}://${host} --code ${escapeHtml(installCode)}
   // routes/computers.ts. We use a different path here to avoid Fastify duplicate-route error.
   app.post<{ Params: { id: string } }>('/computers/:id/disable-ui', async (req, reply) => {
     const userId = (req as any).userId;
-    disableComputer(userId, req.params.id);
+    await disableComputer(userId, req.params.id);
     return reply.redirect('/computers', 303);
   });
 
   // POST /computers/:id/delete-ui (WebUI form action — redirects to /computers)
   app.post<{ Params: { id: string } }>('/computers/:id/delete-ui', async (req, reply) => {
     const userId = (req as any).userId;
-    deleteComputer(userId, req.params.id);
+    await deleteComputer(userId, req.params.id);
     return reply.redirect('/computers', 303);
   });
 

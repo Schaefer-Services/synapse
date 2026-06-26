@@ -20,7 +20,7 @@
  */
 import type { FastifyInstance } from 'fastify';
 import { requireMindOrUser } from '../lib/auth.js';
-import db from '../db/index.js';
+import { pool } from '../db/index.js';
 
 const MAX_SCRIPT_SIZE = 1024 * 1024; // 1 MB
 const VALID_LANGUAGES = new Set(['bash', 'python', 'text']);
@@ -54,16 +54,22 @@ export default async function scriptRoutes(app: FastifyInstance) {
     const now = Math.floor(Date.now() / 1000);
 
     // Upsert (preserve created_at on update)
-    const existing = db.prepare('SELECT id FROM agent_scripts WHERE user_id = ? AND name = ?').get(userId, name) as any;
+    const { rows } = await pool.query(
+      'SELECT id FROM agent_scripts WHERE user_id = $1 AND name = $2',
+      [userId, name]
+    );
+    const existing = rows[0];
     if (existing) {
-      db.prepare(
-        'UPDATE agent_scripts SET content = ?, description = ?, language = ?, updated_at = ? WHERE id = ?'
-      ).run(body.content, description, language, now, existing.id);
+      await pool.query(
+        'UPDATE agent_scripts SET content = $1, description = $2, language = $3, updated_at = $4 WHERE id = $5',
+        [body.content, description, language, now, existing.id]
+      );
       return { status: 'updated', name, language, size: body.content.length };
     } else {
-      db.prepare(
-        'INSERT INTO agent_scripts (user_id, name, content, description, language, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
-      ).run(userId, name, body.content, description, language, now, now);
+      await pool.query(
+        'INSERT INTO agent_scripts (user_id, name, content, description, language, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+        [userId, name, body.content, description, language, now, now]
+      );
       return { status: 'created', name, language, size: body.content.length };
     }
   });
@@ -76,9 +82,11 @@ export default async function scriptRoutes(app: FastifyInstance) {
     const userId = auth.userId;
     const name = req.params.name;
 
-    const script = db.prepare(
-      'SELECT content, language, updated_at FROM agent_scripts WHERE user_id = ? AND name = ?'
-    ).get(userId, name) as any;
+    const { rows } = await pool.query(
+      'SELECT content, language, updated_at FROM agent_scripts WHERE user_id = $1 AND name = $2',
+      [userId, name]
+    );
+    const script = rows[0];
 
     if (!script) {
       return reply.code(404).send({ error: 'not_found', message: `No script named '${name}'` });
@@ -100,12 +108,13 @@ export default async function scriptRoutes(app: FastifyInstance) {
     if (!auth) return;
     const userId = auth.userId;
 
-    const scripts = db.prepare(
+    const { rows: scripts } = await pool.query(
       `SELECT name, description, language, length(content) as size,
               created_at, updated_at
-       FROM agent_scripts WHERE user_id = ?
-       ORDER BY name`
-    ).all(userId);
+       FROM agent_scripts WHERE user_id = $1
+       ORDER BY name`,
+      [userId]
+    );
 
     return { scripts, count: scripts.length };
   });
@@ -117,11 +126,12 @@ export default async function scriptRoutes(app: FastifyInstance) {
     const userId = auth.userId;
     const name = req.params.name;
 
-    const result = db.prepare(
-      'DELETE FROM agent_scripts WHERE user_id = ? AND name = ?'
-    ).run(userId, name);
+    const result = await pool.query(
+      'DELETE FROM agent_scripts WHERE user_id = $1 AND name = $2',
+      [userId, name]
+    );
 
-    if (result.changes === 0) {
+    if (result.rowCount === 0) {
       return reply.code(404).send({ error: 'not_found', message: `No script named '${name}'` });
     }
     return { status: 'deleted', name };
@@ -134,11 +144,13 @@ export default async function scriptRoutes(app: FastifyInstance) {
     const userId = auth.userId;
     const name = req.params.name;
 
-    const script = db.prepare(
+    const { rows } = await pool.query(
       `SELECT name, description, language, length(content) as size,
               created_at, updated_at
-       FROM agent_scripts WHERE user_id = ? AND name = ?`
-    ).get(userId, name) as any;
+       FROM agent_scripts WHERE user_id = $1 AND name = $2`,
+      [userId, name]
+    );
+    const script = rows[0];
 
     if (!script) {
       return reply.code(404).send({ error: 'not_found', message: `No script named '${name}'` });

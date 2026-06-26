@@ -12,7 +12,7 @@
  */
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import db from '../db/index.js';
+import { pool } from '../db/index.js';
 import { requireMind } from '../lib/auth.js';
 import { randomUUID, randomInt } from 'node:crypto';
 import crypto from 'node:crypto';
@@ -91,58 +91,10 @@ async function safeFetch(url: string, init: RequestInit = {}): Promise<Response>
   return res;
 }
 
-// === Schema for agent tasks table ===
-db.exec(`
-  CREATE TABLE IF NOT EXISTS agent_tasks (
-    id          TEXT PRIMARY KEY,
-    mind_id     TEXT NOT NULL,
-    title       TEXT NOT NULL,
-    description TEXT,
-    status      TEXT DEFAULT 'pending',  -- pending, in_progress, done, cancelled
-    priority    TEXT DEFAULT 'normal',    -- critical, high, normal, low
-    due_at      INTEGER,                  -- epoch seconds, nullable
-    created_at  INTEGER NOT NULL,
-    updated_at  INTEGER NOT NULL,
-    completed_at INTEGER
-  );
-  CREATE INDEX IF NOT EXISTS idx_tasks_mind ON agent_tasks(mind_id);
-  CREATE INDEX IF NOT EXISTS idx_tasks_status ON agent_tasks(mind_id, status);
-`);
-
-// === Schema for cron_jobs table ===
-db.exec(`
-  CREATE TABLE IF NOT EXISTS cron_jobs (
-    id          TEXT PRIMARY KEY,
-    mind_id     TEXT NOT NULL,
-    name        TEXT NOT NULL,
-    schedule    TEXT NOT NULL,          -- '*/5 * * * *' (cron syntax) or interval seconds
-    endpoint    TEXT NOT NULL,          -- URL to call (e.g. https://synapse.schaefer.zone/chat/poll)
-    method      TEXT DEFAULT 'GET',
-    headers     TEXT DEFAULT '{}',      -- JSON headers
-    body        TEXT,                    -- JSON body
-    enabled     INTEGER DEFAULT 1,
-    last_run    INTEGER,
-    last_error  TEXT,
-    next_run    INTEGER NOT NULL,
-    run_count   INTEGER DEFAULT 0,
-    created_at  INTEGER NOT NULL
-  );
-  CREATE INDEX IF NOT EXISTS idx_cron_mind ON cron_jobs(mind_id);
-  CREATE INDEX IF NOT EXISTS idx_cron_next ON cron_jobs(next_run) WHERE enabled = 1;
-`);
-// Migration: add last_error column to existing cron_jobs tables
-try { db.exec('ALTER TABLE cron_jobs ADD COLUMN last_error TEXT'); } catch { /* column already exists */ }
-
-// === Schema for variables table ===
-db.exec(`
-  CREATE TABLE IF NOT EXISTS variables (
-    mind_id   TEXT NOT NULL,
-    key       TEXT NOT NULL,
-    value     TEXT,
-    updated_at INTEGER NOT NULL,
-    PRIMARY KEY (mind_id, key)
-  );
-`);
+// === Schema ===
+// (agent_tasks, cron_jobs, and variables tables are created by
+// schema-postgres.sql on startup, so the idempotent CREATE TABLE IF NOT
+// EXISTS blocks that lived here in the SQLite version are no longer needed.)
 
 // === Cron parser (simplified) ===
 // Supports: '*/N * * * *' or just a number (interval in seconds)
@@ -178,14 +130,14 @@ async function runCronJobs() {
   cronRunning = true;
   try {
     const now = Math.floor(Date.now() / 1000);
-    const jobs = db.prepare('SELECT * FROM cron_jobs WHERE enabled = 1 AND next_run <= ?').all(now) as any[];
+    const { rows: jobs } = await pool.query('SELECT * FROM cron_jobs WHERE enabled = 1 AND next_run <= $1', [now]);
 
     for (const job of jobs) {
       try {
         // SSRF protection: validate endpoint before making the request
         if (!isUrlAllowed(job.endpoint)) {
-          db.prepare('UPDATE cron_jobs SET last_run = ?, last_error = ?, next_run = ? WHERE id = ?')
-            .run(now, 'SSRF blocked: endpoint not allowed', parseSchedule(job.schedule, now), job.id);
+          await pool.query('UPDATE cron_jobs SET last_run = $1, last_error = $2, next_run = $3 WHERE id = $4',
+            [now, 'SSRF blocked: endpoint not allowed', parseSchedule(job.schedule, now), job.id]);
           continue;
         }
         const headers = JSON.parse(job.headers || '{}');
@@ -196,12 +148,12 @@ async function runCronJobs() {
           signal: AbortSignal.timeout(30000),
         });
 
-        db.prepare('UPDATE cron_jobs SET last_run = ?, run_count = run_count + 1, last_status = ?, last_error = null, next_run = ? WHERE id = ?')
-          .run(now, res.status, parseSchedule(job.schedule, now), job.id);
+        await pool.query('UPDATE cron_jobs SET last_run = $1, run_count = run_count + 1, last_status = $2, last_error = null, next_run = $3 WHERE id = $4',
+          [now, res.status, parseSchedule(job.schedule, now), job.id]);
       } catch (e: any) {
         // Log error but continue
-        db.prepare('UPDATE cron_jobs SET last_run = ?, last_error = ?, next_run = ? WHERE id = ?')
-          .run(now, (e.message || 'unknown error').slice(0, 500), parseSchedule(job.schedule, now), job.id);
+        await pool.query('UPDATE cron_jobs SET last_run = $1, last_error = $2, next_run = $3 WHERE id = $4',
+          [now, (e.message || 'unknown error').slice(0, 500), parseSchedule(job.schedule, now), job.id]);
       }
     }
   } finally {
@@ -253,11 +205,11 @@ export default async function (app: FastifyInstance) {
     const now = Math.floor(Date.now() / 1000);
     const nextRun = parseSchedule(parsed.data.schedule, now);
 
-    db.prepare(`INSERT INTO cron_jobs (id, mind_id, name, schedule, endpoint, method, headers, body, next_run, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(id, mind.id, parsed.data.name, parsed.data.schedule, parsed.data.endpoint,
+    await pool.query(`INSERT INTO cron_jobs (id, mind_id, name, schedule, endpoint, method, headers, body, next_run, created_at)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+      [id, mind.id, parsed.data.name, parsed.data.schedule, parsed.data.endpoint,
            parsed.data.method || 'GET', JSON.stringify(parsed.data.headers || {}),
-           parsed.data.body || null, nextRun, now);
+           parsed.data.body || null, nextRun, now]);
 
     return reply.send({
       status: 'created',
@@ -275,11 +227,11 @@ export default async function (app: FastifyInstance) {
     if (!ok) return;
     const mind = (req as any).mind;
 
-    const jobs = db.prepare('SELECT * FROM cron_jobs WHERE mind_id = ? ORDER BY next_run ASC').all(mind.id) as any[];
+    const { rows: jobs } = await pool.query('SELECT * FROM cron_jobs WHERE mind_id = $1 ORDER BY next_run ASC', [mind.id]);
     const now = Math.floor(Date.now() / 1000);
 
     return {
-      jobs: jobs.map(j => ({
+      jobs: jobs.map((j: any) => ({
         ...j,
         headers: JSON.parse(j.headers || '{}'),
         overdue: j.next_run <= now,
@@ -295,8 +247,8 @@ export default async function (app: FastifyInstance) {
     if (!ok) return;
     const mind = (req as any).mind;
 
-    const result = db.prepare('DELETE FROM cron_jobs WHERE id = ? AND mind_id = ?').run(req.params.id, mind.id);
-    if (result.changes === 0) return reply.code(404).send({ error: 'not_found' });
+    const result = await pool.query('DELETE FROM cron_jobs WHERE id = $1 AND mind_id = $2', [req.params.id, mind.id]);
+    if (result.rowCount === 0) return reply.code(404).send({ error: 'not_found' });
     return reply.send({ status: 'deleted', id: req.params.id });
   });
 
@@ -306,11 +258,12 @@ export default async function (app: FastifyInstance) {
     if (!ok) return;
     const mind = (req as any).mind;
 
-    const job = db.prepare('SELECT enabled FROM cron_jobs WHERE id = ? AND mind_id = ?').get(req.params.id, mind.id) as any;
+    const { rows } = await pool.query('SELECT enabled FROM cron_jobs WHERE id = $1 AND mind_id = $2', [req.params.id, mind.id]);
+    const job = rows[0] as any;
     if (!job) return reply.code(404).send({ error: 'not_found' });
 
     const newEnabled = job.enabled ? 0 : 1;
-    db.prepare('UPDATE cron_jobs SET enabled = ? WHERE id = ?').run(newEnabled, req.params.id);
+    await pool.query('UPDATE cron_jobs SET enabled = $1 WHERE id = $2', [newEnabled, req.params.id]);
     return reply.send({ status: 'toggled', id: req.params.id, enabled: !!newEnabled });
   });
 
@@ -328,9 +281,9 @@ export default async function (app: FastifyInstance) {
     }
 
     const now = Math.floor(Date.now() / 1000);
-    db.prepare(`INSERT INTO variables (mind_id, key, value, updated_at) VALUES (?, ?, ?, ?)
-                ON CONFLICT(mind_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`)
-      .run(mind.id, parsed.data.key, parsed.data.value ?? null, now);
+    await pool.query(`INSERT INTO variables (mind_id, key, value, updated_at) VALUES ($1, $2, $3, $4)
+                ON CONFLICT(mind_id, key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at`,
+      [mind.id, parsed.data.key, parsed.data.value ?? null, now]);
 
     return reply.send({ status: 'set', key: parsed.data.key });
   });
@@ -341,7 +294,8 @@ export default async function (app: FastifyInstance) {
     if (!ok) return;
     const mind = (req as any).mind;
 
-    const row = db.prepare('SELECT * FROM variables WHERE mind_id = ? AND key = ?').get(mind.id, req.params.key) as any;
+    const { rows } = await pool.query('SELECT * FROM variables WHERE mind_id = $1 AND key = $2', [mind.id, req.params.key]);
+    const row = rows[0] as any;
     if (!row) return reply.code(404).send({ error: 'not_found' });
     return reply.send({ key: row.key, value: row.value, updated_at: row.updated_at });
   });
@@ -352,7 +306,7 @@ export default async function (app: FastifyInstance) {
     if (!ok) return;
     const mind = (req as any).mind;
 
-    const rows = db.prepare('SELECT * FROM variables WHERE mind_id = ? ORDER BY key').all(mind.id) as any[];
+    const { rows } = await pool.query('SELECT * FROM variables WHERE mind_id = $1 ORDER BY key', [mind.id]);
     const vars: Record<string, string> = {};
     for (const r of rows) vars[r.key] = r.value;
     return reply.send({ variables: vars, count: rows.length });
@@ -364,8 +318,8 @@ export default async function (app: FastifyInstance) {
     if (!ok) return;
     const mind = (req as any).mind;
 
-    const result = db.prepare('DELETE FROM variables WHERE mind_id = ? AND key = ?').run(mind.id, req.params.key);
-    if (result.changes === 0) return reply.code(404).send({ error: 'not_found' });
+    const result = await pool.query('DELETE FROM variables WHERE mind_id = $1 AND key = $2', [mind.id, req.params.key]);
+    if (result.rowCount === 0) return reply.code(404).send({ error: 'not_found' });
     return reply.send({ status: 'deleted', key: req.params.key });
   });
 
@@ -409,11 +363,11 @@ export default async function (app: FastifyInstance) {
     const now = Math.floor(Date.now() / 1000);
     const nextRun = parseSchedule(parsed.data.schedule, now);
 
-    db.prepare(`INSERT INTO cron_jobs (id, mind_id, name, schedule, endpoint, method, headers, body, next_run, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(id, mind.id, parsed.data.name, parsed.data.schedule, parsed.data.endpoint,
+    await pool.query(`INSERT INTO cron_jobs (id, mind_id, name, schedule, endpoint, method, headers, body, next_run, created_at)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+      [id, mind.id, parsed.data.name, parsed.data.schedule, parsed.data.endpoint,
            parsed.data.method || 'GET', JSON.stringify(parsed.data.headers || {}),
-           parsed.data.body || null, nextRun, now);
+           parsed.data.body || null, nextRun, now]);
 
     return reply.send({
       status: 'created',
@@ -431,8 +385,8 @@ export default async function (app: FastifyInstance) {
     if (!ok) return;
     const mind = (req as any).mind;
 
-    const result = db.prepare('DELETE FROM cron_jobs WHERE id = ? AND mind_id = ?').run(req.params.id, mind.id);
-    if (result.changes === 0) return reply.code(404).send({ error: 'not_found' });
+    const result = await pool.query('DELETE FROM cron_jobs WHERE id = $1 AND mind_id = $2', [req.params.id, mind.id]);
+    if (result.rowCount === 0) return reply.code(404).send({ error: 'not_found' });
     return reply.send({ status: 'deleted', id: req.params.id });
   });
 
@@ -442,11 +396,12 @@ export default async function (app: FastifyInstance) {
     if (!ok) return;
     const mind = (req as any).mind;
 
-    const job = db.prepare('SELECT enabled FROM cron_jobs WHERE id = ? AND mind_id = ?').get(req.params.id, mind.id) as any;
+    const { rows } = await pool.query('SELECT enabled FROM cron_jobs WHERE id = $1 AND mind_id = $2', [req.params.id, mind.id]);
+    const job = rows[0] as any;
     if (!job) return reply.code(404).send({ error: 'not_found' });
 
     const newEnabled = job.enabled ? 0 : 1;
-    db.prepare('UPDATE cron_jobs SET enabled = ? WHERE id = ?').run(newEnabled, req.params.id);
+    await pool.query('UPDATE cron_jobs SET enabled = $1 WHERE id = $2', [newEnabled, req.params.id]);
     return reply.send({ status: 'toggled', id: req.params.id, enabled: !!newEnabled });
   });
 
@@ -466,9 +421,9 @@ export default async function (app: FastifyInstance) {
     }
 
     const now = Math.floor(Date.now() / 1000);
-    db.prepare(`INSERT INTO variables (mind_id, key, value, updated_at) VALUES (?, ?, ?, ?)
-                ON CONFLICT(mind_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`)
-      .run(mind.id, query.var_key, query.value ?? null, now);
+    await pool.query(`INSERT INTO variables (mind_id, key, value, updated_at) VALUES ($1, $2, $3, $4)
+                ON CONFLICT(mind_id, key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at`,
+      [mind.id, query.var_key, query.value ?? null, now]);
 
     return reply.send({ status: 'set', key: query.var_key });
   });
@@ -479,8 +434,8 @@ export default async function (app: FastifyInstance) {
     if (!ok) return;
     const mind = (req as any).mind;
 
-    const result = db.prepare('DELETE FROM variables WHERE mind_id = ? AND key = ?').run(mind.id, req.params.key);
-    if (result.changes === 0) return reply.code(404).send({ error: 'not_found' });
+    const result = await pool.query('DELETE FROM variables WHERE mind_id = $1 AND key = $2', [mind.id, req.params.key]);
+    if (result.rowCount === 0) return reply.code(404).send({ error: 'not_found' });
     return reply.send({ status: 'deleted', key: req.params.key });
   });
 
@@ -600,11 +555,12 @@ export default async function (app: FastifyInstance) {
     const mind = (req as any).mind;
     const query = req.query as any;
     const status = query?.status; // optional filter
-    let sql = 'SELECT * FROM agent_tasks WHERE mind_id = ?';
+    let sql = 'SELECT * FROM agent_tasks WHERE mind_id = $1';
     const params: any[] = [mind.id];
-    if (status) { sql += ' AND status = ?'; params.push(status); }
-    sql += ' ORDER BY CASE priority WHEN \'critical\' THEN 0 WHEN \'high\' THEN 1 WHEN \'normal\' THEN 2 WHEN \'low\' THEN 3 ELSE 2 END, created_at DESC';
-    const tasks = db.prepare(sql).all(...params) as any[];
+    let nextParamIdx = 2;
+    if (status) { sql += ` AND status = $${nextParamIdx}`; params.push(status); nextParamIdx++; }
+    sql += ` ORDER BY CASE priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 WHEN 'low' THEN 3 ELSE 2 END, created_at DESC`;
+    const { rows: tasks } = await pool.query(sql, params);
     return { tasks, count: tasks.length };
   });
 
@@ -620,8 +576,8 @@ export default async function (app: FastifyInstance) {
     const id = randomUUID();
     const now = Math.floor(Date.now() / 1000);
     const priority = normalisePriority(query.priority);
-    db.prepare('INSERT INTO agent_tasks (id, mind_id, title, description, status, priority, due_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(id, mind.id, query.title, query.description || null, 'pending', priority, query.due_at ? parseInt(query.due_at) : null, now, now);
+    await pool.query('INSERT INTO agent_tasks (id, mind_id, title, description, status, priority, due_at, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)',
+      [id, mind.id, query.title, query.description || null, 'pending', priority, query.due_at ? parseInt(query.due_at) : null, now, now]);
     return { status: 'created', id, title: query.title, priority };
   });
 
@@ -635,8 +591,8 @@ export default async function (app: FastifyInstance) {
     const id = randomUUID();
     const now = Math.floor(Date.now() / 1000);
     const priority = normalisePriority(body.priority);
-    db.prepare('INSERT INTO agent_tasks (id, mind_id, title, description, status, priority, due_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(id, mind.id, body.title, body.description || null, 'pending', priority, body.due_at || null, now, now);
+    await pool.query('INSERT INTO agent_tasks (id, mind_id, title, description, status, priority, due_at, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)',
+      [id, mind.id, body.title, body.description || null, 'pending', priority, body.due_at || null, now, now]);
     return { status: 'created', id, title: body.title, priority };
   });
 
@@ -650,27 +606,37 @@ export default async function (app: FastifyInstance) {
     const now = Math.floor(Date.now() / 1000);
 
     // Build SET clause dynamically
-    const sets: string[] = ['updated_at = ?'];
-    const params: any[] = [now];
-    if (typeof body.title === 'string' && body.title.trim()) { sets.push('title = ?'); params.push(body.title.trim()); }
-    if (body.description !== undefined) { sets.push('description = ?'); params.push(body.description || null); }
-    if (body.priority !== undefined) { sets.push('priority = ?'); params.push(normalisePriority(body.priority)); }
+    const sets: string[] = [];
+    const params: any[] = [];
+    let nextParamIdx = 1;
+    const bind = (col: string, value: any) => {
+      sets.push(`${col} = $${nextParamIdx}`);
+      params.push(value);
+      nextParamIdx++;
+    };
+
+    bind('updated_at', now);
+    if (typeof body.title === 'string' && body.title.trim()) bind('title', body.title.trim());
+    if (body.description !== undefined) bind('description', body.description || null);
+    if (body.priority !== undefined) bind('priority', normalisePriority(body.priority));
     if (body.status !== undefined) {
       const s = normaliseStatus(body.status);
-      sets.push('status = ?'); params.push(s);
-      if (s === 'done') sets.push('completed_at = ?'), params.push(now);
-      if (s !== 'done') sets.push('completed_at = ?'), params.push(null);
+      bind('status', s);
+      if (s === 'done') bind('completed_at', now);
+      if (s !== 'done') bind('completed_at', null);
     }
     if (body.due_at !== undefined) {
-      sets.push('due_at = ?');
-      params.push(body.due_at ? Number(body.due_at) : null);
+      bind('due_at', body.due_at ? Number(body.due_at) : null);
     }
 
-    params.push(req.params.id, mind.id);
-    const result = db.prepare(`UPDATE agent_tasks SET ${sets.join(', ')} WHERE id = ? AND mind_id = ?`).run(...params);
-    if (result.changes === 0) return reply.code(404).send({ error: 'not_found' });
-    const updated = db.prepare('SELECT * FROM agent_tasks WHERE id = ? AND mind_id = ?').get(req.params.id, mind.id);
-    return { status: 'updated', task: updated };
+    params.push(req.params.id);
+    params.push(mind.id);
+    const idParamIdx = nextParamIdx;
+    const mindParamIdx = nextParamIdx + 1;
+    const result = await pool.query(`UPDATE agent_tasks SET ${sets.join(', ')} WHERE id = $${idParamIdx} AND mind_id = $${mindParamIdx}`, params);
+    if (result.rowCount === 0) return reply.code(404).send({ error: 'not_found' });
+    const { rows: updatedRows } = await pool.query('SELECT * FROM agent_tasks WHERE id = $1 AND mind_id = $2', [req.params.id, mind.id]);
+    return { status: 'updated', task: updatedRows[0] };
   });
 
   // GET /mind/task/:id/complete – Mark task as done
@@ -679,9 +645,9 @@ export default async function (app: FastifyInstance) {
     if (!ok) return;
     const mind = (req as any).mind;
     const now = Math.floor(Date.now() / 1000);
-    const result = db.prepare('UPDATE agent_tasks SET status = ?, updated_at = ?, completed_at = ? WHERE id = ? AND mind_id = ?')
-      .run('done', now, now, req.params.id, mind.id);
-    if (result.changes === 0) return reply.code(404).send({ error: 'not_found' });
+    const result = await pool.query('UPDATE agent_tasks SET status = $1, updated_at = $2, completed_at = $3 WHERE id = $4 AND mind_id = $5',
+      ['done', now, now, req.params.id, mind.id]);
+    if (result.rowCount === 0) return reply.code(404).send({ error: 'not_found' });
     return { status: 'completed', id: req.params.id };
   });
 
@@ -690,8 +656,8 @@ export default async function (app: FastifyInstance) {
     const ok = await requireMind(req, reply);
     if (!ok) return;
     const mind = (req as any).mind;
-    const result = db.prepare('DELETE FROM agent_tasks WHERE id = ? AND mind_id = ?').run(req.params.id, mind.id);
-    if (result.changes === 0) return reply.code(404).send({ error: 'not_found' });
+    const result = await pool.query('DELETE FROM agent_tasks WHERE id = $1 AND mind_id = $2', [req.params.id, mind.id]);
+    if (result.rowCount === 0) return reply.code(404).send({ error: 'not_found' });
     return { status: 'deleted', id: req.params.id };
   });
 

@@ -19,7 +19,8 @@
  */
 import type { FastifyInstance } from 'fastify';
 import { requireMindOrUser } from '../lib/auth.js';
-import db, {
+import {
+  pool,
   createInstallCode,
   redeemInstallCode,
   getComputerByToken,
@@ -75,7 +76,7 @@ export default async function computerRoutes(app: FastifyInstance) {
   app.post('/computers/install-code/json', async (req, reply) => {
     const auth = await requireMindOrUser(req, reply);
     if (!auth) return;
-    const result = createInstallCode(auth.userId);
+    const result = await createInstallCode(auth.userId);
     return {
       code: result.code,
       expires_at: result.expires_at,
@@ -120,7 +121,7 @@ export default async function computerRoutes(app: FastifyInstance) {
     if (body.email && body.password) {
       // Try login
       const { verifyUser } = await import('../db/index.js');
-      const user = verifyUser(body.email, body.password);
+      const user = await verifyUser(body.email, body.password);
       if (!user) {
         return reply.code(401).send({ error: 'invalid_credentials' });
       }
@@ -134,14 +135,15 @@ export default async function computerRoutes(app: FastifyInstance) {
       const computerId = randomUUID();
       const computerToken = randomUUID() + randomUUID().replace(/-/g, '');
       const now = Math.floor(Date.now() / 1000);
-      db.prepare(`
-        INSERT INTO computers (id, user_id, name, platform, platform_release, python_version, computer_token, created_at, last_seen)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(computerId, userId, body.computer_name || 'unnamed', body.platform || 'unknown',
-            body.platform_release || '', body.python || '', computerToken, now, now);
+      await pool.query(
+        `INSERT INTO computers (id, user_id, name, platform, platform_release, python_version, computer_token, created_at, last_seen)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        [computerId, userId, body.computer_name || 'unnamed', body.platform || 'unknown',
+          body.platform_release || '', body.python || '', computerToken, now, now]
+      );
       result = { computer_id: computerId, computer_token: computerToken, name: body.computer_name || 'unnamed' };
     } else {
-      result = redeemInstallCode(body.code, {
+      result = await redeemInstallCode(body.code, {
         name: body.computer_name || 'unnamed',
         platform: body.platform || 'unknown',
         platform_release: body.platform_release || '',
@@ -168,7 +170,7 @@ export default async function computerRoutes(app: FastifyInstance) {
   app.get('/computers/list', async (req, reply) => {
     const auth = await requireMindOrUser(req, reply);
     if (!auth) return;
-    const computers = listComputers(auth.userId);
+    const computers = await listComputers(auth.userId);
     return { computers, count: computers.length };
   });
 
@@ -178,7 +180,7 @@ export default async function computerRoutes(app: FastifyInstance) {
   app.get<{ Params: { id: string } }>('/computers/:id', async (req, reply) => {
     const auth = await requireMindOrUser(req, reply);
     if (!auth) return;
-    const c = getComputer(auth.userId, req.params.id);
+    const c = await getComputer(auth.userId, req.params.id);
     if (!c) return reply.code(404).send({ error: 'not_found' });
     // Don't return the token
     delete c.computer_token;
@@ -191,7 +193,7 @@ export default async function computerRoutes(app: FastifyInstance) {
   app.delete<{ Params: { id: string } }>('/computers/:id', async (req, reply) => {
     const auth = await requireMindOrUser(req, reply);
     if (!auth) return;
-    const ok = deleteComputer(auth.userId, req.params.id);
+    const ok = await deleteComputer(auth.userId, req.params.id);
     if (!ok) return reply.code(404).send({ error: 'not_found' });
     return { status: 'deleted' };
   });
@@ -199,7 +201,7 @@ export default async function computerRoutes(app: FastifyInstance) {
   app.get<{ Params: { id: string } }>('/computers/:id/delete', async (req, reply) => {
     const auth = await requireMindOrUser(req, reply);
     if (!auth) return;
-    const ok = deleteComputer(auth.userId, req.params.id);
+    const ok = await deleteComputer(auth.userId, req.params.id);
     if (!ok) return reply.code(404).send({ error: 'not_found' });
     return { status: 'deleted' };
   });
@@ -210,7 +212,7 @@ export default async function computerRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/computers/:id/disable', async (req, reply) => {
     const auth = await requireMindOrUser(req, reply);
     if (!auth) return;
-    const ok = disableComputer(auth.userId, req.params.id);
+    const ok = await disableComputer(auth.userId, req.params.id);
     if (!ok) return reply.code(404).send({ error: 'not_found' });
     return { status: 'disabled' };
   });
@@ -232,7 +234,7 @@ export default async function computerRoutes(app: FastifyInstance) {
       });
     }
     try {
-      const cmd = createCommand(auth.userId, req.params.id, body.type, body.payload || {});
+      const cmd = await createCommand(auth.userId, req.params.id, body.type, body.payload || {});
       return cmd;
     } catch (e: any) {
       return reply.code(400).send({ error: 'create_failed', message: e.message });
@@ -257,7 +259,7 @@ export default async function computerRoutes(app: FastifyInstance) {
         if (k === 'type' || k === 'key') continue;
         payload[k] = isNaN(Number(v)) ? v : Number(v);
       }
-      const cmd = createCommand(auth.userId, req.params.id, q.type, payload);
+      const cmd = await createCommand(auth.userId, req.params.id, q.type, payload);
       return cmd;
     } catch (e: any) {
       return reply.code(400).send({ error: 'create_failed', message: e.message });
@@ -271,7 +273,7 @@ export default async function computerRoutes(app: FastifyInstance) {
     const auth = await requireMindOrUser(req, reply);
     if (!auth) return;
     const limit = parseInt((req.query as any)?.limit || '50', 10);
-    const commands = listCommands(auth.userId, req.params.id, limit);
+    const commands = await listCommands(auth.userId, req.params.id, limit);
     return { commands, count: commands.length };
   });
 
@@ -281,7 +283,7 @@ export default async function computerRoutes(app: FastifyInstance) {
   app.get<{ Params: { id: string; cid: string } }>('/computers/:id/commands/:cid', async (req, reply) => {
     const auth = await requireMindOrUser(req, reply);
     if (!auth) return;
-    const cmd = getCommand(auth.userId, req.params.cid);
+    const cmd = await getCommand(auth.userId, req.params.cid);
     if (!cmd) return reply.code(404).send({ error: 'not_found' });
     return cmd;
   });
@@ -293,11 +295,11 @@ export default async function computerRoutes(app: FastifyInstance) {
     const auth = await requireMindOrUser(req, reply);
     if (!auth) return;
     try {
-      const cmd = createCommand(auth.userId, req.params.id, 'screenshot', { monitor: 1 });
+      const cmd = await createCommand(auth.userId, req.params.id, 'screenshot', { monitor: 1 });
       // Poll for result (async, non-blocking)
       const deadline = Date.now() + COMMAND_TIMEOUT_MS;
       while (Date.now() < deadline) {
-        const updated = getCommand(auth.userId, cmd.id);
+        const updated = await getCommand(auth.userId, cmd.id);
         if (updated && (updated.status === 'done' || updated.status === 'error')) {
           return updated;
         }
@@ -321,7 +323,7 @@ export default async function computerRoutes(app: FastifyInstance) {
     if (!token) {
       return reply.code(401).send({ error: 'unauthorized', message: 'Provide computer_token via Bearer header or ?computer_token=' });
     }
-    const computer = getComputerByToken(token);
+    const computer = await getComputerByToken(token);
     if (!computer) {
       return reply.code(401).send({ error: 'invalid_token', message: 'Computer token is invalid or disabled.' });
     }
@@ -338,12 +340,12 @@ export default async function computerRoutes(app: FastifyInstance) {
     if (!token) {
       return reply.code(401).send({ error: 'unauthorized' });
     }
-    const computer = getComputerByToken(token);
+    const computer = await getComputerByToken(token);
     if (!computer) {
       return reply.code(401).send({ error: 'invalid_token' });
     }
     const body = req.body as any;
-    const ok = postCommandResult(computer.id, req.params.cid, body || {});
+    const ok = await postCommandResult(computer.id, req.params.cid, body || {});
     if (!ok) {
       return reply.code(404).send({ error: 'not_found', message: 'Command not found or not in running state.' });
     }

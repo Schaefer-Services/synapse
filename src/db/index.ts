@@ -1,13 +1,12 @@
-import Database from 'better-sqlite3';
+import { Pool, types } from 'pg';
 import { readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID, randomBytes } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const DB_PATH = process.env.DB_PATH || resolve(__dirname, '../../data/memory.db');
 
 // Security: fail-fast if JWT_SECRET is missing or too weak
 const _rawJwtSecret = process.env.JWT_SECRET;
@@ -24,228 +23,40 @@ const JWT_SECRET = (_rawJwtSecret && _rawJwtSecret.length >= 32 && _rawJwtSecret
   ? _rawJwtSecret
   : 'test-secret-for-ci-only-not-production-safe-32ch';
 
-const db = new Database(DB_PATH);
-db.pragma('journal_mode = WAL');
-db.pragma('foreign_keys = ON');
+// PostgreSQL returns BIGINT (OID 20) as a string by default to avoid precision
+// loss for very large values. Our BIGINT columns are epoch timestamps and
+// auto-increment IDs — both well below Number.MAX_SAFE_INTEGER — so parsing
+// them as JS numbers gives us the same behaviour the old SQLite code had
+// (SQLite returned INTEGER as a number).
+types.setTypeParser(20, (val: string) => parseInt(val, 10));
 
-const schema = readFileSync(join(__dirname, 'schema.sql'), 'utf-8');
-db.exec(schema);
+const pool = new Pool({
+  host: process.env.PGHOST || 'postgres',
+  port: parseInt(process.env.PGPORT || '5432'),
+  user: process.env.PGUSER || 'synapse',
+  database: process.env.PGDATABASE || 'synapse',
+  password: process.env.PGPASSWORD,
+  max: 20,
+  idleTimeoutMillis: 30000,
+});
 
-// === Migration helpers ===
-// Explicit, loggable, idempotent. We deliberately avoid the old
-// `try { db.exec('ALTER TABLE ... ADD COLUMN ...') } catch {}` pattern
-// because it swallows ALL errors (database locked, disk full, permissions,
-// SQL syntax errors in the migration itself) — not just the benign
-// "duplicate column" case. That makes migrations silently fail in
-// production and the failure only surfaces later as a confusing
-// "no such column" runtime error.
-//
-// These helpers check the actual schema state before mutating, so they:
-//   1. Never throw on the happy path (column/index already exists)
-//   2. Still throw on real errors (disk I/O, bad SQL, locked DB)
-//   3. Log exactly what they did, so startup logs show migration progress
-
-function columnExists(table: string, column: string): boolean {
-  // Defense-in-depth: validate identifiers to prevent future SQLi if called with user input
-  if (!/^[a-z_][a-z0-9_]*$/.test(table) || !/^[a-z_][a-z0-9_]*$/.test(column)) {
-    throw new Error(`Invalid identifier: table="${table}" column="${column}"`);
-  }
-  const rows = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
-  return rows.some(r => r.name === column);
-}
-
-function tableExists(name: string): boolean {
-  const row = db.prepare(
-    `SELECT name FROM sqlite_master WHERE type='table' AND name=?`
-  ).get(name) as { name: string } | undefined;
-  return !!row;
-}
-
-function indexExists(name: string): boolean {
-  const row = db.prepare(
-    `SELECT name FROM sqlite_master WHERE type='index' AND name=?`
-  ).get(name) as { name: string } | undefined;
-  return !!row;
-}
-
-/** Add a column only if it does not already exist. Logs the action. */
-function addColumnIfNotExists(table: string, column: string, definition: string): void {
-  if (columnExists(table, column)) {
-    return; // already migrated, nothing to do
-  }
-  const sql = `ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`;
-  console.log(`[migration] ADD COLUMN ${table}.${column} (${definition})`);
-  db.exec(sql);
-  console.log(`[migration] OK: ${table}.${column} added`);
-}
-
-/** Create an index only if it does not already exist. Logs the action. */
-function createIndexIfNotExists(name: string, sql: string): void {
-  if (indexExists(name)) {
-    return; // already exists
-  }
-  console.log(`[migration] CREATE INDEX ${name}`);
-  db.exec(sql);
-  console.log(`[migration] OK: index ${name} created`);
-}
-
-/** Drop an index if it exists. No-op if it doesn't exist. Logs the action. */
-function dropIndexIfExists(name: string): void {
-  if (!indexExists(name)) {
-    return; // doesn't exist
-  }
-  console.log(`[migration] DROP INDEX ${name} (redundant — covered by UNIQUE constraint)`);
-  db.exec(`DROP INDEX IF EXISTS ${name}`);
-  console.log(`[migration] OK: index ${name} dropped`);
-}
-
-/** Create a table only if it does not already exist. Logs the action. */
-function createTableIfNotExists(name: string, sql: string): void {
-  if (tableExists(name)) {
-    return; // already exists
-  }
-  console.log(`[migration] CREATE TABLE ${name}`);
-  db.exec(sql);
-  console.log(`[migration] OK: table ${name} created`);
-}
-
-// === Migration: chat_messages.reply_to_id (pre-2026) ===
-addColumnIfNotExists('chat_messages', 'reply_to_id', 'INTEGER');
-
-// === Migration: chat_files table (pre-2026) ===
-createTableIfNotExists('chat_files', `CREATE TABLE chat_files (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  message_id INTEGER NOT NULL REFERENCES chat_messages(id) ON DELETE CASCADE,
-  filename TEXT NOT NULL,
-  mime_type TEXT DEFAULT 'application/octet-stream',
-  file_size INTEGER NOT NULL,
-  file_data BLOB NOT NULL,
-  created_at INTEGER NOT NULL
-)`);
-createIndexIfNotExists('idx_chat_files_msg', 'CREATE INDEX idx_chat_files_msg ON chat_files(message_id)');
-
-// === Migration: Trust model (2026-01-15) ===
-// Adds source, confidence, verified_at, verified_by columns to memories.
-// These are referenced by the /memory/unverified, /memory/contradictions,
-// /memory/:id/verify, /memory/:id/unverify endpoints and by recallAsPrompt's
-// trust badges. Without them the server crashes on startup (see schema.sql
-// note about why the indexes for these columns are created here, not there).
-//
-// Defaults are chosen so existing memories remain valid without a backfill:
-//   source      = 'agent'  (we assume existing memories came from LLM agents)
-//   confidence  = 1.0      (we assume existing memories are fully trusted)
-//   verified_at = NULL     (existing memories are not human-verified)
-//   verified_by = NULL
-addColumnIfNotExists('memories', 'source', "TEXT NOT NULL DEFAULT 'agent'");
-addColumnIfNotExists('memories', 'confidence', 'REAL NOT NULL DEFAULT 1.0');
-addColumnIfNotExists('memories', 'verified_at', 'INTEGER');
-addColumnIfNotExists('memories', 'verified_by', 'TEXT');
-// Indexes for the trust-model columns. These MUST come after the ADD COLUMN
-// calls above, otherwise they reference a non-existent column and fail.
-createIndexIfNotExists(
-  'idx_memories_unverified',
-  'CREATE INDEX idx_memories_unverified ON memories(mind_id, verified_at) WHERE verified_at IS NULL'
-);
-createIndexIfNotExists(
-  'idx_memories_source',
-  'CREATE INDEX idx_memories_source ON memories(mind_id, source)'
-);
-
-// === Migration: audit_log table (2026-01-15, Trust Model) ===
-// Transparent record of state-changing operations on a Mind. The table
-// definition also lives in schema.sql for fresh installs; this handles
-// existing installs that predate the table.
-createTableIfNotExists('audit_log', `CREATE TABLE audit_log (
-  id           INTEGER PRIMARY KEY AUTOINCREMENT,
-  mind_id      TEXT    NOT NULL REFERENCES minds(id) ON DELETE CASCADE,
-  action       TEXT    NOT NULL,
-  target_id    TEXT,
-  target_type  TEXT    DEFAULT 'memory',
-  details      TEXT    DEFAULT '{}',
-  ip           TEXT,
-  user_agent   TEXT,
-  actor        TEXT    DEFAULT 'unknown',
-  created_at   INTEGER NOT NULL DEFAULT (unixepoch())
-)`);
-createIndexIfNotExists('idx_audit_mind', 'CREATE INDEX idx_audit_mind ON audit_log(mind_id, created_at DESC)');
-createIndexIfNotExists('idx_audit_action', 'CREATE INDEX idx_audit_action ON audit_log(mind_id, action)');
-
-// === Migration: memory_embeddings table (2026-06-24, Phase 2 Semantic Search) ===
-createTableIfNotExists('memory_embeddings', `CREATE TABLE memory_embeddings (
-  memory_id    TEXT    PRIMARY KEY REFERENCES memories(id) ON DELETE CASCADE,
-  embedding    BLOB    NOT NULL,
-  model        TEXT    NOT NULL DEFAULT 'nomic-embed-text',
-  dims         INTEGER NOT NULL DEFAULT 768,
-  created_at   INTEGER NOT NULL DEFAULT (unixepoch())
-)`);
-createIndexIfNotExists('idx_embeddings_model', 'CREATE INDEX idx_embeddings_model ON memory_embeddings(model)');
-
-// === Migration: Performance — Composite Indexes (2026-06-26, Cycle E) ===
-// Upgrade single-column indexes to composite indexes that cover both
-// the WHERE clause AND the ORDER BY / LIMIT clause, avoiding filesorts.
-
-// minds: listMinds() orders by created_at DESC
-createIndexIfNotExists('idx_minds_user_created', 'CREATE INDEX idx_minds_user_created ON minds(user_id, created_at DESC)');
-
-// memories: listMemories() default sort is priority, updated_at DESC
-createIndexIfNotExists('idx_memories_mind_updated', 'CREATE INDEX idx_memories_mind_updated ON memories(mind_id, updated_at DESC)');
-
-// memories: getUnverifiedMemories() — partial index upgrade with sort
-createIndexIfNotExists('idx_memories_unverified_updated', 'CREATE INDEX idx_memories_unverified_updated ON memories(mind_id, verified_at, updated_at DESC) WHERE verified_at IS NULL');
-
-// memories: getContradictions() — find recently-updated duplicate keys
-createIndexIfNotExists('idx_memories_mind_key_updated', 'CREATE INDEX idx_memories_mind_key_updated ON memories(mind_id, key, updated_at DESC)');
-
-// chat_messages: pollChatMessages — filter by role + unread status
-createIndexIfNotExists('idx_chat_user_role_unread', 'CREATE INDEX idx_chat_user_role_unread ON chat_messages(user_id, role, read_at) WHERE read_at IS NULL');
-
-// computers: listComputers() orders by created_at DESC
-createIndexIfNotExists('idx_computers_user_created', 'CREATE INDEX idx_computers_user_created ON computers(user_id, created_at DESC)');
-
-// computers: mark-offline UPDATE — filter by user_id + last_seen
-createIndexIfNotExists('idx_computers_user_lastseen', 'CREATE INDEX idx_computers_user_lastseen ON computers(user_id, last_seen)');
-
-// computer_commands: listCommands() — filter by user_id + computer_id
-createIndexIfNotExists('idx_commands_user_computer', 'CREATE INDEX idx_commands_user_computer ON computer_commands(user_id, computer_id, created_at DESC)');
-
-// users: listAllUsers() orders by created_at ASC
-createIndexIfNotExists('idx_users_created', 'CREATE INDEX idx_users_created ON users(created_at)');
-
-// computer_install_codes: createInstallCode() UPDATE — filter by user_id + used_at
-createIndexIfNotExists('idx_install_codes_user_unused', 'CREATE INDEX idx_install_codes_user_unused ON computer_install_codes(user_id, used_at)');
-
-// === Drop redundant indexes that duplicate UNIQUE constraint indexes ===
-// SQLite auto-creates an index for each UNIQUE constraint. Explicit CREATE INDEX
-// on the same column creates a SECOND index object, wasting disk space and
-// slowing writes. These are safe to drop.
-dropIndexIfExists('idx_minds_key');           // minds.mind_key is UNIQUE
-dropIndexIfExists('idx_reset_token');        // password_resets.token is UNIQUE
-dropIndexIfExists('idx_install_codes_code'); // computer_install_codes.code is UNIQUE
-dropIndexIfExists('idx_computers_token');    // computers.computer_token is UNIQUE
-
-// === Migration: Admin Panel (2026-06-25) ===
-// Adds is_admin and disabled columns to the users table.
-//   is_admin  — gates access to /admin/panel/* (user management, mind export, impersonation)
-//   disabled  — set by admin to lock a user out without deleting their data
-// Both default to 0 so existing users remain non-admin and active.
-addColumnIfNotExists('users', 'is_admin', 'INTEGER NOT NULL DEFAULT 0');
-addColumnIfNotExists('users', 'disabled', 'INTEGER NOT NULL DEFAULT 0');
+// Load schema on startup. schema-postgres.sql is idempotent (CREATE TABLE IF
+// NOT EXISTS, CREATE INDEX IF NOT EXISTS), so this is safe to run on every
+// boot. The file also contains the trigger that keeps search_vector in sync.
+const _schemaSql = readFileSync(join(__dirname, 'schema-postgres.sql'), 'utf-8');
+await pool.query(_schemaSql);
 
 // === Bootstrap admin: michael@schaefer.zone ===
 // The site operator is auto-promoted to admin on every startup. This is
 // idempotent (only sets is_admin = 1 if currently 0) so it works on fresh
-// installs AND on databases where the row already exists but the column
-// was just added via the migration above. It also re-promotes the operator
-// if their admin flag was somehow cleared.
-//
-// We deliberately do not print the email on every startup to keep logs clean;
-// the [migration] log line above already covers the schema change.
+// installs AND on databases where the row already exists. It also re-promotes
+// the operator if their admin flag was somehow cleared.
 {
   const ADMIN_EMAIL = 'michael@schaefer.zone';
   try {
-    const row = db.prepare('SELECT id, is_admin FROM users WHERE email = ?').get(ADMIN_EMAIL) as { id: string; is_admin: number } | undefined;
-    if (row && row.is_admin !== 1) {
-      db.prepare('UPDATE users SET is_admin = 1 WHERE id = ?').run(row.id);
+    const { rows } = await pool.query('SELECT id, is_admin FROM users WHERE email = $1', [ADMIN_EMAIL]);
+    if (rows.length > 0 && rows[0].is_admin !== 1) {
+      await pool.query('UPDATE users SET is_admin = 1 WHERE id = $1', [rows[0].id]);
       console.log(`[migration] Promoted ${ADMIN_EMAIL} to admin (is_admin=1)`);
     }
   } catch (e) {
@@ -254,37 +65,6 @@ addColumnIfNotExists('users', 'disabled', 'INTEGER NOT NULL DEFAULT 0');
     console.error('[migration] Failed to bootstrap admin user:', e);
   }
 }
-
-// === User operations ===
-export function createUser(email: string, password: string, displayName?: string) {
-  const id = randomUUID();
-  const hash = bcrypt.hashSync(password, 10);
-  const now = Math.floor(Date.now() / 1000);
-  db.prepare('INSERT INTO users (id, email, password_hash, display_name, created_at) VALUES (?, ?, ?, ?, ?)')
-    .run(id, email.toLowerCase(), hash, displayName || null, now);
-  return { id, email, display_name: displayName || null };
-}
-
-export function verifyUser(email: string, password: string) {
-  const row = db.prepare('SELECT * FROM users WHERE email = ?').get(email.toLowerCase()) as any;
-  if (!row) return null;
-  if (!bcrypt.compareSync(password, row.password_hash)) return null;
-  return { id: row.id, email: row.email, display_name: row.display_name };
-}
-
-export function createToken(userId: string) {
-  return jwt.sign({ userId }, JWT_SECRET, { expiresIn: '30d' });
-}
-
-export function verifyToken(token: string): { userId: string } | null {
-  try {
-    return jwt.verify(token, JWT_SECRET) as { userId: string };
-  } catch {
-    return null;
-  }
-}
-
-// === Mind operations ===
 
 /** Welcome memory content in multiple languages. */
 const WELCOME_CONTENT: Record<string, string> = {
@@ -456,19 +236,55 @@ function getWelcomeContent(lang?: string): string {
   return WELCOME_CONTENT['en'];
 }
 
-export function createMind(userId: string, name: string, description?: string, lang?: string) {
+// === User operations ===
+export async function createUser(email: string, password: string, displayName?: string) {
+  const id = randomUUID();
+  const hash = bcrypt.hashSync(password, 10);
+  const now = Math.floor(Date.now() / 1000);
+  await pool.query(
+    'INSERT INTO users (id, email, password_hash, display_name, created_at) VALUES ($1, $2, $3, $4, $5)',
+    [id, email.toLowerCase(), hash, displayName || null, now]
+  );
+  return { id, email, display_name: displayName || null };
+}
+
+export async function verifyUser(email: string, password: string) {
+  const { rows } = await pool.query('SELECT * FROM users WHERE email = $1', [email.toLowerCase()]);
+  const row = rows[0];
+  if (!row) return null;
+  if (!bcrypt.compareSync(password, row.password_hash)) return null;
+  return { id: row.id, email: row.email, display_name: row.display_name };
+}
+
+export function createToken(userId: string) {
+  return jwt.sign({ userId }, JWT_SECRET, { expiresIn: '30d' });
+}
+
+export function verifyToken(token: string): { userId: string } | null {
+  try {
+    return jwt.verify(token, JWT_SECRET) as { userId: string };
+  } catch {
+    return null;
+  }
+}
+
+// === Mind operations ===
+
+export async function createMind(userId: string, name: string, description?: string, lang?: string) {
   const id = randomUUID();
   const mindKey = randomUUID() + randomUUID().replace(/-/g, '');
   const now = Math.floor(Date.now() / 1000);
-  db.prepare('INSERT INTO minds (id, user_id, name, description, mind_key, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-    .run(id, userId, name, description || null, mindKey, now);
+  await pool.query(
+    'INSERT INTO minds (id, user_id, name, description, mind_key, created_at) VALUES ($1, $2, $3, $4, $5, $6)',
+    [id, userId, name, description || null, mindKey, now]
+  );
 
   // Auto-create welcome memory — the first thing the LLM reads when it wakes up
   // Multi-language: use the i18n system to generate the welcome text in the
   // user's preferred language. Falls back to English.
   const welcomeContent = getWelcomeContent(lang);
 
-  storeMemory(id, {
+  await storeMemory(id, {
     category: 'identity',
     key: 'welcome',
     content: welcomeContent,
@@ -479,22 +295,27 @@ export function createMind(userId: string, name: string, description?: string, l
   return { id, name, description, mind_key: mindKey };
 }
 
-export function listMinds(userId: string) {
-  return db.prepare('SELECT id, name, description, mind_key, created_at, last_access FROM minds WHERE user_id = ? ORDER BY created_at DESC')
-    .all(userId) as any[];
+export async function listMinds(userId: string) {
+  const { rows } = await pool.query(
+    'SELECT id, name, description, mind_key, created_at, last_access FROM minds WHERE user_id = $1 ORDER BY created_at DESC',
+    [userId]
+  );
+  return rows;
 }
 
-export function deleteMind(userId: string, mindId: string) {
-  const result = db.prepare('DELETE FROM minds WHERE id = ? AND user_id = ?').run(mindId, userId);
-  return result.changes > 0;
+export async function deleteMind(userId: string, mindId: string) {
+  const result = await pool.query('DELETE FROM minds WHERE id = $1 AND user_id = $2', [mindId, userId]);
+  return (result.rowCount ?? 0) > 0;
 }
 
-export function getMindByKey(mindKey: string) {
-  const mind = db.prepare('SELECT * FROM minds WHERE mind_key = ?').get(mindKey) as any;
-  if (mind) {
-    db.prepare('UPDATE minds SET last_access = ? WHERE id = ?').run(Math.floor(Date.now() / 1000), mind.id);
-  }
-  return mind;
+// Called on EVERY request — must be fast. Combined UPDATE...RETURNING avoids
+// a separate SELECT + UPDATE round-trip.
+export async function getMindByKey(mindKey: string) {
+  const { rows } = await pool.query(
+    'UPDATE minds SET last_access = $1 WHERE mind_key = $2 RETURNING *',
+    [Math.floor(Date.now() / 1000), mindKey]
+  );
+  return rows[0] || null;
 }
 
 // === Memory operations ===
@@ -520,7 +341,7 @@ function defaultConfidenceForSource(source: string): number {
   }
 }
 
-export function storeMemory(mindId: string, data: {
+export async function storeMemory(mindId: string, data: {
   category: string;
   key?: string;
   content: string;
@@ -548,6 +369,7 @@ export function storeMemory(mindId: string, data: {
 
   const id = randomUUID();
   const now = Math.floor(Date.now() / 1000);
+  // tags column is JSONB — pass a JSON string with explicit ::jsonb cast
   const tags = JSON.stringify(data.tags || []);
   const expires = data.expires_at ?? null;
 
@@ -558,38 +380,47 @@ export function storeMemory(mindId: string, data: {
   // content changed materially. This is a deliberate trust preservation
   // choice: we don't silently revoke human-confirmed truth.
   if (data.key) {
-    const existing = db.prepare('SELECT id, verified_at, verified_by FROM memories WHERE mind_id = ? AND key = ?').get(mindId, data.key) as any;
+    const { rows } = await pool.query(
+      'SELECT id, verified_at, verified_by FROM memories WHERE mind_id = $1 AND key = $2',
+      [mindId, data.key]
+    );
+    const existing = rows[0];
     if (existing) {
-      db.prepare(`UPDATE memories SET category = ?, content = ?, tags = ?, priority = ?, updated_at = ?, expires_at = ?, source = ?, confidence = ? WHERE id = ?`)
-        .run(data.category, data.content, tags, priority, now, expires, source, confidence, existing.id);
+      await pool.query(
+        `UPDATE memories SET category = $1, content = $2, tags = $3::jsonb, priority = $4, updated_at = $5, expires_at = $6, source = $7, confidence = $8 WHERE id = $9`,
+        [data.category, data.content, tags, priority, now, expires, source, confidence, existing.id]
+      );
       return { id: existing.id, updated: true };
     }
   }
 
-  db.prepare(`INSERT INTO memories (id, mind_id, category, key, content, tags, priority, created_at, updated_at, expires_at, source, confidence, verified_at, verified_by)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)`)
-    .run(id, mindId, data.category, data.key || null, data.content, tags, priority, now, now, expires, source, confidence);
+  await pool.query(
+    `INSERT INTO memories (id, mind_id, category, key, content, tags, priority, created_at, updated_at, expires_at, source, confidence, verified_at, verified_by)
+     VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10, $11, $12, NULL, NULL)`,
+    [id, mindId, data.category, data.key || null, data.content, tags, priority, now, now, expires, source, confidence]
+  );
   return { id, updated: false };
 }
 
-export function listMemories(mindId: string, opts?: {
+export async function listMemories(mindId: string, opts?: {
   category?: string;
   tag?: string;
   limit?: number;
   offset?: number;
 }) {
-  let sql = 'SELECT * FROM memories WHERE mind_id = ?';
+  let sql = 'SELECT * FROM memories WHERE mind_id = $1';
   const params: any[] = [mindId];
+  let paramIdx = 2;
 
   if (opts?.category) {
-    sql += ' AND category = ?';
+    sql += ` AND category = $${paramIdx++}`;
     params.push(opts.category);
   }
   if (opts?.tag) {
-    sql += ' AND tags LIKE ?';
-    // Escape double-quotes inside the tag to prevent JSON injection
-    const safeTag = opts.tag.replace(/"/g, '""');
-    params.push(`%"${safeTag}"%`);
+    // JSONB containment: tags @> '["tag"]'::jsonb — more precise than LIKE
+    sql += ` AND tags @> $${paramIdx}::jsonb`;
+    params.push(JSON.stringify([opts.tag]));
+    paramIdx++;
   }
 
   const priorityOrder = `CASE priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 WHEN 'low' THEN 3 END`;
@@ -597,35 +428,29 @@ export function listMemories(mindId: string, opts?: {
 
   const limit = opts?.limit || 500;
   const offset = opts?.offset || 0;
-  sql += ` LIMIT ? OFFSET ?`;
+  sql += ` LIMIT $${paramIdx++} OFFSET $${paramIdx++}`;
   params.push(limit, offset);
 
-  const rows = db.prepare(sql).all(...params) as any[];
-  return rows.map(r => ({
-    ...r,
-    tags: JSON.parse(r.tags || '[]'),
-  }));
+  const { rows } = await pool.query(sql, params);
+  // tags is JSONB — pg auto-parses to a JS array. Normalise null to [].
+  return rows.map(r => ({ ...r, tags: r.tags ?? [] }));
 }
 
-export function searchMemories(mindId: string, query: string, limit: number = 50) {
-  // Sanitize FTS5 query: wrap in double-quotes for phrase search, escape inner quotes
-  // This prevents FTS5 operator injection (AND, OR, NOT, NEAR, *, etc.)
-  const safeQuery = '"' + query.replace(/"/g, '""') + '"';
-  const rows = db.prepare(`
-    SELECT m.* FROM memories m
-    JOIN memories_fts f ON m.rowid = f.rowid
-    WHERE m.mind_id = ? AND memories_fts MATCH ?
-    ORDER BY rank
-    LIMIT ?
-  `).all(mindId, safeQuery, limit) as any[];
-
-  return rows.map(r => ({
-    ...r,
-    tags: JSON.parse(r.tags || '[]'),
-  }));
+export async function searchMemories(mindId: string, query: string, limit: number = 50) {
+  // Use plainto_tsquery for safe handling of user input (auto-ANDs words,
+  // no special operator syntax required). This replaces the old FTS5
+  // phrase-search via double-quoted MATCH.
+  const { rows } = await pool.query(
+    `SELECT m.* FROM memories m
+     WHERE m.mind_id = $1 AND m.search_vector @@ plainto_tsquery('english', $2)
+     ORDER BY ts_rank(m.search_vector, plainto_tsquery('english', $2)) DESC
+     LIMIT $3`,
+    [mindId, query, limit]
+  );
+  return rows.map(r => ({ ...r, tags: r.tags ?? [] }));
 }
 
-export function updateMemory(mindId: string, memoryId: string, data: {
+export async function updateMemory(mindId: string, memoryId: string, data: {
   category?: string;
   content?: string;
   tags?: string[];
@@ -634,13 +459,16 @@ export function updateMemory(mindId: string, memoryId: string, data: {
   source?: string;
   confidence?: number;
 }) {
-  const existing = db.prepare('SELECT * FROM memories WHERE id = ? AND mind_id = ?').get(memoryId, mindId) as any;
+  const { rows } = await pool.query('SELECT * FROM memories WHERE id = $1 AND mind_id = $2', [memoryId, mindId]);
+  const existing = rows[0];
   if (!existing) return null;
 
   const now = Math.floor(Date.now() / 1000);
   const category = data.category || existing.category;
   const content = data.content !== undefined ? data.content : existing.content;
-  const tags = data.tags ? JSON.stringify(data.tags) : existing.tags;
+  // existing.tags is already a JS array (JSONB auto-parsed by pg)
+  const tagsArr = data.tags ?? existing.tags;
+  const tagsJson = JSON.stringify(tagsArr);
   const priority = data.priority || existing.priority;
   const expires = data.expires_at !== undefined ? data.expires_at : existing.expires_at;
   const source = (data.source && VALID_SOURCES.includes(data.source)) ? data.source : existing.source;
@@ -651,31 +479,33 @@ export function updateMemory(mindId: string, memoryId: string, data: {
     confidence = existing.confidence;
   }
 
-  db.prepare('UPDATE memories SET category = ?, content = ?, tags = ?, priority = ?, updated_at = ?, expires_at = ?, source = ?, confidence = ? WHERE id = ?')
-    .run(category, content, tags, priority, now, expires, source, confidence, memoryId);
+  await pool.query(
+    'UPDATE memories SET category = $1, content = $2, tags = $3::jsonb, priority = $4, updated_at = $5, expires_at = $6, source = $7, confidence = $8 WHERE id = $9',
+    [category, content, tagsJson, priority, now, expires, source, confidence, memoryId]
+  );
 
   return { id: memoryId, updated: true };
 }
 
-export function deleteMemory(mindId: string, memoryId: string) {
-  const result = db.prepare('DELETE FROM memories WHERE id = ? AND mind_id = ?').run(memoryId, mindId);
-  return result.changes > 0;
+export async function deleteMemory(mindId: string, memoryId: string) {
+  const result = await pool.query('DELETE FROM memories WHERE id = $1 AND mind_id = $2', [memoryId, mindId]);
+  return (result.rowCount ?? 0) > 0;
 }
 
-export function getStats(mindId: string) {
-  const total = db.prepare('SELECT COUNT(*) as count FROM memories WHERE mind_id = ?').get(mindId) as any;
-  const byCategory = db.prepare('SELECT category, COUNT(*) as count FROM memories WHERE mind_id = ? GROUP BY category').all(mindId) as any[];
-  const byPriority = db.prepare('SELECT priority, COUNT(*) as count FROM memories WHERE mind_id = ? GROUP BY priority').all(mindId) as any[];
-  const bySource = db.prepare('SELECT source, COUNT(*) as count FROM memories WHERE mind_id = ? GROUP BY source').all(mindId) as any[];
-  const verified = db.prepare('SELECT COUNT(*) as count FROM memories WHERE mind_id = ? AND verified_at IS NOT NULL').get(mindId) as any;
-  const unverified = db.prepare('SELECT COUNT(*) as count FROM memories WHERE mind_id = ? AND verified_at IS NULL').get(mindId) as any;
+export async function getStats(mindId: string) {
+  const totalRes = await pool.query('SELECT COUNT(*) as count FROM memories WHERE mind_id = $1', [mindId]);
+  const byCategoryRes = await pool.query('SELECT category, COUNT(*) as count FROM memories WHERE mind_id = $1 GROUP BY category', [mindId]);
+  const byPriorityRes = await pool.query('SELECT priority, COUNT(*) as count FROM memories WHERE mind_id = $1 GROUP BY priority', [mindId]);
+  const bySourceRes = await pool.query('SELECT source, COUNT(*) as count FROM memories WHERE mind_id = $1 GROUP BY source', [mindId]);
+  const verifiedRes = await pool.query('SELECT COUNT(*) as count FROM memories WHERE mind_id = $1 AND verified_at IS NOT NULL', [mindId]);
+  const unverifiedRes = await pool.query('SELECT COUNT(*) as count FROM memories WHERE mind_id = $1 AND verified_at IS NULL', [mindId]);
   return {
-    total: total.count,
-    categories: Object.fromEntries(byCategory.map(r => [r.category, r.count])),
-    priorities: Object.fromEntries(byPriority.map(r => [r.priority, r.count])),
-    sources: Object.fromEntries(bySource.map(r => [r.source, r.count])),
-    verified: verified.count,
-    unverified: unverified.count,
+    total: totalRes.rows[0].count,
+    categories: Object.fromEntries(byCategoryRes.rows.map(r => [r.category, r.count])),
+    priorities: Object.fromEntries(byPriorityRes.rows.map(r => [r.priority, r.count])),
+    sources: Object.fromEntries(bySourceRes.rows.map(r => [r.source, r.count])),
+    verified: verifiedRes.rows[0].count,
+    unverified: unverifiedRes.rows[0].count,
   };
 }
 
@@ -685,12 +515,13 @@ export function getStats(mindId: string) {
  * Mark a memory as human-verified. Sets verified_at = now, verified_by = userId,
  * bumps confidence to 1.0 (ground truth). Returns null if memory not found.
  */
-export function verifyMemory(mindId: string, memoryId: string, userId: string) {
-  const existing = db.prepare('SELECT id FROM memories WHERE id = ? AND mind_id = ?').get(memoryId, mindId) as any;
+export async function verifyMemory(mindId: string, memoryId: string, userId: string) {
+  const { rows } = await pool.query('SELECT id FROM memories WHERE id = $1 AND mind_id = $2', [memoryId, mindId]);
+  const existing = rows[0];
   if (!existing) return null;
   const now = Math.floor(Date.now() / 1000);
-  db.prepare('UPDATE memories SET verified_at = ?, verified_by = ?, confidence = 1.0, updated_at = ? WHERE id = ?')
-    .run(now, userId, now, memoryId);
+  await pool.query('UPDATE memories SET verified_at = $1, verified_by = $2, confidence = 1.0, updated_at = $3 WHERE id = $4',
+    [now, userId, now, memoryId]);
   return { id: memoryId, verified_at: now, verified_by: userId };
 }
 
@@ -699,12 +530,13 @@ export function verifyMemory(mindId: string, memoryId: string, userId: string) {
  * Confidence is preserved (not reset) — the human merely retracts their
  * explicit confirmation, they don't downgrade the source-based confidence.
  */
-export function unverifyMemory(mindId: string, memoryId: string) {
-  const existing = db.prepare('SELECT id FROM memories WHERE id = ? AND mind_id = ?').get(memoryId, mindId) as any;
+export async function unverifyMemory(mindId: string, memoryId: string) {
+  const { rows } = await pool.query('SELECT id FROM memories WHERE id = $1 AND mind_id = $2', [memoryId, mindId]);
+  const existing = rows[0];
   if (!existing) return null;
   const now = Math.floor(Date.now() / 1000);
-  db.prepare('UPDATE memories SET verified_at = NULL, verified_by = NULL, updated_at = ? WHERE id = ?')
-    .run(now, memoryId);
+  await pool.query('UPDATE memories SET verified_at = NULL, verified_by = NULL, updated_at = $1 WHERE id = $2',
+    [now, memoryId]);
   return { id: memoryId, unverified_at: now };
 }
 
@@ -713,27 +545,29 @@ export function unverifyMemory(mindId: string, memoryId: string) {
  * This is the human's "review queue" — things the agent stored that
  * haven't been confirmed yet.
  */
-export function getUnverifiedMemories(mindId: string, limit: number = 100) {
-  const rows = db.prepare(`
-    SELECT * FROM memories WHERE mind_id = ? AND verified_at IS NULL
-    ORDER BY updated_at DESC LIMIT ?
-  `).all(mindId, limit) as any[];
-  return rows.map(r => ({ ...r, tags: JSON.parse(r.tags || '[]') }));
+export async function getUnverifiedMemories(mindId: string, limit: number = 100) {
+  const { rows } = await pool.query(
+    `SELECT * FROM memories WHERE mind_id = $1 AND verified_at IS NULL
+     ORDER BY updated_at DESC LIMIT $2`,
+    [mindId, limit]
+  );
+  return rows.map(r => ({ ...r, tags: r.tags ?? [] }));
 }
 
 // === Contradiction detection ===
 // A basic heuristic: find memories that share the same `key` but were
 // updated very differently within the last 24h. This is intentionally
 // conservative — it surfaces candidates, not verdicts. The human decides.
-export function getContradictions(mindId: string, withinSeconds: number = 86400) {
+export async function getContradictions(mindId: string, withinSeconds: number = 86400) {
   const now = Math.floor(Date.now() / 1000);
   const since = now - withinSeconds;
   // Find keys that have been updated multiple times recently.
-  const dupKeys = db.prepare(`
-    SELECT key FROM memories
-    WHERE mind_id = ? AND key IS NOT NULL AND updated_at > ?
-    GROUP BY key HAVING COUNT(*) > 1
-  `).all(mindId, since) as any[];
+  const { rows: dupKeys } = await pool.query(
+    `SELECT key FROM memories
+     WHERE mind_id = $1 AND key IS NOT NULL AND updated_at > $2
+     GROUP BY key HAVING COUNT(*) > 1`,
+    [mindId, since]
+  );
   if (dupKeys.length === 0) return [];
 
   // For each duplicated key, check whether the contents actually differ.
@@ -743,10 +577,11 @@ export function getContradictions(mindId: string, withinSeconds: number = 86400)
   // where agent stored similar facts under slightly different keys.)
   const contradictions: any[] = [];
   for (const { key } of dupKeys) {
-    const variants = db.prepare(`
-      SELECT * FROM memories WHERE mind_id = ? AND key = ?
-      ORDER BY updated_at DESC
-    `).all(mindId, key) as any[];
+    const { rows: variants } = await pool.query(
+      `SELECT * FROM memories WHERE mind_id = $1 AND key = $2
+       ORDER BY updated_at DESC`,
+      [mindId, key]
+    );
     if (variants.length > 1) {
       const contents = new Set(variants.map(v => v.content.trim()));
       if (contents.size > 1) {
@@ -771,7 +606,7 @@ export function getContradictions(mindId: string, withinSeconds: number = 86400)
  * transparency feature, not a critical path. If it fails, the actual
  * operation should still succeed.
  */
-export function writeAudit(mindId: string, entry: {
+export async function writeAudit(mindId: string, entry: {
   action: string;
   target_id?: string | null;
   target_type?: string;
@@ -783,9 +618,10 @@ export function writeAudit(mindId: string, entry: {
   try {
     const now = Math.floor(Date.now() / 1000);
     const details = JSON.stringify(entry.details ?? {});
-    db.prepare(`INSERT INTO audit_log (mind_id, action, target_id, target_type, details, ip, user_agent, actor, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(
+    await pool.query(
+      `INSERT INTO audit_log (mind_id, action, target_id, target_type, details, ip, user_agent, actor, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [
         mindId,
         entry.action,
         entry.target_id ?? null,
@@ -795,42 +631,47 @@ export function writeAudit(mindId: string, entry: {
         entry.user_agent ?? null,
         entry.actor ?? 'unknown',
         now,
-      );
+      ]
+    );
   } catch (e) {
     // Never let audit logging break the actual operation.
     console.error('[audit] writeAudit failed:', e);
   }
 }
 
-export function getAuditLog(mindId: string, limit: number = 100, action?: string) {
-  let sql = 'SELECT * FROM audit_log WHERE mind_id = ?';
+export async function getAuditLog(mindId: string, limit: number = 100, action?: string) {
+  let sql = 'SELECT * FROM audit_log WHERE mind_id = $1';
   const params: any[] = [mindId];
+  let paramIdx = 2;
   if (action) {
-    sql += ' AND action = ?';
+    sql += ` AND action = $${paramIdx++}`;
     params.push(action);
   }
-  sql += ' ORDER BY created_at DESC LIMIT ?';
+  sql += ` ORDER BY created_at DESC LIMIT $${paramIdx++}`;
   params.push(limit);
-  const rows = db.prepare(sql).all(...params) as any[];
+  const { rows } = await pool.query(sql, params);
   return rows.map(r => ({
     ...r,
-    details: (() => { try { return JSON.parse(r.details || '{}'); } catch { return {}; } })(),
+    // details is TEXT (not JSONB) — parse the JSON string. Guard against
+    // malformed or null values.
+    details: (() => { try { return typeof r.details === 'string' ? JSON.parse(r.details) : (r.details ?? {}); } catch { return {}; } })(),
   }));
 }
 
 // === Related memories (tag-based associations) ===
-export function getRelatedMemories(mindId: string, memoryId: string, limit: number = 20) {
+export async function getRelatedMemories(mindId: string, memoryId: string, limit: number = 20) {
   // Get the source memory's tags
-  const source = db.prepare('SELECT * FROM memories WHERE id = ? AND mind_id = ?').get(memoryId, mindId) as any;
+  const { rows: sourceRows } = await pool.query('SELECT * FROM memories WHERE id = $1 AND mind_id = $2', [memoryId, mindId]);
+  const source = sourceRows[0];
   if (!source) return [];
-  const tags = JSON.parse(source.tags || '[]') as string[];
+  const tags = (source.tags ?? []) as string[];
   if (tags.length === 0) return [];
 
   // Find memories that share at least one tag (excluding self)
-  const allMemories = db.prepare('SELECT * FROM memories WHERE mind_id = ? AND id != ?').all(mindId, memoryId) as any[];
+  const { rows: allMemories } = await pool.query('SELECT * FROM memories WHERE mind_id = $1 AND id != $2', [mindId, memoryId]);
   const related = allMemories
     .map(m => {
-      const mTags = JSON.parse(m.tags || '[]') as string[];
+      const mTags = (m.tags ?? []) as string[];
       const sharedTags = mTags.filter(t => tags.includes(t));
       return { ...m, tags: mTags, sharedTags, relevance: sharedTags.length };
     })
@@ -841,11 +682,11 @@ export function getRelatedMemories(mindId: string, memoryId: string, limit: numb
   return related;
 }
 
-export function syncMemories(mindId: string, memories: any[]) {
+export async function syncMemories(mindId: string, memories: any[]) {
   let stored = 0;
   let updated = 0;
   for (const m of memories) {
-    const result = storeMemory(mindId, m);
+    const result = await storeMemory(mindId, m);
     if (result.updated) updated++;
     else stored++;
   }
@@ -853,8 +694,8 @@ export function syncMemories(mindId: string, memories: any[]) {
 }
 
 // === Recall as LLM-optimized prompt text ===
-export function recallAsPrompt(mindId: string, mindName: string): string {
-  const memories = listMemories(mindId, { limit: 1000 });
+export async function recallAsPrompt(mindId: string, mindName: string): Promise<string> {
+  const memories = await listMemories(mindId, { limit: 1000 });
   if (memories.length === 0) {
     return `🧠 YOUR MEMORY IS EMPTY\n\nYou have no stored memories yet.\nUse POST /memory to store what you learn.\nCategories: identity, preference, fact, project, skill, mistake, context, note\nPriorities: critical, high, normal, low\nSources: user, agent, tool, system (default: agent)\n`;
   }
@@ -904,119 +745,132 @@ export function recallAsPrompt(mindId: string, mindName: string): string {
   return lines.join('\n');
 }
 
-export function getGlobalStats() {
-  const users = db.prepare('SELECT COUNT(*) as count FROM users').get() as any;
-  const minds = db.prepare('SELECT COUNT(*) as count FROM minds').get() as any;
-  const memories = db.prepare('SELECT COUNT(*) as count FROM memories').get() as any;
-  return { users: users.count, minds: minds.count, memories: memories.count };
+export async function getGlobalStats() {
+  const usersRes = await pool.query('SELECT COUNT(*) as count FROM users');
+  const mindsRes = await pool.query('SELECT COUNT(*) as count FROM minds');
+  const memoriesRes = await pool.query('SELECT COUNT(*) as count FROM memories');
+  return { users: usersRes.rows[0].count, minds: mindsRes.rows[0].count, memories: memoriesRes.rows[0].count };
 }
 
 // === Chat operations ===
-export function sendChatMessage(userId: string, content: string, role: string = 'human', replyToId?: number) {
+export async function sendChatMessage(userId: string, content: string, role: string = 'human', replyToId?: number) {
   const now = Math.floor(Date.now() / 1000);
-  const result = db.prepare(
-    'INSERT INTO chat_messages (user_id, role, content, created_at, reply_to_id) VALUES (?, ?, ?, ?, ?)'
-  ).run(userId, role, content, now, replyToId || null);
-  return { id: result.lastInsertRowid, role, content, created_at: now, reply_to_id: replyToId || null };
+  const { rows } = await pool.query(
+    'INSERT INTO chat_messages (user_id, role, content, created_at, reply_to_id) VALUES ($1, $2, $3, $4, $5) RETURNING id',
+    [userId, role, content, now, replyToId || null]
+  );
+  return { id: rows[0].id, role, content, created_at: now, reply_to_id: replyToId || null };
 }
 
-export function pollChatMessages(userId: string, role: string, sinceId: number = 0) {
+export async function pollChatMessages(userId: string, role: string, sinceId: number = 0) {
   // Get unread messages for the given role (e.g. agent polls for 'human' messages)
-  const messages = db.prepare(
-    `SELECT * FROM chat_messages WHERE user_id = ? AND role = ? AND id > ? AND read_at IS NULL ORDER BY created_at ASC`
-  ).all(userId, role, sinceId) as any[];
+  const { rows: messages } = await pool.query(
+    `SELECT * FROM chat_messages WHERE user_id = $1 AND role = $2 AND id > $3 AND read_at IS NULL ORDER BY created_at ASC`,
+    [userId, role, sinceId]
+  );
 
   // Mark as read
   if (messages.length > 0) {
     const ids = messages.map(m => m.id);
-    const placeholders = ids.map(() => '?').join(',');
-    db.prepare(`UPDATE chat_messages SET read_at = ? WHERE id IN (${placeholders})`)
-      .run(Math.floor(Date.now() / 1000), ...ids);
+    // Build numbered placeholders for the IN clause: $2, $3, $4, ...
+    const placeholders = ids.map((_, i) => `$${i + 2}`).join(',');
+    await pool.query(
+      `UPDATE chat_messages SET read_at = $1 WHERE id IN (${placeholders})`,
+      [Math.floor(Date.now() / 1000), ...ids]
+    );
   }
 
   return messages;
 }
 
-export function getChatHistory(userId: string, limit: number = 100, sinceId: number = 0) {
-  const messages = db.prepare(
+export async function getChatHistory(userId: string, limit: number = 100, sinceId: number = 0) {
+  const { rows: messages } = await pool.query(
     `SELECT m.*, q.content as quoted_content, q.role as quoted_role
      FROM chat_messages m
      LEFT JOIN chat_messages q ON m.reply_to_id = q.id
-     WHERE m.user_id = ? AND m.id > ?
-     ORDER BY m.created_at DESC LIMIT ?`
-  ).all(userId, sinceId, limit) as any[];
+     WHERE m.user_id = $1 AND m.id > $2
+     ORDER BY m.created_at DESC LIMIT $3`,
+    [userId, sinceId, limit]
+  );
   return messages.reverse(); // oldest first
 }
 
-export function searchChatMessages(userId: string, query: string, limit: number = 50) {
+export async function searchChatMessages(userId: string, query: string, limit: number = 50) {
   // Escape LIKE wildcards (%) and underscore (_) to prevent pattern injection
   const safeQuery = query.replace(/%/g, '\\%').replace(/_/g, '\\_');
-  const messages = db.prepare(
-    `SELECT * FROM chat_messages WHERE user_id = ? AND content LIKE ? ESCAPE '\\' ORDER BY created_at DESC LIMIT ?`
-  ).all(userId, `%${safeQuery}%`, limit) as any[];
+  const { rows: messages } = await pool.query(
+    `SELECT * FROM chat_messages WHERE user_id = $1 AND content LIKE $2 ESCAPE '\\' ORDER BY created_at DESC LIMIT $3`,
+    [userId, `%${safeQuery}%`, limit]
+  );
   return messages.reverse();
 }
 
-export function getUnreadCount(userId: string, role: string) {
-  const row = db.prepare(
-    'SELECT COUNT(*) as count FROM chat_messages WHERE user_id = ? AND role = ? AND read_at IS NULL'
-  ).get(userId, role) as any;
-  return row.count;
+export async function getUnreadCount(userId: string, role: string) {
+  const { rows } = await pool.query(
+    'SELECT COUNT(*) as count FROM chat_messages WHERE user_id = $1 AND role = $2 AND read_at IS NULL',
+    [userId, role]
+  );
+  return rows[0].count;
 }
 
 // === Password management ===
-export function changePassword(userId: string, oldPassword: string, newPassword: string): boolean {
-  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(userId) as any;
+export async function changePassword(userId: string, oldPassword: string, newPassword: string): Promise<boolean> {
+  const { rows } = await pool.query('SELECT * FROM users WHERE id = $1', [userId]);
+  const user = rows[0];
   if (!user) return false;
   if (!bcrypt.compareSync(oldPassword, user.password_hash)) return false;
   const hash = bcrypt.hashSync(newPassword, 10);
-  db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hash, userId);
+  await pool.query('UPDATE users SET password_hash = $1 WHERE id = $2', [hash, userId]);
   return true;
 }
 
-export function createPasswordReset(email: string): string | null {
-  const user = db.prepare('SELECT * FROM users WHERE email = ?').get(email.toLowerCase()) as any;
+export async function createPasswordReset(email: string): Promise<string | null> {
+  const { rows } = await pool.query('SELECT * FROM users WHERE email = $1', [email.toLowerCase()]);
+  const user = rows[0];
   if (!user) return null;
   const token = randomUUID() + randomUUID().replace(/-/g, '');
   const now = Math.floor(Date.now() / 1000);
   const expires = now + 3600; // 1 hour
-  db.prepare('INSERT INTO password_resets (user_id, token, created_at, expires_at) VALUES (?, ?, ?, ?)')
-    .run(user.id, token, now, expires);
+  await pool.query('INSERT INTO password_resets (user_id, token, created_at, expires_at) VALUES ($1, $2, $3, $4)',
+    [user.id, token, now, expires]);
   return token;
 }
 
-export function verifyPasswordReset(token: string): { userId: string; email: string } | null {
-  const row = db.prepare(`
-    SELECT pr.user_id, u.email FROM password_resets pr
-    JOIN users u ON pr.user_id = u.id
-    WHERE pr.token = ? AND pr.used_at IS NULL AND pr.expires_at > ?
-  `).get(token, Math.floor(Date.now() / 1000)) as any;
+export async function verifyPasswordReset(token: string): Promise<{ userId: string; email: string } | null> {
+  const { rows } = await pool.query(
+    `SELECT pr.user_id, u.email FROM password_resets pr
+     JOIN users u ON pr.user_id = u.id
+     WHERE pr.token = $1 AND pr.used_at IS NULL AND pr.expires_at > $2`,
+    [token, Math.floor(Date.now() / 1000)]
+  );
+  const row = rows[0];
   if (!row) return null;
   return { userId: row.user_id, email: row.email };
 }
 
-export function usePasswordReset(token: string, newPassword: string): boolean {
-  const reset = verifyPasswordReset(token);
+export async function usePasswordReset(token: string, newPassword: string): Promise<boolean> {
+  const reset = await verifyPasswordReset(token);
   if (!reset) return false;
   const hash = bcrypt.hashSync(newPassword, 10);
-  db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hash, reset.userId);
-  db.prepare('UPDATE password_resets SET used_at = ? WHERE token = ?').run(Math.floor(Date.now() / 1000), token);
+  await pool.query('UPDATE users SET password_hash = $1 WHERE id = $2', [hash, reset.userId]);
+  await pool.query('UPDATE password_resets SET used_at = $1 WHERE token = $2', [Math.floor(Date.now() / 1000), token]);
   return true;
 }
 
-export function getUserById(userId: string) {
-  const row = db.prepare('SELECT id, email, display_name, created_at FROM users WHERE id = ?').get(userId) as any;
-  return row;
+export async function getUserById(userId: string) {
+  const { rows } = await pool.query('SELECT id, email, display_name, created_at FROM users WHERE id = $1', [userId]);
+  return rows[0] || null;
 }
 
 // === Admin: list all users ===
-export function listAllUsers() {
-  return db.prepare(`
-    SELECT u.id, u.email, u.display_name, u.created_at, u.is_admin, u.disabled,
+export async function listAllUsers() {
+  const { rows } = await pool.query(
+    `SELECT u.id, u.email, u.display_name, u.created_at, u.is_admin, u.disabled,
       (SELECT COUNT(*) FROM minds WHERE user_id = u.id) as mind_count,
       (SELECT COUNT(*) FROM memories m JOIN minds mi ON m.mind_id = mi.id WHERE mi.user_id = u.id) as memory_count
-    FROM users u ORDER BY u.created_at ASC
-  `).all() as any[];
+     FROM users u ORDER BY u.created_at ASC`
+  );
+  return rows;
 }
 
 // ============================================================================
@@ -1032,8 +886,9 @@ export function listAllUsers() {
  * Returns true if the given user has is_admin = 1.
  * Returns false for unknown users (defensive — never grant admin by default).
  */
-export function isAdmin(userId: string): boolean {
-  const row = db.prepare('SELECT is_admin FROM users WHERE id = ?').get(userId) as { is_admin: number } | undefined;
+export async function isAdmin(userId: string): Promise<boolean> {
+  const { rows } = await pool.query('SELECT is_admin FROM users WHERE id = $1', [userId]);
+  const row = rows[0];
   return !!row && row.is_admin === 1;
 }
 
@@ -1043,16 +898,17 @@ export function isAdmin(userId: string): boolean {
  * does not exist. Kept separate from getUserById() so the banner code can
  * tell "no such user" apart from "user exists but has no display name".
  */
-export function getUserBannerInfo(userId: string): {
+export async function getUserBannerInfo(userId: string): Promise<{
   email: string;
   display_name: string | null;
   is_admin: number;
   disabled: number;
-} | null {
-  const row = db.prepare(
-    'SELECT email, display_name, is_admin, disabled FROM users WHERE id = ?'
-  ).get(userId) as { email: string; display_name: string | null; is_admin: number; disabled: number } | undefined;
-  return row ?? null;
+} | null> {
+  const { rows } = await pool.query(
+    'SELECT email, display_name, is_admin, disabled FROM users WHERE id = $1',
+    [userId]
+  );
+  return rows[0] ?? null;
 }
 
 /**
@@ -1060,9 +916,9 @@ export function getUserBannerInfo(userId: string): {
  * in admin/routes.ts (it checks isUserDisabled() after verifyToken()).
  * Returns true if the row was updated, false if the user was not found.
  */
-export function setUserDisabled(userId: string, disabled: boolean): boolean {
-  const result = db.prepare('UPDATE users SET disabled = ? WHERE id = ?').run(disabled ? 1 : 0, userId);
-  return result.changes > 0;
+export async function setUserDisabled(userId: string, disabled: boolean): Promise<boolean> {
+  const result = await pool.query('UPDATE users SET disabled = $1 WHERE id = $2', [disabled ? 1 : 0, userId]);
+  return (result.rowCount ?? 0) > 0;
 }
 
 /**
@@ -1070,15 +926,16 @@ export function setUserDisabled(userId: string, disabled: boolean): boolean {
  * Returns true for unknown users too — better safe than sorry: an unknown
  * user should never be allowed through auth.
  */
-export function isUserDisabled(userId: string): boolean {
-  const row = db.prepare('SELECT disabled FROM users WHERE id = ?').get(userId) as { disabled: number } | undefined;
+export async function isUserDisabled(userId: string): Promise<boolean> {
+  const { rows } = await pool.query('SELECT disabled FROM users WHERE id = $1', [userId]);
+  const row = rows[0];
   if (!row) return true; // unknown user → treat as disabled (deny by default)
   return row.disabled === 1;
 }
 
 /**
  * Permanently delete a user and all their data. Relies on the cascading
- * FK constraints declared in schema.sql (ON DELETE CASCADE on minds,
+ * FK constraints declared in schema-postgres.sql (ON DELETE CASCADE on minds,
  * chat_messages, push_subscriptions, password_resets, agent_scripts,
  * computer_install_codes, computers, computer_commands). The minds →
  * memories cascade handles memory cleanup.
@@ -1087,11 +944,11 @@ export function isUserDisabled(userId: string): boolean {
  *
  * Safety: this is irreversible. The admin UI must confirm before calling.
  */
-export function deleteUserAdmin(userId: string): boolean {
+export async function deleteUserAdmin(userId: string): Promise<boolean> {
   // Guard against accidental self-deletion is enforced at the route layer
   // (an admin should not be able to delete their own account from the panel).
-  const result = db.prepare('DELETE FROM users WHERE id = ?').run(userId);
-  return result.changes > 0;
+  const result = await pool.query('DELETE FROM users WHERE id = $1', [userId]);
+  return (result.rowCount ?? 0) > 0;
 }
 
 /**
@@ -1101,13 +958,14 @@ export function deleteUserAdmin(userId: string): boolean {
  *
  * Throws if the email is already taken (UNIQUE constraint on users.email).
  */
-export function createUserAdmin(email: string, password: string, displayName?: string, isAdminFlag: boolean = false) {
+export async function createUserAdmin(email: string, password: string, displayName?: string, isAdminFlag: boolean = false) {
   const id = randomUUID();
   const hash = bcrypt.hashSync(password, 10);
   const now = Math.floor(Date.now() / 1000);
-  db.prepare(
-    'INSERT INTO users (id, email, password_hash, display_name, created_at, is_admin, disabled) VALUES (?, ?, ?, ?, ?, ?, 0)'
-  ).run(id, email.toLowerCase(), hash, displayName || null, now, isAdminFlag ? 1 : 0);
+  await pool.query(
+    'INSERT INTO users (id, email, password_hash, display_name, created_at, is_admin, disabled) VALUES ($1, $2, $3, $4, $5, $6, 0)',
+    [id, email.toLowerCase(), hash, displayName || null, now, isAdminFlag ? 1 : 0]
+  );
   return { id, email: email.toLowerCase(), display_name: displayName || null, is_admin: isAdminFlag ? 1 : 0 };
 }
 
@@ -1123,15 +981,17 @@ export function createUserAdmin(email: string, password: string, displayName?: s
  *
  * Returns null if the mind does not exist.
  */
-export function exportMind(mindId: string): { mind: any; memories: any[] } | null {
-  const mind = db.prepare(
-    'SELECT id, user_id, name, description, created_at, last_access FROM minds WHERE id = ?'
-  ).get(mindId) as any;
+export async function exportMind(mindId: string): Promise<{ mind: any; memories: any[] } | null> {
+  const { rows } = await pool.query(
+    'SELECT id, user_id, name, description, created_at, last_access FROM minds WHERE id = $1',
+    [mindId]
+  );
+  const mind = rows[0];
   if (!mind) return null;
 
   // Reuse listMemories() so we get the same tag-parsing + priority sort
   // that the rest of the codebase uses.
-  const memories = listMemories(mindId, { limit: 100000 }).map(m => ({
+  const memories = (await listMemories(mindId, { limit: 100000 })).map(m => ({
     category: m.category,
     key: m.key,
     content: m.content,
@@ -1157,20 +1017,20 @@ export function exportMind(mindId: string): { mind: any; memories: any[] } | nul
  *
  * Returns the new mind record and the count of imported memories.
  */
-export function importMind(userId: string, data: {
+export async function importMind(userId: string, data: {
   name: string;
   description?: string;
   memories: any[];
-}): { mind: any; imported: number } {
+}): Promise<{ mind: any; imported: number }> {
   // createMind() also creates a welcome memory. We keep it — the welcome
   // memory is meant to be the first thing an LLM reads, and it's harmless
   // if it sits alongside imported memories. (If the admin wants a clean
   // import without the welcome, they can delete it from the UI afterwards.)
-  const mind = createMind(userId, data.name, data.description);
+  const mind = await createMind(userId, data.name, data.description);
   let imported = 0;
   for (const m of data.memories || []) {
     try {
-      storeMemory(mind.id, {
+      await storeMemory(mind.id, {
         category: m.category,
         key: m.key || undefined,
         content: m.content,
@@ -1200,12 +1060,12 @@ export function importMind(userId: string, data: {
  *
  * Returns counts of newly-stored and updated memories.
  */
-export function importIntoMind(mindId: string, memories: any[]): { imported: number; updated: number } {
+export async function importIntoMind(mindId: string, memories: any[]): Promise<{ imported: number; updated: number }> {
   let imported = 0;
   let updated = 0;
   for (const m of memories || []) {
     try {
-      const result = storeMemory(mindId, {
+      const result = await storeMemory(mindId, {
         category: m.category,
         key: m.key || undefined,
         content: m.content,
@@ -1228,14 +1088,16 @@ export function importIntoMind(mindId: string, memories: any[]): { imported: num
  * List all minds belonging to a specific user, with per-mind memory counts.
  * Used by the admin panel's user-detail and "all minds" views.
  */
-export function listMindsForUser(userId: string): any[] {
-  return db.prepare(`
-    SELECT m.id, m.user_id, m.name, m.description, m.mind_key, m.created_at, m.last_access,
+export async function listMindsForUser(userId: string): Promise<any[]> {
+  const { rows } = await pool.query(
+    `SELECT m.id, m.user_id, m.name, m.description, m.mind_key, m.created_at, m.last_access,
       (SELECT COUNT(*) FROM memories WHERE mind_id = m.id) as memory_count
-    FROM minds m
-    WHERE m.user_id = ?
-    ORDER BY m.created_at DESC
-  `).all(userId) as any[];
+     FROM minds m
+     WHERE m.user_id = $1
+     ORDER BY m.created_at DESC`,
+    [userId]
+  );
+  return rows;
 }
 
 /**
@@ -1243,13 +1105,15 @@ export function listMindsForUser(userId: string): any[] {
  * aggregate stats. Used by /admin/panel/minds/:id (mind detail view).
  * Returns null if the mind does not exist.
  */
-export function getMindDetails(mindId: string): { mind: any; memories: any[]; stats: any } | null {
-  const mind = db.prepare(
-    'SELECT id, user_id, name, description, mind_key, created_at, last_access FROM minds WHERE id = ?'
-  ).get(mindId) as any;
+export async function getMindDetails(mindId: string): Promise<{ mind: any; memories: any[]; stats: any } | null> {
+  const { rows } = await pool.query(
+    'SELECT id, user_id, name, description, mind_key, created_at, last_access FROM minds WHERE id = $1',
+    [mindId]
+  );
+  const mind = rows[0];
   if (!mind) return null;
-  const memories = listMemories(mindId, { limit: 100000 });
-  const stats = getStats(mindId);
+  const memories = await listMemories(mindId, { limit: 100000 });
+  const stats = await getStats(mindId);
   return { mind, memories, stats };
 }
 
@@ -1271,29 +1135,31 @@ function generateInstallCode(): string {
   return code;
 }
 
-export function createInstallCode(userId: string): { code: string; expires_at: number } {
+export async function createInstallCode(userId: string): Promise<{ code: string; expires_at: number }> {
   // Invalidate all unused codes for this user (only one valid at a time)
-  db.prepare('UPDATE computer_install_codes SET expires_at = ? WHERE user_id = ? AND used_at IS NULL')
-    .run(Math.floor(Date.now() / 1000), userId);
+  await pool.query('UPDATE computer_install_codes SET expires_at = $1 WHERE user_id = $2 AND used_at IS NULL',
+    [Math.floor(Date.now() / 1000), userId]);
 
   const code = generateInstallCode();
   const now = Math.floor(Date.now() / 1000);
   const expires = now + INSTALL_CODE_LIFETIME;
-  db.prepare('INSERT INTO computer_install_codes (user_id, code, created_at, expires_at) VALUES (?, ?, ?, ?)')
-    .run(userId, code, now, expires);
+  await pool.query('INSERT INTO computer_install_codes (user_id, code, created_at, expires_at) VALUES ($1, $2, $3, $4)',
+    [userId, code, now, expires]);
   return { code, expires_at: expires };
 }
 
-export function redeemInstallCode(code: string, computerInfo: {
+export async function redeemInstallCode(code: string, computerInfo: {
   name: string;
   platform: string;
   platform_release: string;
   python: string;
-}): { computer_id: string; computer_token: string; name: string } | null {
-  const row = db.prepare(`
-    SELECT * FROM computer_install_codes
-    WHERE code = ? AND used_at IS NULL AND expires_at > ?
-  `).get(code, Math.floor(Date.now() / 1000)) as any;
+}): Promise<{ computer_id: string; computer_token: string; name: string } | null> {
+  const { rows } = await pool.query(
+    `SELECT * FROM computer_install_codes
+     WHERE code = $1 AND used_at IS NULL AND expires_at > $2`,
+    [code, Math.floor(Date.now() / 1000)]
+  );
+  const row = rows[0];
   if (!row) return null;
 
   const computerId = randomUUID();
@@ -1301,73 +1167,79 @@ export function redeemInstallCode(code: string, computerInfo: {
   const now = Math.floor(Date.now() / 1000);
 
   // Create the computer record
-  db.prepare(`
-    INSERT INTO computers (id, user_id, name, platform, platform_release, python_version, computer_token, created_at, last_seen)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(computerId, row.user_id, computerInfo.name, computerInfo.platform,
-        computerInfo.platform_release, computerInfo.python, computerToken, now, now);
+  await pool.query(
+    `INSERT INTO computers (id, user_id, name, platform, platform_release, python_version, computer_token, created_at, last_seen)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+    [computerId, row.user_id, computerInfo.name, computerInfo.platform,
+      computerInfo.platform_release, computerInfo.python, computerToken, now, now]
+  );
 
   // Mark code as used
-  db.prepare('UPDATE computer_install_codes SET used_at = ?, computer_id = ? WHERE id = ?')
-    .run(now, computerId, row.id);
+  await pool.query('UPDATE computer_install_codes SET used_at = $1, computer_id = $2 WHERE id = $3',
+    [now, computerId, row.id]);
 
   return { computer_id: computerId, computer_token: computerToken, name: computerInfo.name };
 }
 
 // === Screen Remote Agent: computers ===
-export function getComputerByToken(token: string): any | null {
-  const computer = db.prepare('SELECT * FROM computers WHERE computer_token = ? AND disabled = 0').get(token) as any;
+export async function getComputerByToken(token: string): Promise<any | null> {
+  const { rows } = await pool.query('SELECT * FROM computers WHERE computer_token = $1 AND disabled = 0', [token]);
+  const computer = rows[0];
   if (!computer) return null;
   // Update last_seen
   const now = Math.floor(Date.now() / 1000);
-  db.prepare('UPDATE computers SET last_seen = ?, online = 1 WHERE id = ?').run(now, computer.id);
+  await pool.query('UPDATE computers SET last_seen = $1, online = 1 WHERE id = $2', [now, computer.id]);
   return computer;
 }
 
-export function listComputers(userId: string) {
+export async function listComputers(userId: string) {
   const now = Math.floor(Date.now() / 1000);
   // Mark as offline if last_seen > 90s ago
-  db.prepare('UPDATE computers SET online = 0 WHERE user_id = ? AND last_seen < ?')
-    .run(userId, now - 90);
+  await pool.query('UPDATE computers SET online = 0 WHERE user_id = $1 AND last_seen < $2',
+    [userId, now - 90]);
 
-  return db.prepare(`
-    SELECT id, name, platform, platform_release, python_version, created_at, last_seen, online, disabled
-    FROM computers WHERE user_id = ?
-    ORDER BY created_at DESC
-  `).all(userId) as any[];
+  const { rows } = await pool.query(
+    `SELECT id, name, platform, platform_release, python_version, created_at, last_seen, online, disabled
+     FROM computers WHERE user_id = $1
+     ORDER BY created_at DESC`,
+    [userId]
+  );
+  return rows;
 }
 
-export function getComputer(userId: string, computerId: string) {
-  return db.prepare('SELECT * FROM computers WHERE id = ? AND user_id = ?').get(computerId, userId) as any;
+export async function getComputer(userId: string, computerId: string) {
+  const { rows } = await pool.query('SELECT * FROM computers WHERE id = $1 AND user_id = $2', [computerId, userId]);
+  return rows[0] || null;
 }
 
-export function deleteComputer(userId: string, computerId: string): boolean {
-  const result = db.prepare('DELETE FROM computers WHERE id = ? AND user_id = ?').run(computerId, userId);
-  return result.changes > 0;
+export async function deleteComputer(userId: string, computerId: string): Promise<boolean> {
+  const result = await pool.query('DELETE FROM computers WHERE id = $1 AND user_id = $2', [computerId, userId]);
+  return (result.rowCount ?? 0) > 0;
 }
 
-export function disableComputer(userId: string, computerId: string): boolean {
-  const result = db.prepare('UPDATE computers SET disabled = 1 WHERE id = ? AND user_id = ?').run(computerId, userId);
-  return result.changes > 0;
+export async function disableComputer(userId: string, computerId: string): Promise<boolean> {
+  const result = await pool.query('UPDATE computers SET disabled = 1 WHERE id = $1 AND user_id = $2', [computerId, userId]);
+  return (result.rowCount ?? 0) > 0;
 }
 
 // === Screen Remote Agent: commands ===
 const VALID_COMMAND_TYPES = new Set(['screenshot', 'click', 'move', 'type', 'key', 'scroll', 'drag', 'cdp_eval', 'cdp_click', 'cdp_type', 'cdp_screenshot', 'cdp_get_text']);
 
-export function createCommand(userId: string, computerId: string, type: string, payload: any): any {
+export async function createCommand(userId: string, computerId: string, type: string, payload: any): Promise<any> {
   if (!VALID_COMMAND_TYPES.has(type)) {
     throw new Error(`Invalid command type. Must be one of: ${Array.from(VALID_COMMAND_TYPES).join(', ')}`);
   }
   // Verify computer belongs to user
-  const computer = getComputer(userId, computerId);
+  const computer = await getComputer(userId, computerId);
   if (!computer) throw new Error('Computer not found');
 
   const id = randomUUID();
   const now = Math.floor(Date.now() / 1000);
-  db.prepare(`
-    INSERT INTO computer_commands (id, computer_id, user_id, type, payload, status, created_at)
-    VALUES (?, ?, ?, ?, ?, 'pending', ?)
-  `).run(id, computerId, userId, type, JSON.stringify(payload), now);
+  await pool.query(
+    `INSERT INTO computer_commands (id, computer_id, user_id, type, payload, status, created_at)
+     VALUES ($1, $2, $3, $4, $5, 'pending', $6)`,
+    [id, computerId, userId, type, JSON.stringify(payload), now]
+  );
 
   return { id, computer_id: computerId, type, payload, status: 'pending', created_at: now };
 }
@@ -1378,25 +1250,29 @@ export function createCommand(userId: string, computerId: string, type: string, 
 // Removed to prevent accidental use from a request handler (was dead code).
 // Kept as comment for historical reference.
 
-// Async version of pollCommands — uses setTimeout-based sleep so the Fastify
-// event loop is NOT blocked during long-polls. Other requests can be served
-// in parallel.
+// Async version of pollCommands — uses setTimeout-based sleep so the event
+// loop is NOT blocked during long-polls. Other requests can be served in
+// parallel.
 export async function pollCommandsAsync(computerId: string, waitSeconds: number = 5): Promise<any[]> {
   const deadline = Date.now() + waitSeconds * 1000;
   while (Date.now() < deadline) {
-    const pending = db.prepare(`
-      SELECT * FROM computer_commands
-      WHERE computer_id = ? AND status = 'pending'
-      ORDER BY created_at ASC
-    `).all(computerId) as any[];
+    const { rows: pending } = await pool.query(
+      `SELECT * FROM computer_commands
+       WHERE computer_id = $1 AND status = 'pending'
+       ORDER BY created_at ASC`,
+      [computerId]
+    );
 
     if (pending.length > 0) {
       // Mark as running + set dispatched_at
       const now = Math.floor(Date.now() / 1000);
       const ids = pending.map(c => c.id);
-      const placeholders = ids.map(() => '?').join(',');
-      db.prepare(`UPDATE computer_commands SET status = 'running', dispatched_at = ? WHERE id IN (${placeholders})`)
-        .run(now, ...ids);
+      // Build numbered placeholders for the IN clause: $2, $3, ...
+      const placeholders = ids.map((_, i) => `$${i + 2}`).join(',');
+      await pool.query(
+        `UPDATE computer_commands SET status = 'running', dispatched_at = $1 WHERE id IN (${placeholders})`,
+        [now, ...ids]
+      );
       // Parse payload for each
       return pending.map(c => ({ ...c, payload: JSON.parse(c.payload || '{}') }));
     }
@@ -1409,24 +1285,26 @@ export async function pollCommandsAsync(computerId: string, waitSeconds: number 
   return [];
 }
 
-export function postCommandResult(computerId: string, commandId: string, result: any): boolean {
+export async function postCommandResult(computerId: string, commandId: string, result: any): Promise<boolean> {
   const now = Math.floor(Date.now() / 1000);
   const status = result.ok ? 'done' : 'error';
   const resultJson = JSON.stringify(result);
-  const r = db.prepare(`
-    UPDATE computer_commands
-    SET status = ?, result = ?, completed_at = ?
-    WHERE id = ? AND computer_id = ? AND status = 'running'
-  `).run(status, resultJson, now, commandId, computerId);
-  return r.changes > 0;
+  const r = await pool.query(
+    `UPDATE computer_commands
+     SET status = $1, result = $2, completed_at = $3
+     WHERE id = $4 AND computer_id = $5 AND status = 'running'`,
+    [status, resultJson, now, commandId, computerId]
+  );
+  return (r.rowCount ?? 0) > 0;
 }
 
-export function listCommands(userId: string, computerId: string, limit: number = 50): any[] {
-  const rows = db.prepare(`
-    SELECT * FROM computer_commands
-    WHERE user_id = ? AND computer_id = ?
-    ORDER BY created_at DESC LIMIT ?
-  `).all(userId, computerId, limit) as any[];
+export async function listCommands(userId: string, computerId: string, limit: number = 50): Promise<any[]> {
+  const { rows } = await pool.query(
+    `SELECT * FROM computer_commands
+     WHERE user_id = $1 AND computer_id = $2
+     ORDER BY created_at DESC LIMIT $3`,
+    [userId, computerId, limit]
+  );
   return rows.map(r => ({
     ...r,
     payload: JSON.parse(r.payload || '{}'),
@@ -1434,8 +1312,9 @@ export function listCommands(userId: string, computerId: string, limit: number =
   }));
 }
 
-export function getCommand(userId: string, commandId: string): any | null {
-  const row = db.prepare('SELECT * FROM computer_commands WHERE id = ? AND user_id = ?').get(commandId, userId) as any;
+export async function getCommand(userId: string, commandId: string): Promise<any | null> {
+  const { rows } = await pool.query('SELECT * FROM computer_commands WHERE id = $1 AND user_id = $2', [commandId, userId]);
+  const row = rows[0];
   if (!row) return null;
   return {
     ...row,
@@ -1449,42 +1328,51 @@ export { VALID_COMMAND_TYPES };
 // === Embedding operations (Phase 2 Semantic Search) ===
 
 /** Store or update the embedding for a memory. */
-export function storeEmbedding(memoryId: string, embedding: Float32Array, model: string = 'nomic-embed-text'): void {
+export async function storeEmbedding(memoryId: string, embedding: Float32Array, model: string = 'nomic-embed-text'): Promise<void> {
   const buf = Buffer.from(embedding.buffer, embedding.byteOffset, embedding.byteLength);
   const now = Math.floor(Date.now() / 1000);
-  db.prepare(`
-    INSERT INTO memory_embeddings (memory_id, embedding, model, dims, created_at)
-    VALUES (?, ?, ?, ?, ?)
-    ON CONFLICT(memory_id) DO UPDATE SET embedding = excluded.embedding, model = excluded.model, dims = excluded.dims, created_at = excluded.created_at
-  `).run(memoryId, buf, model, embedding.length, now);
+  await pool.query(
+    `INSERT INTO memory_embeddings (memory_id, embedding, model, dims, created_at)
+     VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT(memory_id) DO UPDATE SET embedding = excluded.embedding, model = excluded.model, dims = excluded.dims, created_at = excluded.created_at`,
+    [memoryId, buf, model, embedding.length, now]
+  );
 }
 
 /** Get the embedding for a memory, or null if not embedded. */
-export function getEmbedding(memoryId: string): Float32Array | null {
-  const row = db.prepare('SELECT embedding FROM memory_embeddings WHERE memory_id = ?').get(memoryId) as any;
+export async function getEmbedding(memoryId: string): Promise<Float32Array | null> {
+  const { rows } = await pool.query('SELECT embedding FROM memory_embeddings WHERE memory_id = $1', [memoryId]);
+  const row = rows[0];
   if (!row) return null;
-  return new Float32Array(row.embedding.buffer, row.embedding.byteOffset, row.embedding.byteLength / 4);
+  // pg returns BYTEA as a Buffer. Copy into a fresh ArrayBuffer to guarantee
+  // 4-byte alignment for Float32Array (Buffer slices from the pool may have
+  // a non-zero byteOffset, which breaks Float32Array construction).
+  const embeddingBuf: Buffer = row.embedding;
+  const ab = new ArrayBuffer(embeddingBuf.byteLength);
+  new Uint8Array(ab).set(embeddingBuf);
+  return new Float32Array(ab);
 }
 
 /** Delete the embedding for a memory (called on memory deletion via CASCADE). */
-export function deleteEmbedding(memoryId: string): void {
-  db.prepare('DELETE FROM memory_embeddings WHERE memory_id = ?').run(memoryId);
+export async function deleteEmbedding(memoryId: string): Promise<void> {
+  await pool.query('DELETE FROM memory_embeddings WHERE memory_id = $1', [memoryId]);
 }
 
 /** Check if a memory has an embedding. */
-export function hasEmbedding(memoryId: string): boolean {
-  const row = db.prepare('SELECT 1 FROM memory_embeddings WHERE memory_id = ?').get(memoryId) as any;
-  return !!row;
+export async function hasEmbedding(memoryId: string): Promise<boolean> {
+  const { rows } = await pool.query('SELECT 1 FROM memory_embeddings WHERE memory_id = $1', [memoryId]);
+  return rows.length > 0;
 }
 
 /** Count how many memories in a mind have embeddings. */
-export function countEmbeddings(mindId: string): number {
-  const row = db.prepare(`
-    SELECT COUNT(*) as count FROM memory_embeddings me
-    JOIN memories m ON me.memory_id = m.id
-    WHERE m.mind_id = ?
-  `).get(mindId) as any;
-  return row.count;
+export async function countEmbeddings(mindId: string): Promise<number> {
+  const { rows } = await pool.query(
+    `SELECT COUNT(*) as count FROM memory_embeddings me
+     JOIN memories m ON me.memory_id = m.id
+     WHERE m.mind_id = $1`,
+    [mindId]
+  );
+  return rows[0].count;
 }
 
 /**
@@ -1493,38 +1381,43 @@ export function countEmbeddings(mindId: string): number {
  * Returns memories sorted by similarity (highest first).
  *
  * Note: This is a linear scan (O(n) per query). For <10k memories this is
- * fast enough (<50ms). For larger datasets, consider sqlite-vec or a
+ * fast enough (<50ms). For larger datasets, consider pgvector or a
  * dedicated vector DB. The current approach is simple, dependency-free,
- * and works with stock better-sqlite3.
+ * and works with stock pg + BYTEA.
  */
-export function semanticSearch(
+export async function semanticSearch(
   mindId: string,
   queryEmbedding: Float32Array,
   limit: number = 20,
   minSimilarity: number = 0.3,
-): Array<{ memory: any; similarity: number }> {
+): Promise<Array<{ memory: any; similarity: number }>> {
   // Join memories with their embeddings
   // Safety LIMIT: prevent loading unbounded embedding data into memory.
   // At 768×4=3KB per embedding, 50k rows ≈ 150MB. The JS-side similarity
   // computation and sort already caps output at `limit`, but we need to
   // bound the input set to avoid OOM on large minds.
   const MAX_EMBEDDING_SCAN = 50000;
-  const rows = db.prepare(`
-    SELECT m.*, me.embedding FROM memories m
-    JOIN memory_embeddings me ON m.id = me.memory_id
-    WHERE m.mind_id = ?
-    LIMIT ?
-  `).all(mindId, MAX_EMBEDDING_SCAN) as any[];
+  const { rows } = await pool.query(
+    `SELECT m.*, me.embedding FROM memories m
+     JOIN memory_embeddings me ON m.id = me.memory_id
+     WHERE m.mind_id = $1
+     LIMIT $2`,
+    [mindId, MAX_EMBEDDING_SCAN]
+  );
 
   const results: Array<{ memory: any; similarity: number }> = [];
 
   for (const row of rows) {
-    const embedding = new Float32Array(row.embedding.buffer, row.embedding.byteOffset, row.embedding.byteLength / 4);
+    const embeddingBuf: Buffer = row.embedding;
+    // Copy into a fresh ArrayBuffer for 4-byte alignment (see getEmbedding)
+    const ab = new ArrayBuffer(embeddingBuf.byteLength);
+    new Uint8Array(ab).set(embeddingBuf);
+    const embedding = new Float32Array(ab);
     const similarity = cosineSimilarity(queryEmbedding, embedding);
     if (similarity >= minSimilarity) {
       const { embedding: _emb, ...memory } = row;
       results.push({
-        memory: { ...memory, tags: JSON.parse(memory.tags || '[]') },
+        memory: { ...memory, tags: memory.tags ?? [] },
         similarity,
       });
     }
@@ -1548,5 +1441,6 @@ function cosineSimilarity(a: Float32Array, b: Float32Array): number {
   return denom === 0 ? 0 : dot / denom;
 }
 
-export { db };
-export default db;
+// Export the pool so route files (which previously imported `db`) can be
+// migrated incrementally. Prefer the exported functions above for new code.
+export { pool };

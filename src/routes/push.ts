@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 // @ts-ignore - web-push has no types
 import webpush from 'web-push';
 import { z } from 'zod';
-import { db } from '../db/index.js';
+import { pool } from '../db/index.js';
 import { requireUser } from '../lib/auth.js';
 
 // VAPID keys - generate if not in env, then cache
@@ -44,12 +44,13 @@ const SubscribeSchema = z.object({
   }),
 });
 
-export function sendPushNotification(userId: string, title: string, body: string) {
+export async function sendPushNotification(userId: string, title: string, body: string) {
   try {
     const keys = getVapidKeys();
-    const subs = db.prepare(
-      'SELECT * FROM push_subscriptions WHERE user_id = ?'
-    ).all(userId) as any[];
+    const { rows: subs } = await pool.query(
+      'SELECT * FROM push_subscriptions WHERE user_id = $1',
+      [userId]
+    );
 
     const payload = JSON.stringify({ title, body, url: '/chat' });
 
@@ -57,10 +58,10 @@ export function sendPushNotification(userId: string, title: string, body: string
       webpush.sendNotification({
         endpoint: sub.endpoint,
         keys: { p256dh: sub.keys_p256dh, auth: sub.keys_auth },
-      }, payload).catch((err: any) => {
+      }, payload).catch(async (err: any) => {
         // If subscription is invalid (410 Gone), remove it
         if (err.statusCode === 410 || err.statusCode === 404) {
-          db.prepare('DELETE FROM push_subscriptions WHERE id = ?').run(sub.id);
+          await pool.query('DELETE FROM push_subscriptions WHERE id = $1', [sub.id]);
           console.log('Removed expired push subscription ' + sub.id);
         } else {
           console.error('Push error:', err.message);
@@ -92,19 +93,21 @@ export default async function (app: FastifyInstance) {
 
     const now = Math.floor(Date.now() / 1000);
     // Check if subscription already exists (by endpoint)
-    const existing = db.prepare(
-      'SELECT id FROM push_subscriptions WHERE user_id = ? AND endpoint = ?'
-    ).get(userId, parsed.data.endpoint);
+    const { rows } = await pool.query(
+      'SELECT id FROM push_subscriptions WHERE user_id = $1 AND endpoint = $2',
+      [userId, parsed.data.endpoint]
+    );
 
-    if (existing) {
-      return { status: 'already_subscribed', id: (existing as any).id };
+    if (rows.length > 0) {
+      return { status: 'already_subscribed', id: rows[0].id };
     }
 
-    const result = db.prepare(
-      'INSERT INTO push_subscriptions (user_id, endpoint, keys_p256dh, keys_auth, created_at) VALUES (?, ?, ?, ?, ?)'
-    ).run(userId, parsed.data.endpoint, parsed.data.keys.p256dh, parsed.data.keys.auth, now);
+    const result = await pool.query(
+      'INSERT INTO push_subscriptions (user_id, endpoint, keys_p256dh, keys_auth, created_at) VALUES ($1, $2, $3, $4, $5) RETURNING id',
+      [userId, parsed.data.endpoint, parsed.data.keys.p256dh, parsed.data.keys.auth, now]
+    );
 
-    return { status: 'subscribed', id: result.lastInsertRowid };
+    return { status: 'subscribed', id: result.rows[0].id };
   });
 
   // POST /push/unsubscribe - remove push subscription (JWT auth)
@@ -115,11 +118,13 @@ export default async function (app: FastifyInstance) {
 
     const { endpoint } = req.body as any;
     if (endpoint) {
-      db.prepare('DELETE FROM push_subscriptions WHERE user_id = ? AND endpoint = ?')
-        .run(userId, endpoint);
+      await pool.query(
+        'DELETE FROM push_subscriptions WHERE user_id = $1 AND endpoint = $2',
+        [userId, endpoint]
+      );
     } else {
       // Remove all subscriptions for this user
-      db.prepare('DELETE FROM push_subscriptions WHERE user_id = ?').run(userId);
+      await pool.query('DELETE FROM push_subscriptions WHERE user_id = $1', [userId]);
     }
 
     return { status: 'unsubscribed' };
@@ -131,7 +136,7 @@ export default async function (app: FastifyInstance) {
     if (!ok) return;
     const userId = (req as any).userId;
 
-    sendPushNotification(userId, '🧠 Synapse Chat', 'Push notifications are working!');
+    await sendPushNotification(userId, '🧠 Synapse Chat', 'Push notifications are working!');
     return { status: 'sent' };
   });
 }

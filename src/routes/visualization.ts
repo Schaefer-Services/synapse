@@ -11,7 +11,7 @@
 
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import db from '../db/index.js';
+import { pool } from '../db/index.js';
 import { requireMind } from '../lib/auth.js';
 
 const GraphSchema = z.object({
@@ -46,20 +46,22 @@ export default async function visualizationRoutes(app: FastifyInstance) {
     const opts = parsed.data;
 
     // Fetch memories
-    let sql = 'SELECT id, category, key, content, tags, priority, source, confidence, verified_at, created_at FROM memories WHERE mind_id = ? AND confidence >= ?';
+    let sql = 'SELECT id, category, key, content, tags, priority, source, confidence, verified_at, created_at FROM memories WHERE mind_id = $1 AND confidence >= $2';
     const params: any[] = [mind.id, opts.min_confidence];
+    let nextParamIdx = 3;
     if (opts.category) {
-      sql += ' AND category = ?';
+      sql += ` AND category = $${nextParamIdx}`;
       params.push(opts.category);
+      nextParamIdx++;
     }
-    sql += ' ORDER BY created_at DESC LIMIT ?';
+    sql += ` ORDER BY created_at DESC LIMIT $${nextParamIdx}`;
     params.push(opts.max_nodes);
 
-    const memories = db.prepare(sql).all(...params) as any[];
+    const { rows: memories } = await pool.query(sql, params);
 
     // Filter by tag if specified
     const filteredMemories = opts.tag
-      ? memories.filter(m => {
+      ? memories.filter((m: any) => {
           try {
             const tags = JSON.parse(m.tags);
             return Array.isArray(tags) && tags.includes(opts.tag);
@@ -70,11 +72,11 @@ export default async function visualizationRoutes(app: FastifyInstance) {
       : memories;
 
     // Build nodes
-    const nodes = filteredMemories.map(m => {
+    const nodes = filteredMemories.map((m: any) => {
       let tags: string[] = [];
       try {
-        const parsed = JSON.parse(m.tags);
-        if (Array.isArray(parsed)) tags = parsed;
+        const parsedTags = JSON.parse(m.tags);
+        if (Array.isArray(parsedTags)) tags = parsedTags;
       } catch {}
       return {
         id: m.id,
@@ -174,7 +176,7 @@ export default async function visualizationRoutes(app: FastifyInstance) {
     if (!ok) return;
     const mind = (req as any).mind;
 
-    const memories = db.prepare('SELECT tags FROM memories WHERE mind_id = ?').all(mind.id) as any[];
+    const { rows: memories } = await pool.query('SELECT tags FROM memories WHERE mind_id = $1', [mind.id]);
     const tagFrequency = new Map<string, number>();
     for (const m of memories) {
       try {
@@ -205,30 +207,31 @@ export default async function visualizationRoutes(app: FastifyInstance) {
     const mind = (req as any).mind;
 
     const period = (req.query as any).period || 'day';
-    let sqlFormat: string;
+    let pgFormat: string;
     switch (period) {
-      case 'hour': sqlFormat = '%Y-%m-%d %H:00'; break;
-      case 'day': sqlFormat = '%Y-%m-%d'; break;
-      case 'week': sqlFormat = '%Y-W%W'; break;
-      case 'month': sqlFormat = '%Y-%m'; break;
-      case 'year': sqlFormat = '%Y'; break;
-      default: sqlFormat = '%Y-%m-%d';
+      case 'hour': pgFormat = 'YYYY-MM-DD HH24":00"'; break;
+      case 'day': pgFormat = 'YYYY-MM-DD'; break;
+      case 'week': pgFormat = 'YYYY-"W"IW'; break;
+      case 'month': pgFormat = 'YYYY-MM'; break;
+      case 'year': pgFormat = 'YYYY'; break;
+      default: pgFormat = 'YYYY-MM-DD';
     }
 
-    const timeline = db.prepare(`
-      SELECT strftime('${sqlFormat}', datetime(created_at, 'unixepoch')) as period,
+    const { rows: timeline } = await pool.query(
+      `SELECT to_char(to_timestamp(created_at), $1) as period,
              COUNT(*) as count,
-             GROUP_CONCAT(DISTINCT category) as categories
+             string_agg(DISTINCT category, ',') as categories
       FROM memories
-      WHERE mind_id = ?
+      WHERE mind_id = $2
       GROUP BY period
       ORDER BY period DESC
-      LIMIT 365
-    `).all(mind.id) as any[];
+      LIMIT 365`,
+      [pgFormat, mind.id]
+    );
 
     return {
       period,
-      timeline: timeline.map(t => ({
+      timeline: timeline.map((t: any) => ({
         period: t.period,
         count: t.count,
         categories: t.categories ? t.categories.split(',') : [],

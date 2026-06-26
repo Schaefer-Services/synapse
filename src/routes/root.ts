@@ -628,7 +628,7 @@ export default async function (app: FastifyInstance) {
   app.get('/', async (req, reply) => {
     const lang = detectLang(req);
     const dir = LANGUAGES[lang]?._rtl ? 'rtl' : 'ltr';
-    const stats = getGlobalStats();
+    const stats = await getGlobalStats();
     const html = buildLandingHtml(lang, dir).replace(
       '<p class="muted">Persistent memory for AI agents. Never forget again.</p>',
       `<p class="muted">Persistent memory for AI agents. Never forget again.</p>

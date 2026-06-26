@@ -1,8 +1,17 @@
 #!/bin/sh
 set -e
 
-# Option B: Repo is in image, pull latest changes on container start
-# This allows restart-without-rebuild to get the latest code
+# =====================================================================
+# Synapse Memory API — container entrypoint
+# =====================================================================
+# Responsibilities:
+#   1. Pull the latest code from git (if the repo is bundled in the image)
+#   2. Rebuild if source changed
+#   3. Wait for PostgreSQL to be reachable
+#   4. If the database is empty, run the SQLite → PostgreSQL migration
+#      (imports recovery_dump.json if present at /app/data/)
+#   5. Start the Fastify server
+# =====================================================================
 
 cd /app
 
@@ -10,7 +19,9 @@ echo "=== Synapse Memory API - Startup ==="
 echo "Current commit: $(git rev-parse --short HEAD 2>/dev/null || echo 'unknown')"
 echo "Pulling latest changes from origin..."
 
-# Fetch latest changes
+# ---------------------------------------------------------------------
+# Step 1–2: git pull + rebuild on source change
+# ---------------------------------------------------------------------
 if git fetch origin 2>&1; then
     BRANCH=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "main")
 
@@ -28,8 +39,8 @@ if git fetch origin 2>&1; then
             npm install
         fi
 
-        # Rebuild TypeScript if src/ changed
-        if ! git diff --quiet HEAD@{1} HEAD -- src/ tsconfig.json 2>/dev/null; then
+        # Rebuild TypeScript if src/ or scripts/ changed
+        if ! git diff --quiet HEAD@{1} HEAD -- src/ scripts/ tsconfig.json tsconfig.scripts.json 2>/dev/null; then
             echo "Source changed, rebuilding TypeScript..."
             npm run build
             npm prune --production
@@ -43,5 +54,51 @@ else
     echo "WARNING: git fetch failed, starting with image code"
 fi
 
+# ---------------------------------------------------------------------
+# Step 3: wait for PostgreSQL to be reachable
+# ---------------------------------------------------------------------
+if [ -n "$DATABASE_URL" ]; then
+    echo "=== Waiting for PostgreSQL ==="
+    MAX_WAIT=${POSTGRES_WAIT_TIMEOUT:-60}
+    WAITED=0
+    until node dist/scripts/migrate-to-postgres.js --check-empty >/dev/null 2>&1; do
+        WAITED=$((WAITED + 2))
+        if [ "$WAITED" -ge "$MAX_WAIT" ]; then
+            echo "ERROR: PostgreSQL not reachable after ${MAX_WAIT}s — proceeding anyway (app may crash)."
+            break
+        fi
+        echo "  PostgreSQL not ready yet (waited ${WAITED}s)…"
+        sleep 2
+    done
+    if [ "$WAITED" -lt "$MAX_WAIT" ]; then
+        echo "  PostgreSQL is reachable."
+    fi
+
+    # -----------------------------------------------------------------
+    # Step 4: run migration on first startup (if DB is empty)
+    # -----------------------------------------------------------------
+    echo "=== Checking PostgreSQL database state ==="
+    if node dist/scripts/migrate-to-postgres.js --check-empty; then
+        echo "=== Database is empty — running migration ==="
+        DUMP_PATH="${DUMP_PATH:-/app/data/recovery_dump.json}"
+        if [ -f "$DUMP_PATH" ]; then
+            echo "    Importing from $DUMP_PATH..."
+            node dist/scripts/migrate-to-postgres.js
+        else
+            echo "    WARNING: $DUMP_PATH not found."
+            echo "    Running migration anyway (schema will be created, no data imported)."
+            node dist/scripts/migrate-to-postgres.js || true
+        fi
+    else
+        echo "=== Database already populated — skipping migration ==="
+    fi
+else
+    echo "WARNING: DATABASE_URL is not set — skipping PostgreSQL migration."
+    echo "         The app will fail to start unless db/index.ts falls back to SQLite."
+fi
+
+# ---------------------------------------------------------------------
+# Step 5: start the app
+# ---------------------------------------------------------------------
 echo "=== Starting Synapse Memory API ==="
 exec node dist/server.js

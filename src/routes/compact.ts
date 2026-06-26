@@ -13,7 +13,7 @@
 
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import db from '../db/index.js';
+import { pool } from '../db/index.js';
 import { requireMind } from '../lib/auth.js';
 import { notifyWebhooks } from './webhooks.js';
 import { randomUUID } from 'node:crypto';
@@ -56,15 +56,18 @@ export default async function compactRoutes(app: FastifyInstance) {
     const cutoff = Math.floor(Date.now() / 1000) - (opts.older_than ?? 30 * 86400);
 
     // 1. Find candidate memories (old, unverified, source=agent)
-    let sql = 'SELECT id, category, key, content, tags, priority, source, confidence, created_at FROM memories WHERE mind_id = ? AND verified_at IS NULL AND source = ? AND created_at < ? AND (expires_at IS NULL OR expires_at > ?)';
+    let sql = 'SELECT id, category, key, content, tags, priority, source, confidence, created_at FROM memories WHERE mind_id = $1 AND verified_at IS NULL AND source = $2 AND created_at < $3 AND (expires_at IS NULL OR expires_at > $4)';
     const params: any[] = [mind.id, 'agent', cutoff, Math.floor(Date.now() / 1000)];
+    let nextParamIdx = 5;
     if (opts.category) {
-      sql += ' AND category = ?';
+      sql += ` AND category = $${nextParamIdx}`;
       params.push(opts.category);
+      nextParamIdx++;
     }
     sql += ' ORDER BY created_at ASC';
 
-    const candidates = db.prepare(sql).all(...params) as MemoryRow[];
+    const { rows: candidateRows } = await pool.query(sql, params);
+    const candidates = candidateRows as MemoryRow[];
     if (candidates.length < opts.min_cluster_size) {
       return {
         status: 'no_action',
@@ -111,18 +114,19 @@ export default async function compactRoutes(app: FastifyInstance) {
       const tags = JSON.stringify(extractCommonTags(cluster));
       const summaryKey = 'compacted_' + cluster[0].category + '_' + now;
 
-      db.prepare(
-        'INSERT INTO memories (id, mind_id, category, key, content, tags, priority, created_at, updated_at, expires_at, source, confidence, verified_at, verified_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, NULL, NULL)',
-      ).run(
-        summaryId, mind.id, cluster[0].category,
-        summaryKey, summary, tags, 'normal',
-        now, now, 'system', 0.7,
+      await pool.query(
+        'INSERT INTO memories (id, mind_id, category, key, content, tags, priority, created_at, updated_at, expires_at, source, confidence, verified_at, verified_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NULL, $10, $11, NULL, NULL)',
+        [
+          summaryId, mind.id, cluster[0].category,
+          summaryKey, summary, tags, 'normal',
+          now, now, 'system', 0.7,
+        ]
       );
 
       // Soft-delete (expire) the original memories
       const ids = cluster.map(m => m.id);
       for (const memId of ids) {
-        db.prepare('UPDATE memories SET expires_at = ? WHERE id = ?').run(now, memId);
+        await pool.query('UPDATE memories SET expires_at = $1 WHERE id = $2', [now, memId]);
       }
 
       // Fire webhook

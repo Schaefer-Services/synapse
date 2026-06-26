@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requireUser, requireMind } from '../lib/auth.js';
-import { db, listMinds, storeMemory, writeAudit } from '../db/index.js';
+import { listMinds, storeMemory, writeAudit } from '../db/index.js';
 import { detectLang, LANGUAGES } from '../lib/i18n.js';
 
 const ImportSchema = z.object({
@@ -275,7 +275,7 @@ export default async function (app: FastifyInstance) {
       if (!payload) return reply.code(401).send({ error: 'unauthorized' });
       userId = payload.userId;
       // Get user's first mind
-      const minds = listMinds(userId);
+      const minds = await listMinds(userId);
       if (!minds || minds.length === 0) return reply.code(400).send({ error: 'no_mind' });
       mindId = minds[0].id;
     } else {
@@ -332,7 +332,7 @@ export default async function (app: FastifyInstance) {
       const cat = categorizeContent(msg.content);
       try {
         // storeMemory validates category, priority, source, confidence
-        const result = storeMemory(mindId, {
+        const result = await storeMemory(mindId, {
           category: cat.category,
           key: `import_${now}_${i}`,
           content: `[${msg.role}] ${msg.content}`,
@@ -342,7 +342,7 @@ export default async function (app: FastifyInstance) {
         });
 
         // Audit logging (consistent with POST /memory)
-        writeAudit(mindId, {
+        await writeAudit(mindId, {
           action: result.updated ? 'memory.updated' : 'memory.stored',
           target_id: result.id,
           details: {
@@ -379,7 +379,7 @@ export default async function (app: FastifyInstance) {
     // Get user's minds for the dropdown
     const lang = detectLang(req);
     const dir = LANGUAGES[lang]?._rtl ? 'rtl' : 'ltr';
-    const minds = listMinds(payload.userId);
+    const minds = await listMinds(payload.userId);
     const mindOptions = minds.map((m: any) => `<option value="${m.id}">${escapeHtmlAttr(m.name)}</option>`).join('');
 
     const html = `<!doctype html>

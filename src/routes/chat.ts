@@ -65,16 +65,17 @@ export default async function (app: FastifyInstance) {
     heartbeats.set(mind.id, Math.floor(Date.now() / 1000));
 
     const sinceId = parseInt((req.query as any).since || '0', 10);
-    const messages = pollChatMessages(mind.user_id, 'human', sinceId);
+    const messages = await pollChatMessages(mind.user_id, 'human', sinceId);
 
     // Attach file metadata (without file_data blob)
     if (messages.length > 0) {
-      const { db } = await import('../db/index.js');
+      const { pool } = await import('../db/index.js');
       const ids = messages.map((m: any) => m.id);
-      const placeholders = ids.map(() => '?').join(',');
-      const allFiles = db.prepare(
-        `SELECT id, message_id, filename, mime_type, file_size FROM chat_files WHERE message_id IN (${placeholders})`
-      ).all(...ids) as any[];
+      const placeholders = ids.map((_, i) => `$${i + 1}`).join(',');
+      const { rows: allFiles } = await pool.query(
+        `SELECT id, message_id, filename, mime_type, file_size FROM chat_files WHERE message_id IN (${placeholders})`,
+        ids
+      );
       const fmap: Record<number, any[]> = {};
       for (const f of allFiles) {
         if (!fmap[f.message_id]) fmap[f.message_id] = [];
@@ -103,7 +104,7 @@ export default async function (app: FastifyInstance) {
 
     // Find minds for this user and check their heartbeats
     const { listMinds } = await import('../db/index.js');
-    const minds = listMinds(userId);
+    const minds = await listMinds(userId);
     let lastSeen = 0;
     for (const m of minds) {
       const hb = heartbeats.get(m.id) || 0;
@@ -137,7 +138,7 @@ export default async function (app: FastifyInstance) {
       return reply.code(400).send({ error: 'invalid_body' });
     }
 
-    const msg = sendChatMessage(mind.user_id, parsed.data.content, 'agent', parsed.data.reply_to_id);
+    const msg = await sendChatMessage(mind.user_id, parsed.data.content, 'agent', parsed.data.reply_to_id);
     // Send push notification to human (if subscribed)
     sendPushNotification(mind.user_id, '🧠 Synapse Chat', parsed.data.content.slice(0, 100));
     // Fire webhook for chat.message_sent (POST /chat/reply)
@@ -168,7 +169,7 @@ export default async function (app: FastifyInstance) {
       return reply.code(400).send({ error: 'invalid_params' });
     }
 
-    const msg = sendChatMessage(mind.user_id, parsed.data.content, 'agent', parsed.data.reply_to_id);
+    const msg = await sendChatMessage(mind.user_id, parsed.data.content, 'agent', parsed.data.reply_to_id);
     // Send push notification to human (if subscribed)
     sendPushNotification(mind.user_id, '🧠 Synapse Chat', parsed.data.content.slice(0, 100));
     // Fire webhook for chat.message_sent (GET /chat/reply)
@@ -188,18 +189,19 @@ export default async function (app: FastifyInstance) {
     if (!payload) return reply.redirect('/login?redirect=/chat', 303);
     (req as any).userId = payload.userId;
 
-    const history = getChatHistory(payload.userId, 200);
-    const unread = getUnreadCount(payload.userId, 'agent');
+    const history = await getChatHistory(payload.userId, 200);
+    const unread = await getUnreadCount(payload.userId, 'agent');
 
     // Load file attachments for all visible messages in one query
-    const { db } = await import('../db/index.js');
+    const { pool } = await import('../db/index.js');
     const messageIds = history.map((m: any) => m.id);
     let filesByMsg: Record<number, any[]> = {};
     if (messageIds.length > 0) {
-      const placeholders = messageIds.map(() => '?').join(',');
-      const allFiles = db.prepare(
-        `SELECT id, message_id, filename, mime_type, file_size FROM chat_files WHERE message_id IN (${placeholders})`
-      ).all(...messageIds) as any[];
+      const placeholders = messageIds.map((_, i) => `$${i + 1}`).join(',');
+      const { rows: allFiles } = await pool.query(
+        `SELECT id, message_id, filename, mime_type, file_size FROM chat_files WHERE message_id IN (${placeholders})`,
+        messageIds
+      );
       for (const f of allFiles) {
         if (!filesByMsg[f.message_id]) filesByMsg[f.message_id] = [];
         filesByMsg[f.message_id].push(f);
@@ -744,12 +746,12 @@ export default async function (app: FastifyInstance) {
       return reply.code(400).send({ error: 'invalid_body' });
     }
 
-    const msg = sendChatMessage(userId, parsed.data.content, 'human', parsed.data.reply_to_id);
+    const msg = await sendChatMessage(userId, parsed.data.content, 'human', parsed.data.reply_to_id);
 
     // Fire webhook for chat.message_received (human sent a message)
     // We need to find the mind(s) for this user to fire webhooks
     const { listMinds } = await import('../db/index.js');
-    const userMinds = listMinds(userId);
+    const userMinds = await listMinds(userId);
     for (const m of userMinds) {
       notifyWebhooks(m.id, 'chat.message_received', msg);
     }
@@ -758,7 +760,7 @@ export default async function (app: FastifyInstance) {
     const sinceId = parseInt((req.body as any)?.since_id || '0', 10);
     let newAgentMessages: any[] = [];
     if (sinceId > 0) {
-      newAgentMessages = getChatHistory(userId, 50, sinceId).filter((m: any) => m.role === 'agent');
+      newAgentMessages = (await getChatHistory(userId, 50, sinceId)).filter((m: any) => m.role === 'agent');
     }
 
     return reply.send({ status: 'sent', ...msg, new_agent_messages: newAgentMessages });
@@ -772,15 +774,16 @@ export default async function (app: FastifyInstance) {
     const userId = result.userId;
     const q = (req.query as any).q;
     if (q) {
-      const messages = searchChatMessages(userId, q, 100);
+      const messages = await searchChatMessages(userId, q, 100);
       // Attach files
-      const { db } = await import('../db/index.js');
+      const { pool } = await import('../db/index.js');
       const ids = messages.map((m: any) => m.id);
       if (ids.length > 0) {
-        const placeholders = ids.map(() => '?').join(',');
-        const allFiles = db.prepare(
-          `SELECT id, message_id, filename, mime_type, file_size FROM chat_files WHERE message_id IN (${placeholders})`
-        ).all(...ids) as any[];
+        const placeholders = ids.map((_, i) => `$${i + 1}`).join(',');
+        const { rows: allFiles } = await pool.query(
+          `SELECT id, message_id, filename, mime_type, file_size FROM chat_files WHERE message_id IN (${placeholders})`,
+          ids
+        );
         const fmap: Record<number, any[]> = {};
         for (const f of allFiles) {
           if (!fmap[f.message_id]) fmap[f.message_id] = [];
@@ -792,15 +795,16 @@ export default async function (app: FastifyInstance) {
     }
     const sinceId = parseInt((req.query as any).since || '0', 10);
     const limit = Math.min(parseInt((req.query as any).limit || '50', 10), 200);
-    const messages = getChatHistory(userId, limit, sinceId);
+    const messages = await getChatHistory(userId, limit, sinceId);
     // Attach files
-    const { db } = await import('../db/index.js');
+    const { pool } = await import('../db/index.js');
     const ids = messages.map((m: any) => m.id);
     if (ids.length > 0) {
-      const placeholders = ids.map(() => '?').join(',');
-      const allFiles = db.prepare(
-        `SELECT id, message_id, filename, mime_type, file_size FROM chat_files WHERE message_id IN (${placeholders})`
-      ).all(...ids) as any[];
+      const placeholders = ids.map((_, i) => `$${i + 1}`).join(',');
+      const { rows: allFiles } = await pool.query(
+        `SELECT id, message_id, filename, mime_type, file_size FROM chat_files WHERE message_id IN (${placeholders})`,
+        ids
+      );
       const fmap: Record<number, any[]> = {};
       for (const f of allFiles) {
         if (!fmap[f.message_id]) fmap[f.message_id] = [];
@@ -816,8 +820,8 @@ export default async function (app: FastifyInstance) {
     const ok = await requireUser(req, reply);
     if (!ok) return;
     const userId = (req as any).userId;
-    const agentUnread = getUnreadCount(userId, 'agent');
-    const humanUnread = getUnreadCount(userId, 'human');
+    const agentUnread = await getUnreadCount(userId, 'agent');
+    const humanUnread = await getUnreadCount(userId, 'human');
     return { agent: agentUnread, human: humanUnread };
   });
 
@@ -851,18 +855,19 @@ export default async function (app: FastifyInstance) {
 
     // Get text field from body
     const text = (req.body as any)?.text || '📁 ' + (filesWithSize.length > 1 ? `${filesWithSize.length} Dateien` : filesWithSize[0].filename);
-    const msg = sendChatMessage(userId, text, 'human');
+    const msg = await sendChatMessage(userId, text, 'human');
 
     // Save each file to DB
     const fileInfos: any[] = [];
-    const { db } = await import('../db/index.js');
+    const { pool } = await import('../db/index.js');
     for (const f of filesWithSize) {
       const fileBuffer = await fs.promises.readFile(f.filepath);
       const now = Math.floor(Date.now() / 1000);
-      const result = db.prepare(
-        'INSERT INTO chat_files (message_id, filename, mime_type, file_size, file_data, created_at) VALUES (?, ?, ?, ?, ?, ?)'
-      ).run(msg.id, f.filename, f.mimetype, f.size, fileBuffer, now);
-      fileInfos.push({ id: result.lastInsertRowid, filename: f.filename, size: f.size, mime: f.mimetype });
+      const result = await pool.query(
+        'INSERT INTO chat_files (message_id, filename, mime_type, file_size, file_data, created_at) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id',
+        [msg.id, f.filename, f.mimetype, f.size, fileBuffer, now]
+      );
+      fileInfos.push({ id: result.rows[0].id, filename: f.filename, size: f.size, mime: f.mimetype });
       await fs.promises.unlink(f.filepath).catch(() => {});
     }
 
@@ -880,15 +885,16 @@ export default async function (app: FastifyInstance) {
 
     const fileBuffer = await data.toBuffer();
     const text = (req.body as any)?.content || '📁 ' + data.filename;
-    const msg = sendChatMessage(mind.user_id, text, 'agent');
+    const msg = await sendChatMessage(mind.user_id, text, 'agent');
 
     const now = Math.floor(Date.now() / 1000);
-    const { db } = await import('../db/index.js');
-    const result = db.prepare(
-      'INSERT INTO chat_files (message_id, filename, mime_type, file_size, file_data, created_at) VALUES (?, ?, ?, ?, ?, ?)'
-    ).run(msg.id, data.filename, data.mimetype, fileBuffer.length, fileBuffer, now);
+    const { pool } = await import('../db/index.js');
+    const result = await pool.query(
+      'INSERT INTO chat_files (message_id, filename, mime_type, file_size, file_data, created_at) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id',
+      [msg.id, data.filename, data.mimetype, fileBuffer.length, fileBuffer, now]
+    );
 
-    return reply.send({ status: 'sent', ...msg, files: [{ id: result.lastInsertRowid, filename: data.filename, size: fileBuffer.length }] });
+    return reply.send({ status: 'sent', ...msg, files: [{ id: result.rows[0].id, filename: data.filename, size: fileBuffer.length }] });
   });
 
   // GET /chat/file/:id - Download a file
@@ -909,13 +915,15 @@ export default async function (app: FastifyInstance) {
     }
 
     const fileId = parseInt(req.params.id, 10);
-    const { db } = await import('../db/index.js');
+    const { pool } = await import('../db/index.js');
     // Get file and verify ownership via message -> user
-    const file = db.prepare(
+    const { rows: fileRows } = await pool.query(
       `SELECT f.*, m.user_id FROM chat_files f
        JOIN chat_messages m ON f.message_id = m.id
-       WHERE f.id = ? AND m.user_id = ?`
-    ).get(fileId, userId) as any;
+       WHERE f.id = $1 AND m.user_id = $2`,
+      [fileId, userId]
+    );
+    const file = fileRows[0] as any;
 
     if (!file) return reply.code(404).send({ error: 'not_found' });
 
@@ -931,13 +939,14 @@ export default async function (app: FastifyInstance) {
     const userId = (req as any).userId;
 
     const messageId = parseInt(req.params.messageId, 10);
-    const { db } = await import('../db/index.js');
-    const files = db.prepare(
+    const { pool } = await import('../db/index.js');
+    const { rows: files } = await pool.query(
       `SELECT f.id, f.filename, f.mime_type, f.file_size, f.created_at
        FROM chat_files f
        JOIN chat_messages m ON f.message_id = m.id
-       WHERE f.message_id = ? AND m.user_id = ?`
-    ).all(messageId, userId);
+       WHERE f.message_id = $1 AND m.user_id = $2`,
+      [messageId, userId]
+    );
     return { files };
   });
 

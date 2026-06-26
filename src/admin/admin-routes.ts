@@ -27,7 +27,7 @@ import {
   verifyToken, createToken, isAdmin, isUserDisabled,
   listAllUsers, createUserAdmin, deleteUserAdmin, setUserDisabled,
   getUserById, getGlobalStats, listMindsForUser, getMindDetails,
-  exportMind, importMind, importIntoMind, db,
+  exportMind, importMind, importIntoMind, pool,
 } from '../db/index.js';
 import { shell, buildImpersonationBanner } from './routes.js';
 import { detectLang } from '../lib/i18n.js';
@@ -49,7 +49,7 @@ function escapeHtml(s: string): string {
  */
 async function requireAdmin(req: FastifyRequest, reply: FastifyReply): Promise<boolean> {
   const userId = (req as any).userId as string | undefined;
-  if (!userId || !isAdmin(userId)) {
+  if (!userId || !(await isAdmin(userId))) {
     return reply.redirect('/dashboard', 303);
   }
   return true;
@@ -71,7 +71,7 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
   // encapsulated by default — the parent adminRoute's onRequest hook does
   // not propagate into this sibling plugin. Without this hook, /admin/panel/*
   // would be reachable without any auth at all.
-  app.addHook('onRequest', async (req, reply) => {
+  app.addHook('onRequest', async async async (req, reply) => {
     const cookie = (req as any).cookies?.[SESSION_COOKIE];
     if (!cookie) return reply.redirect('/login', 303);
     const payload = verifyToken(cookie);
@@ -79,7 +79,7 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
     // Disabled-user lockout. Belt-and-braces with the same check in
     // admin/routes.ts — but since this plugin is encapsulated, the parent's
     // check doesn't run here. We must do it ourselves.
-    if (isUserDisabled(payload.userId)) {
+    if (await isUserDisabled(payload.userId)) {
       reply.clearCookie(SESSION_COOKIE, { path: '/' });
       return reply.redirect('/login?error=disabled', 303);
     }
@@ -89,13 +89,13 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
   // ===================================================================
   // GET /admin/panel — Dashboard
   // ===================================================================
-  app.get('/admin/panel', async (req, reply) => {
+  app.get('/admin/panel', async async async (req, reply) => {
     const adminOk = await requireAdmin(req, reply);
     if (!adminOk) return;
     const userId = (req as any).userId as string;
 
-    const stats = getGlobalStats();
-    const users = listAllUsers();
+    const stats = await getGlobalStats();
+    const users = await listAllUsers();
     const disabledCount = users.filter((u: any) => u.disabled === 1).length;
     const adminCount = users.filter((u: any) => u.is_admin === 1).length;
 
@@ -145,11 +145,11 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
   // ===================================================================
   // GET /admin/panel/users — User list
   // ===================================================================
-  app.get('/admin/panel/users', async (req, reply) => {
+  app.get('/admin/panel/users', async async async (req, reply) => {
     const adminOk = await requireAdmin(req, reply);
     if (!adminOk) return;
     const userId = (req as any).userId as string;
-    const users = listAllUsers();
+    const users = await listAllUsers();
 
     const usersHtml = users.map((u: any) => {
       const isSelf = u.id === userId;
@@ -205,7 +205,7 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
   // ===================================================================
   // POST /admin/panel/users/create — Create a new user
   // ===================================================================
-  app.post('/admin/panel/users/create', async (req, reply) => {
+  app.post('/admin/panel/users/create', async async async (req, reply) => {
     const adminOk = await requireAdmin(req, reply);
     if (!adminOk) return;
     const userId = (req as any).userId as string;
@@ -218,7 +218,7 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
     }
     try {
       const isAdminFlag = body.is_admin === '1' || body.is_admin === 'on' || body.is_admin === true;
-      createUserAdmin(String(body.email), String(body.password), body.display_name || undefined, isAdminFlag);
+      await createUserAdmin(String(body.email), String(body.password), body.display_name || undefined, isAdminFlag);
     } catch (e: any) {
       // Most likely: UNIQUE constraint on email
       return reply.type('text/html').send(shell('Error', `<div class="card err">Failed to create user: ${escapeHtml(e.message)}</div><p><a class="btn" href="/admin/panel/users">Back</a></p>`, userId, detectLang(req), buildImpersonationBanner(req), true));
@@ -229,7 +229,7 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
   // ===================================================================
   // POST /admin/panel/users/:id/delete — Permanently delete a user
   // ===================================================================
-  app.post<{ Params: { id: string } }>('/admin/panel/users/:id/delete', async (req, reply) => {
+  app.post<{ Params: { id: string } }>('/admin/panel/users/:id/delete', async async async (req, reply) => {
     const adminOk = await requireAdmin(req, reply);
     if (!adminOk) return;
     const userId = (req as any).userId as string;
@@ -238,14 +238,14 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
     if (req.params.id === userId) {
       return reply.type('text/html').send(shell('Error', '<div class="card err">You cannot delete your own account from the admin panel. Ask another admin.</div><p><a class="btn" href="/admin/panel/users">Back</a></p>', userId, detectLang(req), buildImpersonationBanner(req), true));
     }
-    deleteUserAdmin(req.params.id);
+    await deleteUserAdmin(req.params.id);
     return reply.redirect('/admin/panel/users', 303);
   });
 
   // ===================================================================
   // POST /admin/panel/users/:id/disable — Lock a user out
   // ===================================================================
-  app.post<{ Params: { id: string } }>('/admin/panel/users/:id/disable', async (req, reply) => {
+  app.post<{ Params: { id: string } }>('/admin/panel/users/:id/disable', async async async (req, reply) => {
     const adminOk = await requireAdmin(req, reply);
     if (!adminOk) return;
     const userId = (req as any).userId as string;
@@ -254,24 +254,24 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
     if (req.params.id === userId) {
       return reply.type('text/html').send(shell('Error', '<div class="card err">You cannot disable your own account from the admin panel.</div><p><a class="btn" href="/admin/panel/users">Back</a></p>', userId, detectLang(req), buildImpersonationBanner(req), true));
     }
-    setUserDisabled(req.params.id, true);
+    await setUserDisabled(req.params.id, true);
     return reply.redirect('/admin/panel/users', 303);
   });
 
   // ===================================================================
   // POST /admin/panel/users/:id/enable — Unlock a user
   // ===================================================================
-  app.post<{ Params: { id: string } }>('/admin/panel/users/:id/enable', async (req, reply) => {
+  app.post<{ Params: { id: string } }>('/admin/panel/users/:id/enable', async async async (req, reply) => {
     const adminOk = await requireAdmin(req, reply);
     if (!adminOk) return;
-    setUserDisabled(req.params.id, false);
+    await setUserDisabled(req.params.id, false);
     return reply.redirect('/admin/panel/users', 303);
   });
 
   // ===================================================================
   // GET /admin/panel/minds — All minds (optionally filtered by ?user_id=)
   // ===================================================================
-  app.get('/admin/panel/minds', async (req, reply) => {
+  app.get('/admin/panel/minds', async async async (req, reply) => {
     const adminOk = await requireAdmin(req, reply);
     if (!adminOk) return;
     const userId = (req as any).userId as string;
@@ -280,19 +280,20 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
     // Get minds — either for a specific user or all users (with user info joined)
     let minds: any[];
     if (filterUserId) {
-      minds = listMindsForUser(filterUserId);
-      const owner = getUserById(filterUserId);
-      minds = minds.map(m => ({ ...m, user_email: owner?.email, user_display_name: owner?.display_name }));
+      minds = await listMindsForUser(filterUserId);
+      const owner = await getUserById(filterUserId);
+      minds = minds.map((m: any) => ({ ...m, user_email: owner?.email, user_display_name: owner?.display_name }));
     } else {
       // All minds across all users, joined with owner info
-      minds = db.prepare(`
+      const { rows } = await pool.query(`
         SELECT m.id, m.user_id, m.name, m.description, m.mind_key, m.created_at, m.last_access,
           u.email as user_email, u.display_name as user_display_name,
           (SELECT COUNT(*) FROM memories WHERE mind_id = m.id) as memory_count
         FROM minds m
         JOIN users u ON m.user_id = u.id
         ORDER BY m.created_at DESC
-      `).all() as any[];
+      `);
+      minds = rows as any[];
     }
 
     const mindsHtml = minds.length === 0
@@ -336,16 +337,16 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
   // ===================================================================
   // GET /admin/panel/minds/:id — Mind details (all memories)
   // ===================================================================
-  app.get<{ Params: { id: string } }>('/admin/panel/minds/:id', async (req, reply) => {
+  app.get<{ Params: { id: string } }>('/admin/panel/minds/:id', async async async (req, reply) => {
     const adminOk = await requireAdmin(req, reply);
     if (!adminOk) return;
     const userId = (req as any).userId as string;
-    const details = getMindDetails(req.params.id);
+    const details = await getMindDetails(req.params.id);
     if (!details) {
       return reply.code(404).type('text/html').send(shell('Not Found', '<div class="card err">Mind not found.</div><p><a class="btn" href="/admin/panel/minds">Back</a></p>', userId, detectLang(req), buildImpersonationBanner(req), true));
     }
     const { mind, memories, stats } = details;
-    const owner = getUserById(mind.user_id);
+    const owner = await getUserById(mind.user_id);
 
     const memoriesHtml = memories.length === 0
       ? '<p class="muted">No memories in this mind.</p>'
@@ -397,10 +398,10 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
   // ===================================================================
   // GET /admin/panel/minds/:id/export — Download mind as JSON
   // ===================================================================
-  app.get<{ Params: { id: string } }>('/admin/panel/minds/:id/export', async (req, reply) => {
+  app.get<{ Params: { id: string } }>('/admin/panel/minds/:id/export', async async async (req, reply) => {
     const adminOk = await requireAdmin(req, reply);
     if (!adminOk) return;
-    const data = exportMind(req.params.id);
+    const data = await exportMind(req.params.id);
     if (!data) {
       return reply.code(404).type('text/html').send(shell('Not Found', '<div class="card err">Mind not found.</div>', (req as any).userId, detectLang(req), buildImpersonationBanner(req), true));
     }
@@ -427,7 +428,7 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
   // ===================================================================
   // POST /admin/panel/minds/import — Import JSON as a new mind
   // ===================================================================
-  app.post('/admin/panel/minds/import', async (req, reply) => {
+  app.post('/admin/panel/minds/import', async async async (req, reply) => {
     const adminOk = await requireAdmin(req, reply);
     if (!adminOk) return;
     const userId = (req as any).userId as string;
@@ -452,7 +453,7 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
     const name = parsed.name || parsed.mind?.name || `Imported ${new Date().toISOString().slice(0, 10)}`;
     const description = parsed.description || parsed.mind?.description;
     const memories = Array.isArray(parsed.memories) ? parsed.memories : [];
-    const result = importMind(targetUserId, { name, description, memories });
+    const result = await importMind(targetUserId, { name, description, memories });
     return reply.type('text/html').send(shell('Import OK', `
       <div class="card ok">
         <strong>✅ Mind imported successfully</strong>
@@ -469,7 +470,7 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
   // ===================================================================
   // POST /admin/panel/minds/:id/import — Import memories into existing mind
   // ===================================================================
-  app.post<{ Params: { id: string } }>('/admin/panel/minds/:id/import', async (req, reply) => {
+  app.post<{ Params: { id: string } }>('/admin/panel/minds/:id/import', async async async (req, reply) => {
     const adminOk = await requireAdmin(req, reply);
     if (!adminOk) return;
     const userId = (req as any).userId as string;
@@ -485,7 +486,7 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
       return reply.type('text/html').send(shell('Error', `<div class="card err">Invalid JSON: ${escapeHtml(e.message)}</div><p><a class="btn" href="/admin/panel/minds/${encodeURIComponent(req.params.id)}">Back</a></p>`, userId, detectLang(req), buildImpersonationBanner(req), true));
     }
     const memories = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.memories) ? parsed.memories : []);
-    const result = importIntoMind(req.params.id, memories);
+    const result = await importIntoMind(req.params.id, memories);
     return reply.type('text/html').send(shell('Import OK', `
       <div class="card ok">
         <strong>✅ Memories imported</strong>
@@ -501,17 +502,17 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
   // ===================================================================
   // GET /admin/panel/impersonate/:userId — Log in as another user
   // ===================================================================
-  app.get<{ Params: { userId: string } }>('/admin/panel/impersonate/:userId', async (req, reply) => {
+  app.get<{ Params: { userId: string } }>('/admin/panel/impersonate/:userId', async async async (req, reply) => {
     const adminOk = await requireAdmin(req, reply);
     if (!adminOk) return;
     const adminUserId = (req as any).userId as string;
     const targetUserId = req.params.userId;
 
-    // Verify target user exists BEFORE the disabled check — isUserDisabled()
+    // Verify target user exists BEFORE the disabled check — await isUserDisabled()
     // returns true for unknown users (defensive deny-by-default), so we have
     // to distinguish "user does not exist" from "user is disabled" here to
     // give the admin an accurate error message.
-    const target = getUserById(targetUserId);
+    const target = await getUserById(targetUserId);
     if (!target) {
       return reply.code(404).type('text/html').send(shell('Not Found', '<div class="card err">Target user not found.</div><p><a class="btn" href="/admin/panel/users">Back</a></p>', adminUserId, detectLang(req), buildImpersonationBanner(req), true));
     }
@@ -520,7 +521,7 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
     // confusing state where the session is valid but every page bounces to
     // /login). The admin should enable the user first if they want to
     // impersonate them.
-    if (isUserDisabled(targetUserId)) {
+    if (await isUserDisabled(targetUserId)) {
       return reply.type('text/html').send(shell('Error', '<div class="card err">Cannot impersonate a disabled user. Enable the account first.</div><p><a class="btn" href="/admin/panel/users">Back</a></p>', adminUserId, detectLang(req), buildImpersonationBanner(req), true));
     }
 
@@ -551,7 +552,7 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
   // ===================================================================
   // GET /admin/panel/impersonate/exit — Restore the original admin session
   // ===================================================================
-  app.get('/admin/panel/impersonate/exit', async (req, reply) => {
+  app.get('/admin/panel/impersonate/exit', async async async (req, reply) => {
     // Note: this route doesn't require requireAdmin() on the current session,
     // because the current session IS the impersonated user (not an admin).
     // We trust the admin_impersonate cookie to find the original admin.
@@ -564,7 +565,7 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
     // Safety: verify the original admin still exists and is still an admin.
     // If their admin privileges were revoked mid-impersonation, we don't
     // restore the session — we log them out instead.
-    if (!isAdmin(adminUserId)) {
+    if (!(await isAdmin(adminUserId))) {
       reply.clearCookie(ADMIN_IMPERSONATE_COOKIE, { path: '/' });
       reply.clearCookie(SESSION_COOKIE, { path: '/' });
       return reply.redirect('/login', 303);
