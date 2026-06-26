@@ -5,7 +5,7 @@
   "type": "module",
   "main": "dist/server.js",
   "scripts": {
-    "build": "tsc && tsc -p tsconfig.scripts.json && cp src/db/schema.sql dist/db/schema.sql && cp src/db/schema-postgres.sql dist/db/schema-postgres.sql",
+    "build": "npx tsc && npx tsc -p tsconfig.scripts.json && cp src/db/schema.sql dist/db/schema.sql && cp src/db/schema-postgres.sql dist/db/schema-postgres.sql",
     "start": "node dist/server.js",
     "dev": "tsx watch src/server.ts",
     "migrate": "node dist/scripts/migrate-to-postgres.js",
