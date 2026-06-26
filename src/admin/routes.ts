@@ -85,11 +85,11 @@ export function shell(
         <li><a href="/dashboard">${t(l, 'nav.dashboard')}</a></li>
         <li><a href="/memories">${t(l, 'nav.memories')}</a></li>
         <li><a href="/verify">${t(l, 'nav.verify')}</a></li>
-        <li><a href="/admin/minds">${t(l, 'nav.minds')}</a></li>
+        <li><a href="/minds">${t(l, 'nav.minds')}</a></li>
         <li><a href="/tasks">${t(l, 'nav.tasks')}</a></li>
         <li><a href="/audit">${t(l, 'nav.audit')}</a></li>
         <li><a href="/computers">${t(l, 'nav.computers')}</a></li>
-        <li><a href="/admin/scripts">${t(l, 'nav.scripts')}</a></li>
+        <li><a href="/scripts">${t(l, 'nav.scripts')}</a></li>
         <li><a href="/chat">${t(l, 'nav.chat')}</a></li>
         <li><a href="/settings">${t(l, 'nav.settings')}</a></li>
         ${adminLink ? `<li>${adminLink}</li>` : ''}
@@ -776,7 +776,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
   });
 
   // GET /minds (list with delete option)
-  app.get('/admin/minds', async (req, reply) => {
+  app.get('/minds', async (req, reply) => {
     const userId = (req as any).userId;
     const lang = detectLang(req);
     const minds = await listMinds(userId);
@@ -1259,7 +1259,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
   // ===== Script Management (User-level, shared across all minds) =====
 
   // GET /scripts — list all scripts for the logged-in user
-  app.get('/admin/scripts', async (req, reply) => {
+  app.get('/scripts', async (req, reply) => {
     const userId = (req as any).userId;
     const lang = detectLang(req);
     const { rows: scripts } = await pool.query(
@@ -1285,9 +1285,9 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
               <div class="muted" style="font-size:0.78em;margin-top:4px">${t(lang, 'mem.created_prefix')} ${new Date(s.created_at * 1000).toISOString().slice(0,16)} · ${t(lang, 'mem.updated_prefix')} ${new Date(s.updated_at * 1000).toISOString().slice(0,16)}</div>
             </div>
             <div style="display:flex;gap:4px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end">
-              <a class="btn secondary" href="/admin/scripts/${encodeURIComponent(s.name)}/edit">${t(lang, 'common.edit')}</a>
-              <a class="btn secondary" href="/admin/scripts/${encodeURIComponent(s.name)}/view">${t(lang, 'comp.view')}</a>
-              <form method="POST" action="/admin/scripts/${encodeURIComponent(s.name)}/delete" style="display:inline" data-confirm="${escapeHtml(t(lang, 'scripts.delete_confirm'))}" onsubmit="return confirm(this.dataset.confirm)">
+              <a class="btn secondary" href="/scripts/${encodeURIComponent(s.name)}/edit">${t(lang, 'common.edit')}</a>
+              <a class="btn secondary" href="/scripts/${encodeURIComponent(s.name)}/view">${t(lang, 'comp.view')}</a>
+              <form method="POST" action="/scripts/${encodeURIComponent(s.name)}/delete" style="display:inline" data-confirm="${escapeHtml(t(lang, 'scripts.delete_confirm'))}" onsubmit="return confirm(this.dataset.confirm)">
                 <button type="submit" class="danger">${t(lang, 'scripts.del_button')}</button>
               </form>
             </div>
@@ -1299,20 +1299,20 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
       <h1>${t(lang, 'scripts.script_store_title')}</h1>
       <p class="muted">${t(lang, 'scripts.intro')}</p>
       <div style="margin:12px 0">
-        <a class="btn" href="/admin/scripts/new">${t(lang, 'scripts.add')}</a>
-        <a class="btn secondary" href="/admin/scripts/import">${t(lang, 'scripts.import')}</a>
+        <a class="btn" href="/scripts/new">${t(lang, 'scripts.add')}</a>
+        <a class="btn secondary" href="/scripts/import">${t(lang, 'scripts.import')}</a>
       </div>
       ${scriptsHtml}
     `, userId, lang));
   });
 
   // GET /scripts/new — form to create a new script
-  app.get('/admin/scripts/new', async (req, reply) => {
+  app.get('/scripts/new', async (req, reply) => {
     const userId = (req as any).userId;
     const lang = detectLang(req);
     return reply.type('text/html').send(shell(t(lang, 'scripts.new_script_title'), `
       <h1>${t(lang, 'scripts.add')}</h1>
-      <form method="POST" action="/admin/scripts/new" style="max-width:800px">
+      <form method="POST" action="/scripts/new" style="max-width:800px">
         <p><label for="a11y-scripts.name-2">${t(lang, 'scripts.name')} <span class="muted">${t(lang, 'scripts.name_hint')}</span></label><input id="a11y-scripts.name-2" type="text" name="name" required pattern="[a-zA-Z0-9._-]+" maxlength="128" placeholder="worker.sh" style="width:300px"></p>
         <p><label for="a11y-scripts.description-optional-2">${t(lang, 'scripts.description_optional')}</label><input id="a11y-scripts.description-optional-2" type="text" name="description" maxlength="1024" placeholder="${t(lang, 'scripts.description_placeholder')}"></p>
         <p><label for="a11y-scripts.language-9">${t(lang, 'scripts.language')}</label>
@@ -1323,19 +1323,19 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
           </select>
         </p>
         <p><label for="a11y-scripts.content-2">${t(lang, 'scripts.content')}</label><textarea id="a11y-scripts.content-2" name="content" rows="20" required style="font-family:monospace;font-size:0.9em" placeholder="${t(lang, 'scripts.content_placeholder')}"></textarea></p>
-        <p><button type="submit">${t(lang, 'scripts.save_script')}</button> <a class="btn secondary" href="/admin/scripts">${t(lang, 'common.cancel')}</a></p>
+        <p><button type="submit">${t(lang, 'scripts.save_script')}</button> <a class="btn secondary" href="/scripts">${t(lang, 'common.cancel')}</a></p>
       </form>
     `, userId, lang));
   });
 
   // POST /scripts/new — save new script
-  app.post('/admin/scripts/new', async (req, reply) => {
+  app.post('/scripts/new', async (req, reply) => {
     const userId = (req as any).userId;
     const lang = detectLang(req);
     const body = req.body as any;
-    if (!body?.name || !body?.content) return reply.redirect('/admin/scripts', 303);
+    if (!body?.name || !body?.content) return reply.redirect('/scripts', 303);
     const name = String(body.name).trim();
-    if (!/^[a-zA-Z0-9._-]+$/.test(name)) return reply.redirect('/admin/scripts', 303);
+    if (!/^[a-zA-Z0-9._-]+$/.test(name)) return reply.redirect('/scripts', 303);
     const language = ['bash', 'python', 'text'].includes(body.language) ? body.language : 'bash';
     const description = body.description ? String(body.description).slice(0, 1024) : null;
     const now = Math.floor(Date.now() / 1000);
@@ -1343,20 +1343,20 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
       await pool.query('INSERT INTO agent_scripts (user_id, name, content, description, language, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7)',
         [userId, name, String(body.content), description, language, now, now]);
     } catch (e: any) {
-      return reply.type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${t(lang, 'scripts.failed_save', { msg: e.message })}</div><p><a class="btn" href="/admin/scripts">${t(lang, 'common.back')}</a></p>`, userId, lang));
+      return reply.type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${t(lang, 'scripts.failed_save', { msg: e.message })}</div><p><a class="btn" href="/scripts">${t(lang, 'common.back')}</a></p>`, userId, lang));
     }
-    return reply.redirect('/admin/scripts', 303);
+    return reply.redirect('/scripts', 303);
   });
 
   // GET /scripts/:name/edit — edit a script
-  app.get<{ Params: { name: string } }>('/admin/scripts/:name/edit', async (req, reply) => {
+  app.get<{ Params: { name: string } }>('/scripts/:name/edit', async (req, reply) => {
     const userId = (req as any).userId;
     const lang = detectLang(req);
     const script = (await pool.query(`SELECT * FROM agent_scripts WHERE user_id = $1 AND name = $2`, [userId, req.params.name])).rows[0] as any;
     if (!script) return reply.type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${t(lang, 'scripts.not_found')}</div>`, userId, lang));
     return reply.type('text/html').send(shell(t(lang, 'scripts.edit_title'), `
       <h1>${t(lang, 'scripts.edit_script_title', { name: script.name })}</h1>
-      <form method="POST" action="/admin/scripts/${encodeURIComponent(script.name)}/edit" style="max-width:800px">
+      <form method="POST" action="/scripts/${encodeURIComponent(script.name)}/edit" style="max-width:800px">
         <p><label for="a11y-scripts.name-3">${t(lang, 'scripts.name')}</label><input id="a11y-scripts.name-3" type="text" value="${escapeHtml(script.name)}" disabled style="width:300px;background:#1a1f2a"></p>
         <p><label for="a11y-scripts.description-2">${t(lang, 'scripts.description')}</label><input id="a11y-scripts.description-2" type="text" name="description" value="${escapeHtml(script.description || '')}" maxlength="1024"></p>
         <p><label for="a11y-scripts.language-10">${t(lang, 'scripts.language')}</label>
@@ -1365,26 +1365,26 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
           </select>
         </p>
         <p><label for="a11y-scripts.content-3">${t(lang, 'scripts.content')}</label><textarea id="a11y-scripts.content-3" name="content" rows="20" required style="font-family:monospace;font-size:0.9em">${escapeHtml(script.content)}</textarea></p>
-        <p><button type="submit">${t(lang, 'scripts.save_button')}</button> <a class="btn secondary" href="/admin/scripts">${t(lang, 'common.cancel')}</a></p>
+        <p><button type="submit">${t(lang, 'scripts.save_button')}</button> <a class="btn secondary" href="/scripts">${t(lang, 'common.cancel')}</a></p>
       </form>
     `, userId, lang));
   });
 
   // POST /scripts/:name/edit — save edited script
-  app.post<{ Params: { name: string } }>('/admin/scripts/:name/edit', async (req, reply) => {
+  app.post<{ Params: { name: string } }>('/scripts/:name/edit', async (req, reply) => {
     const userId = (req as any).userId;
     const body = req.body as any;
-    if (!body?.content) return reply.redirect('/admin/scripts', 303);
+    if (!body?.content) return reply.redirect('/scripts', 303);
     const language = ['bash', 'python', 'text'].includes(body.language) ? body.language : 'bash';
     const description = body.description ? String(body.description).slice(0, 1024) : null;
     const now = Math.floor(Date.now() / 1000);
     await pool.query('UPDATE agent_scripts SET content = $1, description = $2, language = $3, updated_at = $4 WHERE user_id = $5 AND name = $6',
       [String(body.content), description, language, now, userId, req.params.name]);
-    return reply.redirect('/admin/scripts', 303);
+    return reply.redirect('/scripts', 303);
   });
 
   // GET /scripts/:name/view — view script content (read-only)
-  app.get<{ Params: { name: string } }>('/admin/scripts/:name/view', async (req, reply) => {
+  app.get<{ Params: { name: string } }>('/scripts/:name/view', async (req, reply) => {
     const userId = (req as any).userId;
     const lang = detectLang(req);
     const script = (await pool.query(`SELECT * FROM agent_scripts WHERE user_id = $1 AND name = $2`, [userId, req.params.name])).rows[0] as any;
@@ -1393,28 +1393,28 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
       <h1>📜 ${escapeHtml(script.name)}</h1>
       <p class="muted">${escapeHtml(script.description || '')} · ${script.language} · ${script.content.length} ${t(lang, 'scripts.bytes')}</p>
       <p>
-        <a class="btn secondary" href="/admin/scripts/${encodeURIComponent(script.name)}/edit">${t(lang, 'scripts.edit_button')}</a>
-        <a class="btn secondary" href="/admin/scripts">${t(lang, 'scripts.back_button')}</a>
+        <a class="btn secondary" href="/scripts/${encodeURIComponent(script.name)}/edit">${t(lang, 'scripts.edit_button')}</a>
+        <a class="btn secondary" href="/scripts">${t(lang, 'scripts.back_button')}</a>
       </p>
       <pre style="background:#0a0c10;padding:16px;border-radius:8px;overflow:auto;font-size:0.85em;line-height:1.4">${escapeHtml(script.content)}</pre>
     `, userId, lang));
   });
 
   // POST /scripts/:name/delete — delete a script
-  app.post<{ Params: { name: string } }>('/admin/scripts/:name/delete', async (req, reply) => {
+  app.post<{ Params: { name: string } }>('/scripts/:name/delete', async (req, reply) => {
     const userId = (req as any).userId;
     await pool.query(`DELETE FROM agent_scripts WHERE user_id = $1 AND name = $2`, [userId, req.params.name]);
-    return reply.redirect('/admin/scripts', 303);
+    return reply.redirect('/scripts', 303);
   });
 
   // GET /scripts/import — import a script from URL or file upload
-  app.get('/admin/scripts/import', async (req, reply) => {
+  app.get('/scripts/import', async (req, reply) => {
     const userId = (req as any).userId;
     const lang = detectLang(req);
     return reply.type('text/html').send(shell(t(lang, 'scripts.import'), `
       <h1>${t(lang, 'scripts.import')}</h1>
       <h2>${t(lang, 'scripts.from_url')}</h2>
-      <form method="POST" action="/admin/scripts/import/url" style="max-width:800px">
+      <form method="POST" action="/scripts/import/url" style="max-width:800px">
         <p><label for="a11y-scripts.url-label-2">${t(lang, 'scripts.url_label')}</label><input id="a11y-scripts.url-label-2" type="url" name="url" required placeholder="${t(lang, 'scripts.url_placeholder')}" style="width:100%"></p>
         <p><label for="a11y-scripts.save-as-name-2">${t(lang, 'scripts.save_as_name')}</label><input id="a11y-scripts.save-as-name-2" type="text" name="name" required pattern="[a-zA-Z0-9._-]+" maxlength="128" placeholder="${t(lang, 'scripts.save_as_name_placeholder')}" style="width:300px"></p>
         <p><label for="a11y-scripts.language-11">${t(lang, 'scripts.language')}</label>
@@ -1424,10 +1424,10 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
             <option value="text">text</option>
           </select>
         </p>
-        <p><button type="submit">${t(lang, 'scripts.import_from_url')}</button> <a class="btn secondary" href="/admin/scripts">${t(lang, 'common.cancel')}</a></p>
+        <p><button type="submit">${t(lang, 'scripts.import_from_url')}</button> <a class="btn secondary" href="/scripts">${t(lang, 'common.cancel')}</a></p>
       </form>
       <h2>${t(lang, 'scripts.from_file_upload')}</h2>
-      <form method="POST" action="/admin/scripts/import/upload" enctype="multipart/form-data" style="max-width:800px">
+      <form method="POST" action="/scripts/import/upload" enctype="multipart/form-data" style="max-width:800px">
         <p><label for="a11y-scripts.file-label-2">${t(lang, 'scripts.file_label')}</label><input id="a11y-scripts.file-label-2" type="file" name="file" required></p>
         <p><label for="a11y-scripts.save-as-name-optional-2">${t(lang, 'scripts.save_as_name_optional')}</label><input id="a11y-scripts.save-as-name-optional-2" type="text" name="name" pattern="[a-zA-Z0-9._-]+" maxlength="128" placeholder="${t(lang, 'scripts.save_as_name_placeholder')}" style="width:300px"></p>
         <p><label for="a11y-scripts.language-12">${t(lang, 'scripts.language')}</label>
@@ -1437,19 +1437,19 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
             <option value="text">text</option>
           </select>
         </p>
-        <p><button type="submit">${t(lang, 'scripts.upload_button')}</button> <a class="btn secondary" href="/admin/scripts">${t(lang, 'common.cancel')}</a></p>
+        <p><button type="submit">${t(lang, 'scripts.upload_button')}</button> <a class="btn secondary" href="/scripts">${t(lang, 'common.cancel')}</a></p>
       </form>
     `, userId, lang));
   });
 
   // POST /scripts/import/url — fetch from URL and store
-  app.post('/admin/scripts/import/url', async (req, reply) => {
+  app.post('/scripts/import/url', async (req, reply) => {
     const userId = (req as any).userId;
     const lang = detectLang(req);
     const body = req.body as any;
-    if (!body?.url || !body?.name) return reply.redirect('/admin/scripts/import', 303);
+    if (!body?.url || !body?.name) return reply.redirect('/scripts/import', 303);
     const name = String(body.name).trim();
-    if (!/^[a-zA-Z0-9._-]+$/.test(name)) return reply.redirect('/admin/scripts/import', 303);
+    if (!/^[a-zA-Z0-9._-]+$/.test(name)) return reply.redirect('/scripts/import', 303);
     const language = ['bash', 'python', 'text'].includes(body.language) ? body.language : 'bash';
 
     // Security: validate URL to prevent SSRF (same protections as webhooks)
@@ -1457,10 +1457,10 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
     try {
       parsedUrl = new URL(body.url);
     } catch {
-      return reply.type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${t(lang, 'scripts.invalid_url')}</div><p><a class="btn" href="/admin/scripts/import">${t(lang, 'scripts.try_again')}</a></p>`, userId, lang));
+      return reply.type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${t(lang, 'scripts.invalid_url')}</div><p><a class="btn" href="/scripts/import">${t(lang, 'scripts.try_again')}</a></p>`, userId, lang));
     }
     if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
-      return reply.type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${t(lang, 'scripts.only_http_https')}</div><p><a class="btn" href="/admin/scripts/import">${t(lang, 'scripts.try_again')}</a></p>`, userId, lang));
+      return reply.type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${t(lang, 'scripts.only_http_https')}</div><p><a class="btn" href="/scripts/import">${t(lang, 'scripts.try_again')}</a></p>`, userId, lang));
     }
     const hostname = parsedUrl.hostname.toLowerCase();
     const isPrivate =
@@ -1472,7 +1472,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
       (hostname.startsWith('172.') && parseInt(hostname.split('.')[1], 10) >= 16 && parseInt(hostname.split('.')[1], 10) <= 31) ||
       /^0x[0-9a-f]{1,8}$/i.test(hostname) || /^\d{1,10}$/.test(hostname);
     if (isPrivate) {
-      return reply.type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${t(lang, 'scripts.no_private_ips')}</div><p><a class="btn" href="/admin/scripts/import">${t(lang, 'scripts.try_again')}</a></p>`, userId, lang));
+      return reply.type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${t(lang, 'scripts.no_private_ips')}</div><p><a class="btn" href="/scripts/import">${t(lang, 'scripts.try_again')}</a></p>`, userId, lang));
     }
 
     try {
@@ -1510,19 +1510,19 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
       } else {
         await pool.query(`INSERT INTO agent_scripts (user_id, name, content, description, language, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7)`, [userId, name, content, t(lang, 'scripts.imported_from', { url: body.url }), language, now, now]);
       }
-      return reply.redirect('/admin/scripts', 303);
+      return reply.redirect('/scripts', 303);
     } catch (e: any) {
-      return reply.type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${t(lang, 'scripts.failed_import', { msg: e.message })}</div><p><a class="btn" href="/admin/scripts/import">${t(lang, 'scripts.try_again')}</a> <a class="btn secondary" href="/admin/scripts">${t(lang, 'common.back')}</a></p>`, userId, lang));
+      return reply.type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${t(lang, 'scripts.failed_import', { msg: e.message })}</div><p><a class="btn" href="/scripts/import">${t(lang, 'scripts.try_again')}</a> <a class="btn secondary" href="/scripts">${t(lang, 'common.back')}</a></p>`, userId, lang));
     }
   });
 
   // POST /scripts/import/upload — handle file upload
-  app.post('/admin/scripts/import/upload', async (req, reply) => {
+  app.post('/scripts/import/upload', async (req, reply) => {
     const userId = (req as any).userId;
     const lang = detectLang(req);
     try {
       const file = await req.file();
-      if (!file) return reply.redirect('/admin/scripts/import', 303);
+      if (!file) return reply.redirect('/scripts/import', 303);
       const buffer = await file.toBuffer();
       const content = buffer.toString('utf-8');
       if (content.length > 1024 * 1024) throw new Error(t(lang, 'scripts.too_large'));
@@ -1541,9 +1541,9 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
       } else {
         await pool.query(`INSERT INTO agent_scripts (user_id, name, content, description, language, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7)`, [userId, name, content, t(lang, 'scripts.uploaded_from', { filename: file.filename || '' }), language, now, now]);
       }
-      return reply.redirect('/admin/scripts', 303);
+      return reply.redirect('/scripts', 303);
     } catch (e: any) {
-      return reply.type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${t(lang, 'scripts.failed_upload', { msg: e.message })}</div><p><a class="btn" href="/admin/scripts/import">${t(lang, 'scripts.try_again')}</a></p>`, userId, lang));
+      return reply.type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${t(lang, 'scripts.failed_upload', { msg: e.message })}</div><p><a class="btn" href="/scripts/import">${t(lang, 'scripts.try_again')}</a></p>`, userId, lang));
     }
   });
 

@@ -1494,6 +1494,186 @@ function cosineSimilarity(a: Float32Array, b: Float32Array): number {
   return denom === 0 ? 0 : dot / denom;
 }
 
+// ===========================================================================
+// Admin Panel — DB functions required by src/admin/panel/*.ts
+// ===========================================================================
+
+/** List all minds across all users, joined with owner info and memory count. */
+export async function listAllMinds(): Promise<any[]> {
+  const { rows } = await pool.query(`
+    SELECT m.*, u.email AS user_email, u.display_name AS user_display_name,
+           (SELECT COUNT(*) FROM memories WHERE mind_id = m.id) AS memory_count
+    FROM minds m
+    JOIN users u ON m.user_id = u.id
+    ORDER BY m.created_at DESC
+  `);
+  return rows;
+}
+
+/** Count total memories across all minds. */
+export async function countAllMemories(): Promise<number> {
+  const { rows } = await pool.query('SELECT COUNT(*) AS cnt FROM memories');
+  return parseInt(rows[0]?.cnt, 10) || 0;
+}
+
+/** List all memories across all minds with pagination and optional filters. */
+export async function listAllMemories(opts?: {
+  limit?: number; offset?: number;
+  mindId?: string; category?: string; priority?: string;
+}): Promise<any[]> {
+  const conditions: string[] = [];
+  const params: any[] = [];
+  let idx = 1;
+
+  if (opts?.mindId) { conditions.push(`mind_id = $${idx++}`); params.push(opts.mindId); }
+  if (opts?.category) { conditions.push(`category = $${idx++}`); params.push(opts.category); }
+  if (opts?.priority) { conditions.push(`priority = $${idx++}`); params.push(opts.priority); }
+
+  const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+  const limit = opts?.limit || 100;
+  const offset = opts?.offset || 0;
+
+  const { rows } = await pool.query(
+    `SELECT * FROM memories ${where} ORDER BY created_at DESC LIMIT $${idx++} OFFSET $${idx++}`,
+    [...params, limit, offset]
+  );
+  return rows;
+}
+
+/** Get a single memory by ID (no mind_id scoping — admin access). */
+export async function getMemoryById(memoryId: string): Promise<any | null> {
+  const { rows } = await pool.query('SELECT * FROM memories WHERE id = $1', [memoryId]);
+  return rows[0] || null;
+}
+
+/** Search memories globally across all minds (admin). */
+export async function searchMemoriesGlobal(query: string, limit: number = 50): Promise<any[]> {
+  const { rows } = await pool.query(
+    `SELECT *, ts_rank_cd(search_vector, plainto_tsquery('english', $1)) AS rank
+     FROM memories
+     WHERE search_vector @@ plainto_tsquery('english', $1)
+     ORDER BY rank DESC
+     LIMIT $2`,
+    [query, limit]
+  );
+  return rows;
+}
+
+/** Bulk delete memories matching filters (admin). Returns number deleted. */
+export async function bulkDeleteMemoriesByFilter(filters: {
+  mindId?: string; category?: string; priority?: string; source?: string;
+  olderThan?: number; // epoch seconds — delete memories created before this
+}): Promise<number> {
+  const conditions: string[] = [];
+  const params: any[] = [];
+  let idx = 1;
+
+  if (filters.mindId) { conditions.push(`mind_id = $${idx++}`); params.push(filters.mindId); }
+  if (filters.category) { conditions.push(`category = $${idx++}`); params.push(filters.category); }
+  if (filters.priority) { conditions.push(`priority = $${idx++}`); params.push(filters.priority); }
+  if (filters.source) { conditions.push(`source = $${idx++}`); params.push(filters.source); }
+  if (filters.olderThan) { conditions.push(`created_at < $${idx++}`); params.push(filters.olderThan); }
+
+  if (conditions.length === 0) return 0; // Safety: no accidental full wipe
+
+  const where = `WHERE ${conditions.join(' AND ')}`;
+  const result = await pool.query(`DELETE FROM memories ${where}`, params);
+  return result.rowCount || 0;
+}
+
+/** Set or clear the admin flag for a user. */
+export async function setUserAdmin(userId: string, admin: boolean): Promise<boolean> {
+  const result = await pool.query('UPDATE users SET is_admin = $1 WHERE id = $2', [admin ? 1 : 0, userId]);
+  return (result.rowCount || 0) > 0;
+}
+
+/** Reset a user's password (admin action — no old password check). */
+export async function resetUserPassword(userId: string, newPasswordHash: string): Promise<boolean> {
+  const result = await pool.query('UPDATE users SET password_hash = $1 WHERE id = $2', [newPasswordHash, userId]);
+  return (result.rowCount || 0) > 0;
+}
+
+/** Update a user's email. Throws on duplicate. */
+export async function updateUserEmail(userId: string, email: string): Promise<boolean> {
+  const result = await pool.query('UPDATE users SET email = $1 WHERE id = $2', [email, userId]);
+  return (result.rowCount || 0) > 0;
+}
+
+/** Update a user's display name. */
+export async function updateUserDisplayName(userId: string, displayName: string): Promise<boolean> {
+  const result = await pool.query('UPDATE users SET display_name = $1 WHERE id = $2', [displayName, userId]);
+  return (result.rowCount || 0) > 0;
+}
+
+/** List all computers across all users with owner info. */
+export async function listAllComputers(): Promise<any[]> {
+  const { rows } = await pool.query(`
+    SELECT c.*, u.email AS user_email, u.display_name AS user_display_name
+    FROM computers c
+    JOIN users u ON c.user_id = u.id
+    ORDER BY c.created_at DESC
+  `);
+  return rows;
+}
+
+/** Get a computer by ID with owner info (admin — no user scoping). */
+export async function getComputerById(computerId: string): Promise<any | null> {
+  const { rows } = await pool.query(`
+    SELECT c.*, u.email AS user_email, u.display_name AS user_display_name
+    FROM computers c
+    JOIN users u ON c.user_id = u.id
+    WHERE c.id = $1
+  `, [computerId]);
+  return rows[0] || null;
+}
+
+/** Delete a computer (admin — no user scoping). Returns true if deleted. */
+export async function deleteComputerAdmin(computerId: string): Promise<boolean> {
+  const result = await pool.query('DELETE FROM computers WHERE id = $1', [computerId]);
+  return (result.rowCount || 0) > 0;
+}
+
+/** Toggle a computer's disabled state. Returns the new disabled value (0 or 1). */
+export async function toggleComputerDisabled(computerId: string): Promise<number> {
+  const { rows } = await pool.query('SELECT disabled FROM computers WHERE id = $1', [computerId]);
+  if (rows.length === 0) return 0;
+  const newDisabled = rows[0].disabled === 1 ? 0 : 1;
+  await pool.query('UPDATE computers SET disabled = $1 WHERE id = $2', [newDisabled, computerId]);
+  return newDisabled;
+}
+
+/** Get recent commands for a computer (admin). */
+export async function getComputerCommands(computerId: string, limit: number = 50): Promise<any[]> {
+  const { rows } = await pool.query(
+    'SELECT * FROM computer_commands WHERE computer_id = $1 ORDER BY created_at DESC LIMIT $2',
+    [computerId, limit]
+  );
+  return rows;
+}
+
+/** List all tasks across all minds. */
+export async function listAllTasks(): Promise<any[]> {
+  const { rows } = await pool.query(`
+    SELECT t.*, m.name AS mind_name, mi.user_id AS mind_owner
+    FROM agent_tasks t
+    LEFT JOIN minds m ON t.mind_id = m.id
+    LEFT JOIN users mi ON m.user_id = mi.id
+    ORDER BY t.id DESC
+  `);
+  return rows;
+}
+
+/** List all scripts across all users with owner info. */
+export async function listAllScripts(): Promise<any[]> {
+  const { rows } = await pool.query(`
+    SELECT s.*, u.email AS user_email
+    FROM agent_scripts s
+    JOIN users u ON s.user_id = u.id
+    ORDER BY s.id DESC
+  `);
+  return rows;
+}
+
 // Export the pool so route files (which previously imported `db`) can be
 // migrated incrementally. Prefer the exported functions above for new code.
 export { pool };
