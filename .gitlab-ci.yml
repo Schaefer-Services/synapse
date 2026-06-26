@@ -19,7 +19,7 @@ stages:
 
 test:node:
   stage: test
-  image: node:22-slim
+  image: node:20-bookworm
   tags:
   - linux
   needs: []
@@ -94,7 +94,7 @@ test:node:
 # the same runner). This override sets rules to never run.
 test:nodejs:
   stage: test
-  image: node:22-slim
+  image: node:20-bookworm
   tags:
   - linux
   rules:
