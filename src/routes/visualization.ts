@@ -174,7 +174,12 @@ export default async function visualizationRoutes(app: FastifyInstance) {
     if (!ok) return;
     const mind = (req as any).mind;
 
-    const memories = db.prepare('SELECT tags FROM memories WHERE mind_id = ?').all(mind.id) as any[];
+    // Safety LIMIT: prevents loading an entire mind's `tags` column into JS
+    // for the frequency-count loop below. Matches MAX_EXPORT_LIMIT. Real-world
+    // minds rarely exceed this; if they do, the response is approximate (top
+    // tags from the first 100k memories) rather than crashing with OOM.
+    const MAX_TAGS_SCAN = 100_000;
+    const memories = db.prepare('SELECT tags FROM memories WHERE mind_id = ? LIMIT ?').all(mind.id, MAX_TAGS_SCAN) as any[];
     const tagFrequency = new Map<string, number>();
     for (const m of memories) {
       try {
@@ -194,7 +199,10 @@ export default async function visualizationRoutes(app: FastifyInstance) {
     return {
       tags: sortedTags,
       count: sortedTags.length,
+      // Kept as `total_memories` for backwards compat with existing clients.
+      // Semantically this is the count of scanned memories (capped at 100k).
       total_memories: memories.length,
+      scanned_memories: memories.length,
     };
   });
 

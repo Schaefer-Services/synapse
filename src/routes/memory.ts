@@ -673,18 +673,30 @@ export default async function (app: FastifyInstance) {
     const query = req.query as any;
     const since = parseInt(query?.since || '0');
 
-    const memories = db.prepare(
-      'SELECT * FROM memories WHERE mind_id = ? AND updated_at > ? ORDER BY updated_at ASC'
-    ).all(mind.id, since) as any[];
+    // Safety LIMIT: when since=0 (initial sync) the query would otherwise
+    // return the entire mind. Match MAX_EXPORT_LIMIT to bound memory use.
+    const DIFF_LIMIT = 50_000;
+    const totalCount = (db.prepare('SELECT COUNT(*) as c FROM memories WHERE mind_id = ? AND updated_at > ?').get(mind.id, since) as any).c as number;
+    const isTruncated = totalCount > DIFF_LIMIT;
+    const rows = db.prepare(
+      'SELECT * FROM memories WHERE mind_id = ? AND updated_at > ? ORDER BY updated_at ASC LIMIT ?'
+    ).all(mind.id, since, DIFF_LIMIT) as any[];
 
     const now = Math.floor(Date.now() / 1000);
-    return {
-      memories: memories.map(r => ({ ...r, tags: JSON.parse(r.tags || '[]') })),
-      count: memories.length,
+    const response: any = {
+      memories: rows.map(r => ({ ...r, tags: JSON.parse(r.tags || '[]') })),
+      count: rows.length,
       since,
       current_time: now,
       hint: `Use current_time (${now}) as your next ?since= value for incremental updates.`,
     };
+    if (isTruncated) {
+      response.truncated = true;
+      response.total_in_mind = totalCount;
+      response.diff_limit = DIFF_LIMIT;
+      response.warning = `Diff truncated: ${totalCount} memories match ?since=${since} but the limit is ${DIFF_LIMIT}. Re-call with a more recent ?since= (e.g. the most recent updated_at in this response) to paginate.`;
+    }
+    return response;
   });
 
   // ===================================================================

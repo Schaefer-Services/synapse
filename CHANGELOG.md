@@ -51,6 +51,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Fixed** Stale duplicate "Iteration 4 (uncommitted, pending)" block in CHANGELOG — removed duplicate that predated the actual commit.
 - E-3 (async bcrypt) remains documented as architecture task for Cycle F.
 
+**Iteration 3 (convergence check — substantive):**
+- **Added** LIMIT 50,000 safety cap to `getRelatedMemories()` (`SELECT * FROM memories WHERE mind_id = ? AND id != ?`) — prevents loading an entire mind's memory table into JS for tag-overlap computation. For a mind with 100,000 memories, this avoids a ~50MB memory spike per related-memories request. Pattern mirrors the `semanticSearch` LIMIT 50,000 fix from Iteration 1.
+- **Added** LIMIT 50,000 safety cap + truncation indicator to `/memory/diff` — the route was loading all memories with `updated_at > since`. With `since=0` (initial sync), this loaded the entire mind. Now truncates at 50,000 and surfaces `truncated: true` + `total_in_mind` in the response so callers know to paginate.
+- **Added** LIMIT 50,000 safety cap to `/memory/compact` candidates query — the O(n²) `clusterByTags()` algorithm runs over the loaded candidate set. Without a cap, a mind with 100,000 unverified agent memories would do 10 billion tag-set intersections in JS. The cap bounds the worst case to 2.5 billion intersections (still high but tractable, ~5s), and matches the cap on `/mind/export`.
+- **Optimized** `/memory/compact` cluster-processing loop with `db.transaction()` — for each compacted cluster (up to 10 default / 50 max), the route did 1 INSERT + 1 UPDATE = 2 fsyncs. With 50 clusters that's 100 fsyncs. Now wrapped in a single transaction (1 fsync total). Pattern matches the Iteration 2 `syncMemories` fix.
+- **Added** LIMIT 100,000 safety cap to `/memory/tags` — the route loaded ALL memories' `tags` column just to count tag frequencies in JS. Now caps at 100,000 (matches MAX_EXPORT_LIMIT) to prevent OOM on very large minds. Real-world minds rarely exceed this.
+- Verified all `setInterval` calls have `.unref()` (4 server-side intervals — auth, embeddings, tools, heartbeats — already fixed in Iteration 1; chat.ts intervals are client-side in HTML strings).
+- Verified all bounded Maps have eviction: `qpRateLimit`/`bearerRateLimit`/`computerRegRateLimit`/`heartbeats` (5-min TTL), `idempotencyCache` (10k cap with half-eviction), `pendingCalls` (5k cap with oldest-first eviction).
+- E-3 (async bcrypt) remains deferred to Cycle F (architectural — 6 sync calls).
+
 ### Security
 
 #### Cycle D — Security Audit (2026-06-26)

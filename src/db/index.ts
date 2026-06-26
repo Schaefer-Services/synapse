@@ -826,8 +826,13 @@ export function getRelatedMemories(mindId: string, memoryId: string, limit: numb
   const tags = JSON.parse(source.tags || '[]') as string[];
   if (tags.length === 0) return [];
 
-  // Find memories that share at least one tag (excluding self)
-  const allMemories = db.prepare('SELECT * FROM memories WHERE mind_id = ? AND id != ?').all(mindId, memoryId) as any[];
+  // Find memories that share at least one tag (excluding self).
+  // Safety LIMIT: prevents loading an entire mind's memory table into JS for
+  // the tag-overlap filter below. Tag storage is JSON, so we can't push the
+  // filter into SQL efficiently. The cap matches semanticSearch / /mind/export.
+  // At ~1KB per memory row, 50k rows ≈ 50MB — bounded memory spike per request.
+  const MAX_RELATED_SCAN = 50_000;
+  const allMemories = db.prepare('SELECT * FROM memories WHERE mind_id = ? AND id != ? LIMIT ?').all(mindId, memoryId, MAX_RELATED_SCAN) as any[];
   const related = allMemories
     .map(m => {
       const mTags = JSON.parse(m.tags || '[]') as string[];
