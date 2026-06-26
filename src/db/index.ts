@@ -239,7 +239,7 @@ function getWelcomeContent(lang?: string): string {
 // === User operations ===
 export async function createUser(email: string, password: string, displayName?: string) {
   const id = randomUUID();
-  const hash = bcrypt.hashSync(password, 10);
+  const hash = await bcrypt.hash(password, 10);
   const now = Math.floor(Date.now() / 1000);
   await pool.query(
     'INSERT INTO users (id, email, password_hash, display_name, created_at) VALUES ($1, $2, $3, $4, $5)',
@@ -252,7 +252,7 @@ export async function verifyUser(email: string, password: string) {
   const { rows } = await pool.query('SELECT * FROM users WHERE email = $1', [email.toLowerCase()]);
   const row = rows[0];
   if (!row) return null;
-  if (!bcrypt.compareSync(password, row.password_hash)) return null;
+  if (!(await bcrypt.compare(password, row.password_hash))) return null;
   return { id: row.id, email: row.email, display_name: row.display_name };
 }
 
@@ -823,8 +823,8 @@ export async function changePassword(userId: string, oldPassword: string, newPas
   const { rows } = await pool.query('SELECT * FROM users WHERE id = $1', [userId]);
   const user = rows[0];
   if (!user) return false;
-  if (!bcrypt.compareSync(oldPassword, user.password_hash)) return false;
-  const hash = bcrypt.hashSync(newPassword, 10);
+  if (!(await bcrypt.compare(oldPassword, user.password_hash))) return false;
+  const hash = await bcrypt.hash(newPassword, 10);
   await pool.query('UPDATE users SET password_hash = $1 WHERE id = $2', [hash, userId]);
   return true;
 }
@@ -856,7 +856,7 @@ export async function verifyPasswordReset(token: string): Promise<{ userId: stri
 export async function usePasswordReset(token: string, newPassword: string): Promise<boolean> {
   const reset = await verifyPasswordReset(token);
   if (!reset) return false;
-  const hash = bcrypt.hashSync(newPassword, 10);
+  const hash = await bcrypt.hash(newPassword, 10);
   await pool.query('UPDATE users SET password_hash = $1 WHERE id = $2', [hash, reset.userId]);
   await pool.query('UPDATE password_resets SET used_at = $1 WHERE token = $2', [Math.floor(Date.now() / 1000), token]);
   return true;
@@ -965,7 +965,7 @@ export async function deleteUserAdmin(userId: string): Promise<boolean> {
  */
 export async function createUserAdmin(email: string, password: string, displayName?: string, isAdminFlag: boolean = false) {
   const id = randomUUID();
-  const hash = bcrypt.hashSync(password, 10);
+  const hash = await bcrypt.hash(password, 10);
   const now = Math.floor(Date.now() / 1000);
   await pool.query(
     'INSERT INTO users (id, email, password_hash, display_name, created_at, is_admin, disabled) VALUES ($1, $2, $3, $4, $5, $6, 0)',

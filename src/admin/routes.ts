@@ -880,7 +880,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
     const user = (await pool.query(`SELECT * FROM users WHERE id = $1`, [userId])).rows[0] as any;
     if (!user) return reply.redirect('/logout', 303);
     const bcrypt = await import('bcryptjs');
-    if (!bcrypt.compareSync(body.password || '', user.password_hash)) {
+    if (!(await bcrypt.compare(body.password || '', user.password_hash))) {
       return reply.type('text/html').send(shell(t(lang, 'settings.title'), '<div class="card err">' + escapeHtml(t(lang, 'settings.password_wrong') || 'Current password is incorrect.') + '</div><a class="btn" href="/settings">' + escapeHtml(t(lang, 'common.back') || 'Back') + '</a>', userId, lang));
     }
 
