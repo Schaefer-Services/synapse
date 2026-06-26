@@ -126,6 +126,7 @@ interface PendingCall {
 }
 
 const pendingCalls: PendingCall[] = [];
+const MAX_PENDING_CALLS = 5000;
 let processorRunning = false;
 
 /** Notify all webhooks for a mind about an event. Called from storeMemory, etc. */
@@ -139,6 +140,10 @@ export function notifyWebhooks(mindId: string, event: WebhookEvent, data: unknow
 
     for (const hook of hooks) {
       if (!eventMatches(event, hook.events)) continue;
+      // Evict oldest calls if cap is reached (backpressure for bulk operations)
+      if (pendingCalls.length >= MAX_PENDING_CALLS) {
+        pendingCalls.shift();
+      }
       pendingCalls.push({
         webhookId: hook.id,
         mindId,

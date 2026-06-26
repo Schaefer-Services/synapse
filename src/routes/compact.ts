@@ -119,10 +119,12 @@ export default async function compactRoutes(app: FastifyInstance) {
         now, now, 'system', 0.7,
       );
 
-      // Soft-delete (expire) the original memories
+      // Soft-delete (expire) the original memories — single batched UPDATE
       const ids = cluster.map(m => m.id);
-      for (const memId of ids) {
-        db.prepare('UPDATE memories SET expires_at = ? WHERE id = ?').run(now, memId);
+      if (ids.length > 0) {
+        const placeholders = ids.map(() => '?').join(',');
+        db.prepare(`UPDATE memories SET expires_at = ? WHERE id IN (${placeholders})`)
+          .run(now, ...ids);
       }
 
       // Fire webhook

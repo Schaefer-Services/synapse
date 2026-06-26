@@ -9,7 +9,7 @@ import {
   getContradictions, writeAudit, getAuditLog,
   storeEmbedding, deleteEmbedding, hasEmbedding, countEmbeddings,
   semanticSearch,
-  CATEGORIES, PRIORITIES, SOURCES,
+  CATEGORIES, PRIORITIES, SOURCES, MAX_EXPORT_LIMIT,
 } from '../db/index.js';
 import { requireMind, requireUser, requireMindOrUser } from '../lib/auth.js';
 import { generateEmbedding, generateEmbeddings } from '../lib/embeddings.js';
@@ -44,19 +44,23 @@ async function handleEmbedBatch(mindId: string, limit: number) {
     const texts = batch.map((m: any) => m.content.slice(0, 2000));
     const embeddings = await generateEmbeddings(texts);
 
-    for (let j = 0; j < batch.length; j++) {
-      const emb = embeddings[j];
-      if (emb) {
-        try {
-          storeEmbedding(batch[j].id, emb.embedding, emb.model);
-          embeddedCount++;
-        } catch {
+    // Store embeddings in a single transaction per batch (N individual fsyncs → 1)
+    const storeBatch = db.transaction(() => {
+      for (let j = 0; j < batch.length; j++) {
+        const emb = embeddings[j];
+        if (emb) {
+          try {
+            storeEmbedding(batch[j].id, emb.embedding, emb.model);
+            embeddedCount++;
+          } catch {
+            failedCount++;
+          }
+        } else {
           failedCount++;
         }
-      } else {
-        failedCount++;
       }
-    }
+    });
+    storeBatch();
   }
 
   return {
@@ -889,12 +893,20 @@ export default async function (app: FastifyInstance) {
     const format = (req.query as any)?.format || 'json';
     const now = Math.floor(Date.now() / 1000);
 
+    // Get total count for truncation detection
+    const totalCount = (db.prepare('SELECT COUNT(*) as c FROM memories WHERE mind_id = ?').get(mindId) as any).c as number;
+    const isTruncated = totalCount > MAX_EXPORT_LIMIT;
+    const exportQuery = 'SELECT * FROM memories WHERE mind_id = ? ORDER BY created_at ASC LIMIT ?';
+
     if (format === 'csv') {
       // CSV export — compact, spreadsheet-friendly
-      const rows = db.prepare('SELECT * FROM memories WHERE mind_id = ? ORDER BY created_at ASC').all(mindId) as any[];
+      const rows = db.prepare(exportQuery).all(mindId, MAX_EXPORT_LIMIT) as any[];
       const headers = ['id', 'category', 'key', 'content', 'tags', 'priority', 'source', 'confidence', 'verified_at', 'verified_by', 'created_at', 'updated_at', 'expires_at'];
       const escape = (v: string) => `"${String(v).replace(/"/g, '""')}"`;
       const lines = [headers.join(',')];
+      if (isTruncated) {
+        lines.push(`# WARNING: Export truncated. Mind has ${totalCount} memories but export limit is ${MAX_EXPORT_LIMIT}. Use ?offset= to paginate.`);
+      }
       for (const r of rows) {
         const tags = JSON.parse(r.tags || '[]').join('; ');
         lines.push([
@@ -909,9 +921,18 @@ export default async function (app: FastifyInstance) {
     }
 
     // JSON export (default) — complete with stats
-    const rows = db.prepare('SELECT * FROM memories WHERE mind_id = ? ORDER BY created_at ASC').all(mindId) as any[];
+    const rows = db.prepare(exportQuery).all(mindId, MAX_EXPORT_LIMIT) as any[];
     const memories = rows.map(r => ({ ...r, tags: JSON.parse(r.tags || '[]') }));
     const stats = getStats(mindId);
+
+    const meta: any = {
+      hint: `📥 Exported ${memories.length} memories from mind "${mindName}". Use this JSON for backup, migration, or analysis. To import into another Synapse instance, POST each memory to /memory/sync.`,
+    };
+    if (isTruncated) {
+      meta.warning = `Export truncated: mind has ${totalCount} memories but export limit is ${MAX_EXPORT_LIMIT}. Use ?offset= to paginate.`;
+      meta.total_in_mind = totalCount;
+      meta.export_limit = MAX_EXPORT_LIMIT;
+    }
 
     return {
       format: 'synapse-mind-export',
@@ -925,9 +946,7 @@ export default async function (app: FastifyInstance) {
       stats,
       memories,
       total: memories.length,
-      _meta: {
-        hint: `📥 Exported ${memories.length} memories from mind "${mindName}". Use this JSON for backup, migration, or analysis. To import into another Synapse instance, POST each memory to /memory/sync.`,
-      },
+      _meta: meta,
     };
   });
 

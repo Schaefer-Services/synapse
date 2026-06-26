@@ -844,11 +844,14 @@ export function getRelatedMemories(mindId: string, memoryId: string, limit: numb
 export function syncMemories(mindId: string, memories: any[]) {
   let stored = 0;
   let updated = 0;
-  for (const m of memories) {
-    const result = storeMemory(mindId, m);
-    if (result.updated) updated++;
-    else stored++;
-  }
+  const syncFn = db.transaction(() => {
+    for (const m of memories) {
+      const result = storeMemory(mindId, m);
+      if (result.updated) updated++;
+      else stored++;
+    }
+  });
+  syncFn();
   return { stored, updated, total: memories.length };
 }
 
@@ -1168,26 +1171,30 @@ export function importMind(userId: string, data: {
   // import without the welcome, they can delete it from the UI afterwards.)
   const mind = createMind(userId, data.name, data.description);
   let imported = 0;
-  for (const m of data.memories || []) {
-    try {
-      storeMemory(mind.id, {
-        category: m.category,
-        key: m.key || undefined,
-        content: m.content,
-        tags: Array.isArray(m.tags) ? m.tags : [],
-        priority: m.priority,
-        source: m.source,
-        confidence: m.confidence,
-        expires_at: m.expires_at ?? null,
-      });
-      imported++;
-    } catch (e) {
-      // Skip invalid memory entries rather than aborting the whole import.
-      // The admin sees the `imported` count and can investigate any missing
-      // entries by comparing with the source file.
-      console.error(`[admin] importMind: skipped invalid memory entry:`, e);
+  // Wrap in transaction for batch performance (N individual fsyncs → 1)
+  const importFn = db.transaction(() => {
+    for (const m of data.memories || []) {
+      try {
+        storeMemory(mind.id, {
+          category: m.category,
+          key: m.key || undefined,
+          content: m.content,
+          tags: Array.isArray(m.tags) ? m.tags : [],
+          priority: m.priority,
+          source: m.source,
+          confidence: m.confidence,
+          expires_at: m.expires_at ?? null,
+        });
+        imported++;
+      } catch (e) {
+        // Skip invalid memory entries rather than aborting the whole import.
+        // The admin sees the `imported` count and can investigate any missing
+        // entries by comparing with the source file.
+        console.error(`[admin] importMind: skipped invalid memory entry:`, e);
+      }
     }
-  }
+  });
+  importFn();
   return { mind, imported };
 }
 
@@ -1203,24 +1210,28 @@ export function importMind(userId: string, data: {
 export function importIntoMind(mindId: string, memories: any[]): { imported: number; updated: number } {
   let imported = 0;
   let updated = 0;
-  for (const m of memories || []) {
-    try {
-      const result = storeMemory(mindId, {
-        category: m.category,
-        key: m.key || undefined,
-        content: m.content,
-        tags: Array.isArray(m.tags) ? m.tags : [],
-        priority: m.priority,
-        source: m.source,
-        confidence: m.confidence,
-        expires_at: m.expires_at ?? null,
-      });
-      if (result.updated) updated++;
-      else imported++;
-    } catch (e) {
-      console.error(`[admin] importIntoMind: skipped invalid memory entry:`, e);
+  // Wrap in transaction for batch performance (N individual fsyncs → 1)
+  const importFn = db.transaction(() => {
+    for (const m of memories || []) {
+      try {
+        const result = storeMemory(mindId, {
+          category: m.category,
+          key: m.key || undefined,
+          content: m.content,
+          tags: Array.isArray(m.tags) ? m.tags : [],
+          priority: m.priority,
+          source: m.source,
+          confidence: m.confidence,
+          expires_at: m.expires_at ?? null,
+        });
+        if (result.updated) updated++;
+        else imported++;
+      } catch (e) {
+        console.error(`[admin] importIntoMind: skipped invalid memory entry:`, e);
+      }
     }
-  }
+  });
+  importFn();
   return { imported, updated };
 }
 
@@ -1256,6 +1267,9 @@ export function getMindDetails(mindId: string): { mind: any; memories: any[]; st
 export const CATEGORIES = VALID_CATEGORIES;
 export const PRIORITIES = VALID_PRIORITIES;
 export const SOURCES = VALID_SOURCES;
+
+/** Safety limit for /mind/export to prevent unbounded memory allocation. */
+export const MAX_EXPORT_LIMIT = 100_000;
 
 // === Screen Remote Agent: install codes ===
 const INSTALL_CODE_LIFETIME = 24 * 3600; // 24 hours
