@@ -45,7 +45,6 @@ async function handleEmbedBatch(mindId: string, limit: number) {
     const texts = batch.map((m: any) => m.content.slice(0, 2000));
     const embeddings = await generateEmbeddings(texts);
 
-<<<<<<< HEAD
     for (let j = 0; j < batch.length; j++) {
       const emb = embeddings[j];
       if (emb) {
@@ -53,25 +52,12 @@ async function handleEmbedBatch(mindId: string, limit: number) {
           await storeEmbedding(batch[j].id, emb.embedding, emb.model);
           embeddedCount++;
         } catch {
-=======
-    // Store embeddings in a single transaction per batch (N individual fsyncs → 1)
-    const storeBatch = db.transaction(() => {
-      for (let j = 0; j < batch.length; j++) {
-        const emb = embeddings[j];
-        if (emb) {
-          try {
-            storeEmbedding(batch[j].id, emb.embedding, emb.model);
-            embeddedCount++;
-          } catch {
-            failedCount++;
-          }
-        } else {
->>>>>>> a97fde903f4f4935205a950e71a00b22e547cc4d
           failedCount++;
         }
+      } else {
+        failedCount++;
       }
-    });
-    storeBatch();
+    }
   }
 
   const totalWithEmbeddings = await countEmbeddings(mindId);
@@ -695,31 +681,24 @@ export default async function (app: FastifyInstance) {
     const query = req.query as any;
     const since = parseInt(query?.since || '0');
 
-<<<<<<< HEAD
-    const { rows: memories } = await pool.query(
-      'SELECT * FROM memories WHERE mind_id = $1 AND updated_at > $2 ORDER BY updated_at ASC',
-      [mind.id, since]
-    );
-
-    const now = Math.floor(Date.now() / 1000);
-    return {
-      memories: memories.map((r: any) => ({ ...r, tags: JSON.parse(r.tags || '[]') })),
-      count: memories.length,
-=======
     // Safety LIMIT: when since=0 (initial sync) the query would otherwise
     // return the entire mind. Match MAX_EXPORT_LIMIT to bound memory use.
     const DIFF_LIMIT = 50_000;
-    const totalCount = (db.prepare('SELECT COUNT(*) as c FROM memories WHERE mind_id = ? AND updated_at > ?').get(mind.id, since) as any).c as number;
+    const { rows: totalCountRows } = await pool.query(
+      'SELECT COUNT(*) as c FROM memories WHERE mind_id = $1 AND updated_at > $2',
+      [mind.id, since]
+    );
+    const totalCount = parseInt(totalCountRows[0].c, 10);
     const isTruncated = totalCount > DIFF_LIMIT;
-    const rows = db.prepare(
-      'SELECT * FROM memories WHERE mind_id = ? AND updated_at > ? ORDER BY updated_at ASC LIMIT ?'
-    ).all(mind.id, since, DIFF_LIMIT) as any[];
+    const { rows: memories } = await pool.query(
+      'SELECT * FROM memories WHERE mind_id = $1 AND updated_at > $2 ORDER BY updated_at ASC LIMIT $3',
+      [mind.id, since, DIFF_LIMIT]
+    );
 
     const now = Math.floor(Date.now() / 1000);
     const response: any = {
-      memories: rows.map(r => ({ ...r, tags: JSON.parse(r.tags || '[]') })),
-      count: rows.length,
->>>>>>> a97fde903f4f4935205a950e71a00b22e547cc4d
+      memories: memories.map((r: any) => ({ ...r, tags: JSON.parse(r.tags || '[]') })),
+      count: memories.length,
       since,
       current_time: now,
       hint: `Use current_time (${now}) as your next ?since= value for incremental updates.`,
@@ -949,17 +928,14 @@ export default async function (app: FastifyInstance) {
     const now = Math.floor(Date.now() / 1000);
 
     // Get total count for truncation detection
-    const totalCount = (db.prepare('SELECT COUNT(*) as c FROM memories WHERE mind_id = ?').get(mindId) as any).c as number;
+    const { rows: totalRows } = await pool.query('SELECT COUNT(*) as c FROM memories WHERE mind_id = $1', [mindId]);
+    const totalCount = parseInt(totalRows[0].c, 10);
     const isTruncated = totalCount > MAX_EXPORT_LIMIT;
-    const exportQuery = 'SELECT * FROM memories WHERE mind_id = ? ORDER BY created_at ASC LIMIT ?';
+    const exportQuery = 'SELECT * FROM memories WHERE mind_id = $1 ORDER BY created_at ASC LIMIT $2';
 
     if (format === 'csv') {
       // CSV export — compact, spreadsheet-friendly
-<<<<<<< HEAD
-      const { rows } = await pool.query('SELECT * FROM memories WHERE mind_id = $1 ORDER BY created_at ASC', [mindId]);
-=======
-      const rows = db.prepare(exportQuery).all(mindId, MAX_EXPORT_LIMIT) as any[];
->>>>>>> a97fde903f4f4935205a950e71a00b22e547cc4d
+      const { rows } = await pool.query(exportQuery, [mindId, MAX_EXPORT_LIMIT]);
       const headers = ['id', 'category', 'key', 'content', 'tags', 'priority', 'source', 'confidence', 'verified_at', 'verified_by', 'created_at', 'updated_at', 'expires_at'];
       const escape = (v: string) => `"${String(v).replace(/"/g, '""')}"`;
       const lines = [headers.join(',')];
@@ -980,15 +956,9 @@ export default async function (app: FastifyInstance) {
     }
 
     // JSON export (default) — complete with stats
-<<<<<<< HEAD
-    const { rows } = await pool.query('SELECT * FROM memories WHERE mind_id = $1 ORDER BY created_at ASC', [mindId]);
+    const { rows } = await pool.query(exportQuery, [mindId, MAX_EXPORT_LIMIT]);
     const memories = rows.map((r: any) => ({ ...r, tags: JSON.parse(r.tags || '[]') }));
     const stats = await getStats(mindId);
-=======
-    const rows = db.prepare(exportQuery).all(mindId, MAX_EXPORT_LIMIT) as any[];
-    const memories = rows.map(r => ({ ...r, tags: JSON.parse(r.tags || '[]') }));
-    const stats = getStats(mindId);
->>>>>>> a97fde903f4f4935205a950e71a00b22e547cc4d
 
     const meta: any = {
       hint: `📥 Exported ${memories.length} memories from mind "${mindName}". Use this JSON for backup, migration, or analysis. To import into another Synapse instance, POST each memory to /memory/sync.`,

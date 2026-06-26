@@ -23,29 +23,12 @@ const JWT_SECRET = (_rawJwtSecret && _rawJwtSecret.length >= 32 && _rawJwtSecret
   ? _rawJwtSecret
   : 'test-secret-for-ci-only-not-production-safe-32ch';
 
-<<<<<<< HEAD
 // PostgreSQL returns BIGINT (OID 20) as a string by default to avoid precision
 // loss for very large values. Our BIGINT columns are epoch timestamps and
 // auto-increment IDs — both well below Number.MAX_SAFE_INTEGER — so parsing
 // them as JS numbers gives us the same behaviour the old SQLite code had
 // (SQLite returned INTEGER as a number).
 types.setTypeParser(20, (val: string) => parseInt(val, 10));
-=======
-const db = new Database(DB_PATH);
-db.pragma('journal_mode = WAL');
-db.pragma('foreign_keys = ON');
-// Performance PRAGMAs (Cycle E Iteration 4):
-// - synchronous=NORMAL is the SQLite-recommended combo with WAL. Default FULL
-//   fsyncs on every commit; NORMAL only fsyncs at checkpoint. Safe against
-//   corruption with WAL (only last txn may be lost on power failure).
-// - temp_store=MEMORY moves temp tables / intermediate sort results to RAM.
-// - cache_size=-64000 raises the page cache from 2MB default to 64MB.
-// - mmap_size=268435456 enables 256MB memory-mapped I/O for reads.
-db.pragma('synchronous = NORMAL');
-db.pragma('temp_store = MEMORY');
-db.pragma('cache_size = -64000');
-db.pragma('mmap_size = 268435456');
->>>>>>> a97fde903f4f4935205a950e71a00b22e547cc4d
 
 const pool = new Pool({
   host: process.env.PGHOST || 'postgres',
@@ -509,7 +492,6 @@ export async function deleteMemory(mindId: string, memoryId: string) {
   return (result.rowCount ?? 0) > 0;
 }
 
-<<<<<<< HEAD
 export async function getStats(mindId: string) {
   const totalRes = await pool.query('SELECT COUNT(*) as count FROM memories WHERE mind_id = $1', [mindId]);
   const byCategoryRes = await pool.query('SELECT category, COUNT(*) as count FROM memories WHERE mind_id = $1 GROUP BY category', [mindId]);
@@ -524,29 +506,6 @@ export async function getStats(mindId: string) {
     sources: Object.fromEntries(bySourceRes.rows.map(r => [r.source, r.count])),
     verified: verifiedRes.rows[0].count,
     unverified: unverifiedRes.rows[0].count,
-=======
-export function getStats(mindId: string) {
-  // Consolidated from 6 queries to 4 (Cycle E Iteration 4): total + verified +
-  // unverified merged into one conditional-aggregation query. The 3 GROUP BY
-  // queries remain (SQLite has no GROUPING SETS).
-  const totals = db.prepare(
-    `SELECT
-       COUNT(*) AS total,
-       SUM(CASE WHEN verified_at IS NOT NULL THEN 1 ELSE 0 END) AS verified,
-       SUM(CASE WHEN verified_at IS NULL THEN 1 ELSE 0 END) AS unverified
-     FROM memories WHERE mind_id = ?`
-  ).get(mindId) as any;
-  const byCategory = db.prepare('SELECT category, COUNT(*) as count FROM memories WHERE mind_id = ? GROUP BY category').all(mindId) as any[];
-  const byPriority = db.prepare('SELECT priority, COUNT(*) as count FROM memories WHERE mind_id = ? GROUP BY priority').all(mindId) as any[];
-  const bySource = db.prepare('SELECT source, COUNT(*) as count FROM memories WHERE mind_id = ? GROUP BY source').all(mindId) as any[];
-  return {
-    total: totals.total,
-    categories: Object.fromEntries(byCategory.map(r => [r.category, r.count])),
-    priorities: Object.fromEntries(byPriority.map(r => [r.priority, r.count])),
-    sources: Object.fromEntries(bySource.map(r => [r.source, r.count])),
-    verified: totals.verified,
-    unverified: totals.unverified,
->>>>>>> a97fde903f4f4935205a950e71a00b22e547cc4d
   };
 }
 
@@ -708,18 +667,13 @@ export async function getRelatedMemories(mindId: string, memoryId: string, limit
   const tags = (source.tags ?? []) as string[];
   if (tags.length === 0) return [];
 
-<<<<<<< HEAD
-  // Find memories that share at least one tag (excluding self)
-  const { rows: allMemories } = await pool.query('SELECT * FROM memories WHERE mind_id = $1 AND id != $2', [mindId, memoryId]);
-=======
   // Find memories that share at least one tag (excluding self).
   // Safety LIMIT: prevents loading an entire mind's memory table into JS for
-  // the tag-overlap filter below. Tag storage is JSON, so we can't push the
+  // the tag-overlap filter below. Tag storage is JSONB, so we can't push the
   // filter into SQL efficiently. The cap matches semanticSearch / /mind/export.
   // At ~1KB per memory row, 50k rows ≈ 50MB — bounded memory spike per request.
   const MAX_RELATED_SCAN = 50_000;
-  const allMemories = db.prepare('SELECT * FROM memories WHERE mind_id = ? AND id != ? LIMIT ?').all(mindId, memoryId, MAX_RELATED_SCAN) as any[];
->>>>>>> a97fde903f4f4935205a950e71a00b22e547cc4d
+  const { rows: allMemories } = await pool.query('SELECT * FROM memories WHERE mind_id = $1 AND id != $2 LIMIT $3', [mindId, memoryId, MAX_RELATED_SCAN]);
   const related = allMemories
     .map(m => {
       const mTags = (m.tags ?? []) as string[];
@@ -736,22 +690,11 @@ export async function getRelatedMemories(mindId: string, memoryId: string, limit
 export async function syncMemories(mindId: string, memories: any[]) {
   let stored = 0;
   let updated = 0;
-<<<<<<< HEAD
   for (const m of memories) {
     const result = await storeMemory(mindId, m);
     if (result.updated) updated++;
     else stored++;
   }
-=======
-  const syncFn = db.transaction(() => {
-    for (const m of memories) {
-      const result = storeMemory(mindId, m);
-      if (result.updated) updated++;
-      else stored++;
-    }
-  });
-  syncFn();
->>>>>>> a97fde903f4f4935205a950e71a00b22e547cc4d
   return { stored, updated, total: memories.length };
 }
 
@@ -1090,7 +1033,6 @@ export async function importMind(userId: string, data: {
   // import without the welcome, they can delete it from the UI afterwards.)
   const mind = await createMind(userId, data.name, data.description);
   let imported = 0;
-<<<<<<< HEAD
   for (const m of data.memories || []) {
     try {
       await storeMemory(mind.id, {
@@ -1109,32 +1051,8 @@ export async function importMind(userId: string, data: {
       // The admin sees the `imported` count and can investigate any missing
       // entries by comparing with the source file.
       console.error(`[admin] importMind: skipped invalid memory entry:`, e);
-=======
-  // Wrap in transaction for batch performance (N individual fsyncs → 1)
-  const importFn = db.transaction(() => {
-    for (const m of data.memories || []) {
-      try {
-        storeMemory(mind.id, {
-          category: m.category,
-          key: m.key || undefined,
-          content: m.content,
-          tags: Array.isArray(m.tags) ? m.tags : [],
-          priority: m.priority,
-          source: m.source,
-          confidence: m.confidence,
-          expires_at: m.expires_at ?? null,
-        });
-        imported++;
-      } catch (e) {
-        // Skip invalid memory entries rather than aborting the whole import.
-        // The admin sees the `imported` count and can investigate any missing
-        // entries by comparing with the source file.
-        console.error(`[admin] importMind: skipped invalid memory entry:`, e);
-      }
->>>>>>> a97fde903f4f4935205a950e71a00b22e547cc4d
     }
-  });
-  importFn();
+  }
   return { mind, imported };
 }
 
@@ -1150,7 +1068,6 @@ export async function importMind(userId: string, data: {
 export async function importIntoMind(mindId: string, memories: any[]): Promise<{ imported: number; updated: number }> {
   let imported = 0;
   let updated = 0;
-<<<<<<< HEAD
   for (const m of memories || []) {
     try {
       const result = await storeMemory(mindId, {
@@ -1167,30 +1084,8 @@ export async function importIntoMind(mindId: string, memories: any[]): Promise<{
       else imported++;
     } catch (e) {
       console.error(`[admin] importIntoMind: skipped invalid memory entry:`, e);
-=======
-  // Wrap in transaction for batch performance (N individual fsyncs → 1)
-  const importFn = db.transaction(() => {
-    for (const m of memories || []) {
-      try {
-        const result = storeMemory(mindId, {
-          category: m.category,
-          key: m.key || undefined,
-          content: m.content,
-          tags: Array.isArray(m.tags) ? m.tags : [],
-          priority: m.priority,
-          source: m.source,
-          confidence: m.confidence,
-          expires_at: m.expires_at ?? null,
-        });
-        if (result.updated) updated++;
-        else imported++;
-      } catch (e) {
-        console.error(`[admin] importIntoMind: skipped invalid memory entry:`, e);
-      }
->>>>>>> a97fde903f4f4935205a950e71a00b22e547cc4d
     }
-  });
-  importFn();
+  }
   return { imported, updated };
 }
 

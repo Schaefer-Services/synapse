@@ -55,18 +55,13 @@ export default async function compactRoutes(app: FastifyInstance) {
     const opts = parsed.data;
     const cutoff = Math.floor(Date.now() / 1000) - (opts.older_than ?? 30 * 86400);
 
-<<<<<<< HEAD
-    // 1. Find candidate memories (old, unverified, source=agent)
-    let sql = 'SELECT id, category, key, content, tags, priority, source, confidence, created_at FROM memories WHERE mind_id = $1 AND verified_at IS NULL AND source = $2 AND created_at < $3 AND (expires_at IS NULL OR expires_at > $4)';
-=======
     // 1. Find candidate memories (old, unverified, source=agent).
     // Safety LIMIT: clusterByTags() is O(n²) — without a cap, a mind with
     // 100k unverified agent memories would do 10B tag-set intersections in JS.
     // 50k matches /mind/export and semanticSearch caps; worst case 2.5B
     // intersections (~5s) is tractable. Verified memories are NEVER compacted.
     const MAX_COMPACT_SCAN = 50_000;
-    let sql = 'SELECT id, category, key, content, tags, priority, source, confidence, created_at FROM memories WHERE mind_id = ? AND verified_at IS NULL AND source = ? AND created_at < ? AND (expires_at IS NULL OR expires_at > ?)';
->>>>>>> a97fde903f4f4935205a950e71a00b22e547cc4d
+    let sql = 'SELECT id, category, key, content, tags, priority, source, confidence, created_at FROM memories WHERE mind_id = $1 AND verified_at IS NULL AND source = $2 AND created_at < $3 AND (expires_at IS NULL OR expires_at > $4)';
     const params: any[] = [mind.id, 'agent', cutoff, Math.floor(Date.now() / 1000)];
     let nextParamIdx = 5;
     if (opts.category) {
@@ -74,7 +69,7 @@ export default async function compactRoutes(app: FastifyInstance) {
       params.push(opts.category);
       nextParamIdx++;
     }
-    sql += ' ORDER BY created_at ASC LIMIT ?';
+    sql += ` ORDER BY created_at ASC LIMIT $${nextParamIdx}`;
     params.push(MAX_COMPACT_SCAN);
 
     const { rows: candidateRows } = await pool.query(sql, params);
@@ -102,7 +97,7 @@ export default async function compactRoutes(app: FastifyInstance) {
     const results: any[] = [];
     let totalCompacted = 0;
 
-    // Dry-run path: no DB writes, skip the transaction wrapper.
+    // Dry-run path: no DB writes, skip the write logic entirely.
     if (opts.dry_run) {
       for (const cluster of limitedClusters) {
         const summary = generateSummary(cluster);
@@ -129,15 +124,17 @@ export default async function compactRoutes(app: FastifyInstance) {
       };
     }
 
-    // Write path: wrap the cluster-processing loop in a single transaction.
-    // For each cluster we do 1 INSERT (summary) + 1 UPDATE (soft-delete the
-    // originals). With up to 50 clusters that's 100 fsyncs without the wrap.
+    // Write path: process each cluster. Soft-delete originals in a single
+    // batched UPDATE (1 query per cluster instead of N).
     const now = Math.floor(Date.now() / 1000);
-    const compactFn = db.transaction(() => {
-      for (const cluster of limitedClusters) {
-        const summary = generateSummary(cluster);
+    for (const cluster of limitedClusters) {
+      const summary = generateSummary(cluster);
 
-<<<<<<< HEAD
+      // Create summary memory
+      const summaryId = randomUUID();
+      const tags = JSON.stringify(extractCommonTags(cluster));
+      const summaryKey = 'compacted_' + cluster[0].category + '_' + now;
+
       await pool.query(
         'INSERT INTO memories (id, mind_id, category, key, content, tags, priority, created_at, updated_at, expires_at, source, confidence, verified_at, verified_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NULL, $10, $11, NULL, NULL)',
         [
@@ -147,55 +144,31 @@ export default async function compactRoutes(app: FastifyInstance) {
         ]
       );
 
-      // Soft-delete (expire) the original memories
+      // Soft-delete (expire) the original memories — single batched UPDATE
       const ids = cluster.map(m => m.id);
-      for (const memId of ids) {
-        await pool.query('UPDATE memories SET expires_at = $1 WHERE id = $2', [now, memId]);
-=======
-        // Create summary memory
-        const summaryId = randomUUID();
-        const tags = JSON.stringify(extractCommonTags(cluster));
-        const summaryKey = 'compacted_' + cluster[0].category + '_' + now;
-
-        db.prepare(
-          'INSERT INTO memories (id, mind_id, category, key, content, tags, priority, created_at, updated_at, expires_at, source, confidence, verified_at, verified_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, NULL, NULL)',
-        ).run(
-          summaryId, mind.id, cluster[0].category,
-          summaryKey, summary, tags, 'normal',
-          now, now, 'system', 0.7,
-        );
-
-        // Soft-delete (expire) the original memories — single batched UPDATE
-        const ids = cluster.map(m => m.id);
-        if (ids.length > 0) {
-          const placeholders = ids.map(() => '?').join(',');
-          db.prepare(`UPDATE memories SET expires_at = ? WHERE id IN (${placeholders})`)
-            .run(now, ...ids);
-        }
-
-        results.push({
-          category: cluster[0].category,
-          memory_count: cluster.length,
-          summary_id: summaryId,
-          compacted_ids: ids,
-          summary_preview: summary.slice(0, 200),
-          action: 'compacted',
-        });
-        totalCompacted += cluster.length;
->>>>>>> a97fde903f4f4935205a950e71a00b22e547cc4d
+      if (ids.length > 0) {
+        const placeholders = ids.map((_, i) => `$${i + 2}`).join(',');
+        await pool.query(`UPDATE memories SET expires_at = $1 WHERE id IN (${placeholders})`, [now, ...ids]);
       }
-    });
-    compactFn();
 
-    // Fire webhooks AFTER the transaction commits — fire-and-forget, never blocks.
-    for (const r of results) {
+      // Fire webhook
       notifyWebhooks(mind.id, 'memory.created', {
-        id: r.summary_id,
-        category: r.category,
-        content: r.summary_preview,
+        id: summaryId,
+        category: cluster[0].category,
+        content: summary,
         source: 'system',
-        compacted_from: r.compacted_ids,
+        compacted_from: ids,
       });
+
+      results.push({
+        category: cluster[0].category,
+        memory_count: cluster.length,
+        summary_id: summaryId,
+        compacted_ids: ids,
+        summary_preview: summary.slice(0, 200),
+        action: 'compacted',
+      });
+      totalCompacted += cluster.length;
     }
 
     return {

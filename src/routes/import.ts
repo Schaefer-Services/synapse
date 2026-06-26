@@ -324,12 +324,9 @@ export default async function (app: FastifyInstance) {
     }
 
     // Create memories from messages using storeMemory() for proper validation,
-    // audit logging, webhook notifications, and embedding generation.
-    // Batched in transactions of 50 for performance (reduces fsync calls ~50x).
-    const BATCH_SIZE = 50;
+// audit logging, webhook notifications, and embedding generation.
     const now = Math.floor(Date.now() / 1000);
     const imported: any[] = [];
-<<<<<<< HEAD
     for (let i = 0; i < messages.length; i++) {
       const msg = messages[i];
       const cat = categorizeContent(msg.content);
@@ -356,47 +353,11 @@ export default async function (app: FastifyInstance) {
           },
           actor: 'human',
         });
-=======
 
-    for (let batchStart = 0; batchStart < messages.length; batchStart += BATCH_SIZE) {
-      const batch = messages.slice(batchStart, batchStart + BATCH_SIZE);
-      const insertBatch = db.transaction(() => {
-        for (let i = 0; i < batch.length; i++) {
-          const msg = batch[i];
-          const globalIdx = batchStart + i;
-          const cat = categorizeContent(msg.content);
-          try {
-            // storeMemory validates category, priority, source, confidence
-            const result = storeMemory(mindId, {
-              category: cat.category,
-              key: `import_${now}_${globalIdx}`,
-              content: `[${msg.role}] ${msg.content}`,
-              tags: cat.tags,
-              priority: cat.priority as any,
-              source: 'import',
-            });
->>>>>>> a97fde903f4f4935205a950e71a00b22e547cc4d
-
-            // Audit logging (consistent with POST /memory)
-            writeAudit(mindId, {
-              action: result.updated ? 'memory.updated' : 'memory.stored',
-              target_id: result.id,
-              details: {
-                category: cat.category,
-                key: `import_${now}_${globalIdx}`,
-                source: 'import',
-                priority: cat.priority,
-              },
-              actor: 'human',
-            });
-
-            imported.push({ id: result.id, role: msg.role, category: cat.category, priority: cat.priority, content_preview: msg.content.slice(0, 80) });
-          } catch (err: any) {
-            // Skip duplicates or validation errors — transaction continues
-          }
-        }
-      });
-      insertBatch();
+        imported.push({ id: result.id, role: msg.role, category: cat.category, priority: cat.priority, content_preview: msg.content.slice(0, 80) });
+      } catch (err: any) {
+        // Skip duplicates or validation errors (same as before)
+      }
     }
 
     return {

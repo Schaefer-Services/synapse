@@ -139,7 +139,7 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
         `).join('')}
       </table>
       <p style="margin-top:16px"><a class="btn secondary" href="/dashboard">← Back to User Dashboard</a></p>
-    `, userId, detectLang(req), buildImpersonationBanner(req), true));
+    `, userId, detectLang(req), await buildImpersonationBanner(req), true));
   });
 
   // ===================================================================
@@ -199,7 +199,7 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
         <button type="submit">Create User</button>
       </form>
       <p style="margin-top:16px"><a class="btn secondary" href="/admin/panel">← Back to Admin Panel</a></p>
-    `, userId, detectLang(req), buildImpersonationBanner(req), true));
+    `, userId, detectLang(req), await buildImpersonationBanner(req), true));
   });
 
   // ===================================================================
@@ -211,17 +211,17 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
     const userId = (req as any).userId as string;
     const body = req.body as any;
     if (!body?.email || !body?.password) {
-      return reply.type('text/html').send(shell('Error', '<div class="card err">Email and password are required.</div><p><a class="btn" href="/admin/panel/users">Back</a></p>', userId, detectLang(req), buildImpersonationBanner(req), true));
+      return reply.type('text/html').send(shell('Error', '<div class="card err">Email and password are required.</div><p><a class="btn" href="/admin/panel/users">Back</a></p>', userId, detectLang(req), await buildImpersonationBanner(req), true));
     }
     if (String(body.password).length < 6) {
-      return reply.type('text/html').send(shell('Error', '<div class="card err">Password must be at least 6 characters.</div><p><a class="btn" href="/admin/panel/users">Back</a></p>', userId, detectLang(req), buildImpersonationBanner(req), true));
+      return reply.type('text/html').send(shell('Error', '<div class="card err">Password must be at least 6 characters.</div><p><a class="btn" href="/admin/panel/users">Back</a></p>', userId, detectLang(req), await buildImpersonationBanner(req), true));
     }
     try {
       const isAdminFlag = body.is_admin === '1' || body.is_admin === 'on' || body.is_admin === true;
       await createUserAdmin(String(body.email), String(body.password), body.display_name || undefined, isAdminFlag);
     } catch (e: any) {
       // Most likely: UNIQUE constraint on email
-      return reply.type('text/html').send(shell('Error', `<div class="card err">Failed to create user: ${escapeHtml(e.message)}</div><p><a class="btn" href="/admin/panel/users">Back</a></p>`, userId, detectLang(req), buildImpersonationBanner(req), true));
+      return reply.type('text/html').send(shell('Error', `<div class="card err">Failed to create user: ${escapeHtml(e.message)}</div><p><a class="btn" href="/admin/panel/users">Back</a></p>`, userId, detectLang(req), await buildImpersonationBanner(req), true));
     }
     return reply.redirect('/admin/panel/users', 303);
   });
@@ -236,7 +236,7 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
     // Safety: forbid self-deletion — an admin should not be able to lock
     // themselves out of the panel by deleting their own account.
     if (req.params.id === userId) {
-      return reply.type('text/html').send(shell('Error', '<div class="card err">You cannot delete your own account from the admin panel. Ask another admin.</div><p><a class="btn" href="/admin/panel/users">Back</a></p>', userId, detectLang(req), buildImpersonationBanner(req), true));
+      return reply.type('text/html').send(shell('Error', '<div class="card err">You cannot delete your own account from the admin panel. Ask another admin.</div><p><a class="btn" href="/admin/panel/users">Back</a></p>', userId, detectLang(req), await buildImpersonationBanner(req), true));
     }
     await deleteUserAdmin(req.params.id);
     return reply.redirect('/admin/panel/users', 303);
@@ -252,7 +252,7 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
     // Safety: forbid self-disabling. An admin who disables themselves would
     // be logged out immediately and unable to re-enable their account.
     if (req.params.id === userId) {
-      return reply.type('text/html').send(shell('Error', '<div class="card err">You cannot disable your own account from the admin panel.</div><p><a class="btn" href="/admin/panel/users">Back</a></p>', userId, detectLang(req), buildImpersonationBanner(req), true));
+      return reply.type('text/html').send(shell('Error', '<div class="card err">You cannot disable your own account from the admin panel.</div><p><a class="btn" href="/admin/panel/users">Back</a></p>', userId, detectLang(req), await buildImpersonationBanner(req), true));
     }
     await setUserDisabled(req.params.id, true);
     return reply.redirect('/admin/panel/users', 303);
@@ -331,7 +331,7 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
         <button type="submit">📥 Import as New Mind</button>
       </form>
       <p style="margin-top:16px"><a class="btn secondary" href="/admin/panel">← Back to Admin Panel</a></p>
-    `, userId, detectLang(req), buildImpersonationBanner(req), true));
+    `, userId, detectLang(req), await buildImpersonationBanner(req), true));
   });
 
   // ===================================================================
@@ -343,7 +343,7 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
     const userId = (req as any).userId as string;
     const details = await getMindDetails(req.params.id);
     if (!details) {
-      return reply.code(404).type('text/html').send(shell('Not Found', '<div class="card err">Mind not found.</div><p><a class="btn" href="/admin/panel/minds">Back</a></p>', userId, detectLang(req), buildImpersonationBanner(req), true));
+      return reply.code(404).type('text/html').send(shell('Not Found', '<div class="card err">Mind not found.</div><p><a class="btn" href="/admin/panel/minds">Back</a></p>', userId, detectLang(req), await buildImpersonationBanner(req), true));
     }
     const { mind, memories, stats } = details;
     const owner = await getUserById(mind.user_id);
@@ -392,7 +392,7 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
       <h2>Memories (${memories.length})</h2>
       ${memoriesHtml}
       <p style="margin-top:16px"><a class="btn secondary" href="/admin/panel/minds">← Back to All Minds</a></p>
-    `, userId, detectLang(req), buildImpersonationBanner(req), true));
+    `, userId, detectLang(req), await buildImpersonationBanner(req), true));
   });
 
   // ===================================================================
@@ -403,7 +403,7 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
     if (!adminOk) return;
     const data = await exportMind(req.params.id);
     if (!data) {
-      return reply.code(404).type('text/html').send(shell('Not Found', '<div class="card err">Mind not found.</div>', (req as any).userId, detectLang(req), buildImpersonationBanner(req), true));
+      return reply.code(404).type('text/html').send(shell('Not Found', '<div class="card err">Mind not found.</div>', (req as any).userId, detectLang(req), await buildImpersonationBanner(req), true));
     }
     // Wrap in an export envelope with metadata so the importer can validate it.
     const envelope = {
@@ -435,18 +435,18 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
     const body = req.body as any;
     const targetUserId = String(body?.user_id || '');
     if (!targetUserId) {
-      return reply.type('text/html').send(shell('Error', '<div class="card err">Missing target user_id.</div><p><a class="btn" href="/admin/panel/minds">Back</a></p>', userId, detectLang(req), buildImpersonationBanner(req), true));
+      return reply.type('text/html').send(shell('Error', '<div class="card err">Missing target user_id.</div><p><a class="btn" href="/admin/panel/minds">Back</a></p>', userId, detectLang(req), await buildImpersonationBanner(req), true));
     }
     let parsed: any;
     const rawJson = String(body?.json || '');
     // Defensive size limit: reject unreasonably large imports (5 MB).
     if (rawJson.length > 5 * 1024 * 1024) {
-      return reply.type('text/html').send(shell('Error', 'Import payload too large (max 5 MB). Split your export into smaller imports.', userId, detectLang(req), buildImpersonationBanner(req), true));
+      return reply.type('text/html').send(shell('Error', 'Import payload too large (max 5 MB). Split your export into smaller imports.', userId, detectLang(req), await buildImpersonationBanner(req), true));
     }
     try {
       parsed = JSON.parse(rawJson);
     } catch (e: any) {
-      return reply.type('text/html').send(shell('Error', `Invalid JSON: ${escapeHtml(e.message)}`, userId, detectLang(req), buildImpersonationBanner(req), true));
+      return reply.type('text/html').send(shell('Error', `Invalid JSON: ${escapeHtml(e.message)}`, userId, detectLang(req), await buildImpersonationBanner(req), true));
     }
     // Accept both shapes: raw {name, description, memories} or envelope
     // {format: 'synapse-mind-export', mind: {name, description}, memories: [...]}.
@@ -464,7 +464,7 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
         <a class="btn" href="/admin/panel/minds/${encodeURIComponent(result.mind.id)}">View Imported Mind</a>
         <a class="btn secondary" href="/admin/panel/minds">Back to All Minds</a>
       </p>
-    `, userId, detectLang(req), buildImpersonationBanner(req), true));
+    `, userId, detectLang(req), await buildImpersonationBanner(req), true));
   });
 
   // ===================================================================
@@ -478,12 +478,12 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
     let parsed: any;
     const rawJson2 = String(body?.json || '');
     if (rawJson2.length > 5 * 1024 * 1024) {
-      return reply.type('text/html').send(shell('Error', 'Import payload too large (max 5 MB). Split your export into smaller imports.', userId, detectLang(req), buildImpersonationBanner(req), true));
+      return reply.type('text/html').send(shell('Error', 'Import payload too large (max 5 MB). Split your export into smaller imports.', userId, detectLang(req), await buildImpersonationBanner(req), true));
     }
     try {
       parsed = JSON.parse(rawJson2);
     } catch (e: any) {
-      return reply.type('text/html').send(shell('Error', `<div class="card err">Invalid JSON: ${escapeHtml(e.message)}</div><p><a class="btn" href="/admin/panel/minds/${encodeURIComponent(req.params.id)}">Back</a></p>`, userId, detectLang(req), buildImpersonationBanner(req), true));
+      return reply.type('text/html').send(shell('Error', `<div class="card err">Invalid JSON: ${escapeHtml(e.message)}</div><p><a class="btn" href="/admin/panel/minds/${encodeURIComponent(req.params.id)}">Back</a></p>`, userId, detectLang(req), await buildImpersonationBanner(req), true));
     }
     const memories = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.memories) ? parsed.memories : []);
     const result = await importIntoMind(req.params.id, memories);
@@ -496,7 +496,7 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
         <a class="btn" href="/admin/panel/minds/${encodeURIComponent(req.params.id)}">Back to Mind</a>
         <a class="btn secondary" href="/admin/panel/minds">All Minds</a>
       </p>
-    `, userId, detectLang(req), buildImpersonationBanner(req), true));
+    `, userId, detectLang(req), await buildImpersonationBanner(req), true));
   });
 
   // ===================================================================
@@ -514,7 +514,7 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
     // give the admin an accurate error message.
     const target = await getUserById(targetUserId);
     if (!target) {
-      return reply.code(404).type('text/html').send(shell('Not Found', '<div class="card err">Target user not found.</div><p><a class="btn" href="/admin/panel/users">Back</a></p>', adminUserId, detectLang(req), buildImpersonationBanner(req), true));
+      return reply.code(404).type('text/html').send(shell('Not Found', '<div class="card err">Target user not found.</div><p><a class="btn" href="/admin/panel/users">Back</a></p>', adminUserId, detectLang(req), await buildImpersonationBanner(req), true));
     }
 
     // Safety: don't allow impersonating a disabled user (would create a
@@ -522,7 +522,7 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
     // /login). The admin should enable the user first if they want to
     // impersonate them.
     if (await isUserDisabled(targetUserId)) {
-      return reply.type('text/html').send(shell('Error', '<div class="card err">Cannot impersonate a disabled user. Enable the account first.</div><p><a class="btn" href="/admin/panel/users">Back</a></p>', adminUserId, detectLang(req), buildImpersonationBanner(req), true));
+      return reply.type('text/html').send(shell('Error', '<div class="card err">Cannot impersonate a disabled user. Enable the account first.</div><p><a class="btn" href="/admin/panel/users">Back</a></p>', adminUserId, detectLang(req), await buildImpersonationBanner(req), true));
     }
 
     // Set the admin_impersonate cookie with the original admin's userId.

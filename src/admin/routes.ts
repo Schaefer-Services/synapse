@@ -387,9 +387,10 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
     }
     const stats = await getStats(mind.id);
 
-    const mindSelect = minds.map((m: any) =>
-      `<option value="${m.id}" ${m.id === mindId ? 'selected' : ''}>${escapeHtml(m.name)} (${m.id === mindId ? stats.total : await getStats(m.id).total})</option>`
-    ).join('');
+    const mindSelect = (await Promise.all(minds.map(async (m: any) => {
+      const s = m.id === mindId ? stats : await getStats(m.id);
+      return `<option value="${m.id}" ${m.id === mindId ? 'selected' : ''}>${escapeHtml(m.name)} (${s.total})</option>`;
+    }))).join('');
 
     return reply.type('text/html').send(shell(t(lang, 'mem.title'), `
       <h1>${t(lang, 'mem.title')}</h1>
@@ -614,14 +615,14 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
     let unverified: any[] = [];
     const mindMap = new Map(minds.map((m: any) => [m.id, m]));
     if (selectedMindId && mindMap.has(selectedMindId)) {
-      unverified = await getUnverifiedMemories(selectedMindId, 200).map((m: any) => ({
+      unverified = (await getUnverifiedMemories(selectedMindId, 200)).map((m: any) => ({
         ...m,
         mind_name: mindMap.get(selectedMindId).name,
       }));
     } else {
       // Aggregate across all minds (cap at 50 per mind to avoid overload)
       for (const m of minds) {
-        const items = await getUnverifiedMemories(m.id, 50).map((item: any) => ({
+        const items = (await getUnverifiedMemories(m.id, 50)).map((item: any) => ({
           ...item,
           mind_name: m.name,
         }));
@@ -634,10 +635,10 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
       ? await getContradictions(selectedMindId)
       : [];
 
-    const mindSelect = minds.map((m: any) => {
+    const mindSelect = (await Promise.all(minds.map(async (m: any) => {
       const s = await getStats(m.id);
       return `<option value="${m.id}" ${m.id === selectedMindId ? 'selected' : ''}>${escapeHtml(m.name)} (${s.unverified || 0} ${t(lang, 'verify.pending_count')})</option>`;
-    }).join('');
+    }))).join('');
     const allMindsOption = `<option value="" ${!selectedMindId ? 'selected' : ''}>${t(lang, 'verify.all_minds')}</option>`;
 
     return reply.type('text/html').send(shell(t(lang, 'verify.title'), `
@@ -779,11 +780,9 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
     const userId = (req as any).userId;
     const lang = detectLang(req);
     const minds = await listMinds(userId);
-    return reply.type('text/html').send(shell(t(lang, 'minds.title'), `
-      <h1>${t(lang, 'dash.your_minds')}</h1>
-      ${minds.map((m: any) => {
-        const stats = await getStats(m.id);
-        return `
+    const mindCards = (await Promise.all(minds.map(async (m: any) => {
+      const stats = await getStats(m.id);
+      return `
           <div class="card">
             <h2>${escapeHtml(m.name)}</h2>
             <p class="muted">${escapeHtml(m.description || '')}</p>
@@ -798,7 +797,10 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
             </div>
           </div>
         `;
-      }).join('')}
+    }))).join('');
+    return reply.type('text/html').send(shell(t(lang, 'minds.title'), `
+      <h1>${t(lang, 'dash.your_minds')}</h1>
+      ${mindCards}
       <h2>${t(lang, 'dash.create_mind')}</h2>
       <form method="POST" action="/minds/new" style="max-width:500px">
         <p><label for="a11y-minds.name-2">${t(lang, 'minds.name')}</label><input id="a11y-minds.name-2" type="text" name="name" required></p>
