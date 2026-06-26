@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — Cycle A — Iteration 3 (Convergence Check, 2026-06-27)
+
+**Fixed — `src/admin/routes.ts` (HIGH):**
+- **A-20**: Dashboard `GET /dashboard` silently ignored `?error=` query parameter. After Iteration 2 added `?error=mind_create_failed` redirect, the error was never displayed. Added error flash banner that reads the query param.
+
+**Fixed — `src/routes/chat.ts` (HIGH):**
+- **A-21**: Optimistic message timestamp was hardcoded as `"You · jetzt"` (mixed English+German). Replaced with `new Date().toLocaleTimeString()` for proper locale-aware time display, and used localized "You" text (`_YOU_TEXT`) for the sender label.
+
+**Tests: 297/297 (8 files)**
+
 ### Fixed — Cycle A — Iteration 2 (Onboarding Journey: Dashboard → Mind → Memory → Chat, 2026-06-27)
 
 **Fixed — `src/admin/routes.ts` (CRITICAL):**

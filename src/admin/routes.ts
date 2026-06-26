@@ -255,6 +255,13 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
         <p style="margin:8px 0 0 0"><a class="btn" href="/verify" style="font-size:0.85em">${t(lang, 'nav.verify')} →</a></p>
       </div>` : '';
 
+    // Error flash from redirect (e.g. ?error=mind_create_failed)
+    const errorParam = (req.query as any).error;
+    const errorFlash = errorParam ? `
+      <div class="card warn" style="margin-bottom:16px" role="alert">
+        <strong>⚠️</strong> ${lang === 'de' ? 'Ein Fehler ist aufgetreten. Bitte versuchen Sie es erneut.' : 'An error occurred. Please try again.'}
+      </div>` : '';
+
     // Onboarding nudge for new users with 0 minds
     const onboardingNudge = minds.length === 0 ? `
       <div class="card ok" style="margin-bottom:16px;border-left:4px solid var(--acc2)">
@@ -268,6 +275,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
       </div>` : '';
 
     return reply.type('text/html').send(shell('Dashboard', `
+      ${errorFlash}
       <h1>${t(lang, 'dash.title')}</h1>
       ${onboardingNudge}
       ${verifyAlert}

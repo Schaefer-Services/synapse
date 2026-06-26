@@ -377,6 +377,7 @@ export default async function (app: FastifyInstance) {
   const _ERR_SEND = ${JSON.stringify(t(lang, 'chat.err_send') || 'Error sending message')};
   const _FILE_UPLOAD_LABEL = ${JSON.stringify(t(lang, 'chat.file_upload_label') || 'File Upload')};
   const _FILE_TOO_LARGE = ${JSON.stringify(t(lang, 'chat.file_too_large') || 'File too large (max 10MB):')};
+  const _YOU_TEXT = ${JSON.stringify(lang === 'de' ? 'Du' : lang === 'ja' ? 'あなた' : lang === 'zh' ? '你' : lang === 'fr' ? 'Vous' : lang === 'es' ? 'Tú' : lang === 'ru' ? 'Вы' : lang === 'pt' ? 'Você' : 'You')};
 
   function showWaiting() {
     removeEmptyState();
@@ -515,7 +516,7 @@ export default async function (app: FastifyInstance) {
           return '<span class="file-chip" style="pointer-events:none"><span class="file-ico">📎</span><span class="file-name">' + escapeHtml(f.name) + '</span><span class="file-size">' + size + '</span></span>';
         }).join('') + '</div></div>';
     }
-    msgEl.innerHTML = optimisticHtml + '<div class="meta">You · jetzt</div>';
+    msgEl.innerHTML = optimisticHtml + '<div class="meta">' + _YOU_TEXT + ' · ' + new Date().toLocaleTimeString(undefined, {hour:'2-digit',minute:'2-digit'}) + '</div>';
     messagesEl.appendChild(msgEl);
     messagesEl.scrollTop = messagesEl.scrollHeight;
 
