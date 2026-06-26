@@ -63,11 +63,13 @@ if [ -n "$DATABASE_URL" ]; then
     WAITED=0
     # Use a simple connection probe instead of --check-empty (which returns 1
     # when the DB has data, causing an infinite wait loop).
-    until node -e "
-      const { Pool } = require('pg');
-      const p = new Pool({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 2000 });
-      p.query('SELECT 1').then(() => { process.exit(0); }).catch(() => { process.exit(1); }).finally(() => p.end());
-    " 2>/dev/null; do
+    # Write probe to /app so ESM module resolution finds node_modules/pg.
+    cat > /tmp/pg-probe.mjs <<'PROBE_EOF'
+import { Pool } from 'pg';
+const p = new Pool({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 2000 });
+p.query('SELECT 1').then(() => process.exit(0)).catch(() => process.exit(1)).finally(() => p.end());
+PROBE_EOF
+    until node /tmp/pg-probe.mjs 2>/dev/null; do
         WAITED=$((WAITED + 2))
         if [ "$WAITED" -ge "$MAX_WAIT" ]; then
             echo "ERROR: PostgreSQL not reachable after ${MAX_WAIT}s — proceeding anyway (app may crash)."
