@@ -1,13 +1,16 @@
+// Test setup for PostgreSQL-backed tests.
+//
+// Each vitest process connects to a shared `synapse_test` database. Setup
+// creates the database if missing (connecting to the maintenance `postgres`
+// DB first), applies the schema, and truncates all tables.
+//
+// SAFETY: refuses to run if PGDATABASE=synapse (production database).
+
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Pool } from 'pg';
 
-// PostgreSQL test database setup.
-//
-// Connection defaults: localhost PostgreSQL with a "synapse_test" database.
-// Override via env vars (PGHOST, PGPORT, PGUSER, PGPASSWORD, PGDATABASE)
-// if your test PostgreSQL is elsewhere (e.g. Docker: PGHOST=postgres).
 process.env.PGHOST = process.env.PGHOST || 'localhost';
 process.env.PGPORT = process.env.PGPORT || '5432';
 process.env.PGUSER = process.env.PGUSER || 'synapse';
@@ -16,12 +19,18 @@ process.env.PGPASSWORD = process.env.PGPASSWORD || 'synapse';
 process.env.JWT_SECRET = 'test-secret-for-vitest-32chars-min';
 process.env.NODE_ENV = 'test';
 process.env.LOG_LEVEL = 'error';
-
-// Disable SMTP and Web Push so they don't try network calls during tests.
 process.env.SMTP_HOST = '';
 process.env.VAPID_PUBLIC_KEY = '';
 process.env.VAPID_PRIVATE_KEY = '';
 process.env.VAPID_SUBJECT = '';
+
+if (process.env.PGDATABASE === 'synapse') {
+  throw new Error(
+    '[tests/setup.ts] FATAL: PGDATABASE=synapse is the production database. ' +
+    'Tests must use a separate database (PGDATABASE=synapse_test). ' +
+    'Aborting to prevent data loss.'
+  );
+}
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const schemaSql = readFileSync(
@@ -29,60 +38,205 @@ const schemaSql = readFileSync(
   'utf-8'
 );
 
-const cleanupPool = new Pool({
+// Connect to the maintenance DB (`postgres`) to create synapse_test if missing.
+const adminPool = new Pool({
   host: process.env.PGHOST,
   port: parseInt(process.env.PGPORT),
   user: process.env.PGUSER,
-  database: process.env.PGDATABASE,
   password: process.env.PGPASSWORD,
+  database: 'postgres',
+  max: 2,
 });
 
-// Apply the schema (idempotent — CREATE TABLE IF NOT EXISTS, CREATE INDEX IF
-// NOT EXISTS, CREATE OR REPLACE FUNCTION) so the tables exist before we
-// truncate them. This is necessary because setupFiles run BEFORE the test
-// file's imports, so src/db/index.ts hasn't applied the schema yet when
-// cleanDatabase() runs. Without this, the TRUNCATE silently fails (caught by
-// the try/catch below) and leftover data from previous test runs causes
-// spurious UNIQUE constraint violations.
-//
-// We use a session-level advisory lock to serialize concurrent schema applies
-// (matches the pattern in src/db/index.ts). This prevents deadlocks when
-// multiple test forks boot simultaneously.
-const SCHEMA_ADVISORY_LOCK_KEY = 987654321;
-
-async function ensureSchemaAndClean() {
-  const client = await cleanupPool.connect();
-  try {
-    // Serialize schema application across forks.
-    await client.query('SELECT pg_advisory_lock($1)', [SCHEMA_ADVISORY_LOCK_KEY]);
+async function waitForPg(maxAttempts = 60, delayMs = 1000) {
+  for (let i = 0; i < maxAttempts; i++) {
     try {
-      await client.query(schemaSql);
-    } finally {
-      await client.query('SELECT pg_advisory_unlock($1)', [SCHEMA_ADVISORY_LOCK_KEY]);
+      const client = await adminPool.connect();
+      client.release();
+      return;
+    } catch (e) {
+      if (i === maxAttempts - 1) throw new Error('PostgreSQL not reachable: ' + (e as Error).message);
+      await new Promise(r => setTimeout(r, delayMs));
     }
-
-    // Now truncate all tables for a fresh test run.
-    await client.query('SET session_replication_role = replica');
-    const { rows: tables } = await client.query(`
-      SELECT tablename FROM pg_tables
-      WHERE schemaname = 'public' AND tablename != 'pg_stat_statements'
-    `);
-    for (const { tablename } of tables) {
-      await client.query(`TRUNCATE TABLE "${tablename}" RESTART IDENTITY CASCADE`);
-    }
-    await client.query('SET session_replication_role = DEFAULT');
-  } catch (e) {
-    // If the database itself doesn't exist, the tests will fail loudly with a
-    // connection error — that's the correct signal. We log here for debugging.
-    console.error('[test-setup] Failed to apply schema or clean test database:', e);
-  } finally {
-    client.release();
   }
 }
 
-// Apply schema + clean before each test file's suite runs.
-await ensureSchemaAndClean();
+await waitForPg();
+
+try {
+  await adminPool.query('CREATE DATABASE synapse_test');
+  console.log('[tests/setup.ts] Created database synapse_test');
+} catch (e: any) {
+  if (e.code !== '42P04') {
+    console.error('[tests/setup.ts] Failed to create synapse_test:', e.message);
+  }
+}
+await adminPool.end();
+
+// Now connect to synapse_test and apply schema + truncate.
+const testPool = new Pool({
+  host: process.env.PGHOST,
+  port: parseInt(process.env.PGPORT),
+  user: process.env.PGUSER,
+  password: process.env.PGPASSWORD,
+  database: process.env.PGDATABASE,
+  max: 5,
+});
+
+// Serialize setup across forks with a session-level advisory lock.
+const LOCK_KEY = 0x53544e5453545354n;
+const client = await testPool.connect();
+try {
+  await client.query('SELECT pg_advisory_lock($1)', [LOCK_KEY.toString()]);
+
+  // Apply schema. Split into individual statements because pg's extended-query
+  // protocol stops at the first error in a multi-statement string.
+  const statements = splitSqlStatements(schemaSql);
+  for (const stmt of statements) {
+    const trimmed = stmt.trim();
+    if (!trimmed || trimmed.startsWith('--')) continue;
+    try {
+      await client.query(trimmed);
+    } catch (e: any) {
+      // CREATE TABLE IF NOT EXISTS is idempotent; CREATE INDEX IF NOT EXISTS
+      // is too. Other "already exists" errors are also fine.
+      if (e.code === '42P07' || e.code === '42710' || e.code === '42701') continue;
+      console.error('[tests/setup.ts] Schema statement failed:', trimmed.slice(0, 200), '\n  Error:', e.message);
+      throw e;
+    }
+  }
+
+  // Truncate all tables CASCADE so each test file starts clean.
+  const tables = [
+    'memory_embeddings',
+    'audit_log',
+    'agent_tasks',
+    'chat_messages',
+    'chat_files',
+    'memories',
+    'computers',
+    'computer_commands',
+    'computer_install_codes',
+    'agent_scripts',
+    'cron_jobs',
+    'variables',
+    'mind_shares',
+    'password_resets',
+    'push_subscriptions',
+    'webhooks',
+    'minds',
+    'users',
+  ];
+  await client.query(`TRUNCATE ${tables.join(', ')} RESTART IDENTITY CASCADE`);
+} finally {
+  await client.query('SELECT pg_advisory_unlock($1)', [LOCK_KEY.toString()]);
+  client.release();
+}
+
+await testPool.end();
 
 process.on('exit', () => {
-  cleanupPool.end();
+  // Already ended above; this is a no-op safety net.
 });
+
+function splitSqlStatements(sql: string): string[] {
+  const statements: string[] = [];
+  let buf = '';
+  let i = 0;
+  const n = sql.length;
+
+  while (i < n) {
+    const c = sql[i];
+
+    if (c === '-' && sql[i + 1] === '-') {
+      const end = sql.indexOf('\n', i);
+      const stop = end === -1 ? n : end;
+      buf += sql.slice(i, stop);
+      i = stop;
+      continue;
+    }
+
+    if (c === '/' && sql[i + 1] === '*') {
+      const end = sql.indexOf('*/', i + 2);
+      const stop = end === -1 ? n : end + 2;
+      buf += sql.slice(i, stop);
+      i = stop;
+      continue;
+    }
+
+    if (c === "'") {
+      buf += c;
+      i++;
+      while (i < n) {
+        const cc = sql[i];
+        buf += cc;
+        i++;
+        if (cc === '\\' && i < n) {
+          buf += sql[i];
+          i++;
+          continue;
+        }
+        if (cc === "'") {
+          if (sql[i] === "'") {
+            buf += sql[i];
+            i++;
+            continue;
+          }
+          break;
+        }
+      }
+      continue;
+    }
+
+    if (c === '"') {
+      buf += c;
+      i++;
+      while (i < n) {
+        const cc = sql[i];
+        buf += cc;
+        i++;
+        if (cc === '"') {
+          if (sql[i] === '"') {
+            buf += sql[i];
+            i++;
+            continue;
+          }
+          break;
+        }
+      }
+      continue;
+    }
+
+    if (c === '$') {
+      const m = /^\$([a-zA-Z0-9_]*)\$/.exec(sql.slice(i));
+      if (m) {
+        const tag = m[0];
+        const closeIdx = sql.indexOf(tag, i + tag.length);
+        if (closeIdx === -1) {
+          buf += sql.slice(i);
+          i = n;
+          continue;
+        }
+        buf += sql.slice(i, closeIdx + tag.length);
+        i = closeIdx + tag.length;
+        continue;
+      }
+    }
+
+    if (c === ';') {
+      statements.push(buf + ';');
+      buf = '';
+      i++;
+      continue;
+    }
+
+    buf += c;
+    i++;
+  }
+
+  if (buf.trim()) {
+    statements.push(buf);
+  }
+
+  return statements;
+}
