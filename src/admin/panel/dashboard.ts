@@ -362,7 +362,7 @@ export default async function adminDashboardRoutes(app: FastifyInstance) {
       <h2>🔥 Most Active Minds <span class="muted" style="font-size:0.7em">(by memory count)</span></h2>
       ${activeMindsHtml}
 
-      <p style="margin-top:24px"><a class="btn secondary" href="/dashboard">← Back to User Dashboard</a></p>
+      <p style="margin-top:24px"><a class="btn secondary" href="/user/dashboard">← Back to User Dashboard</a></p>
     `;
 
     return reply.type('text/html').send(await adminShell('Admin Dashboard', body, req));

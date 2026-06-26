@@ -428,7 +428,7 @@ export default async function (app: FastifyInstance) {
 <a href="#content" class="sr-only" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0">Skip to import form</a>
 <header>
   <h1>📥 Chat Import</h1>
-  <p class="muted">Import chat histories as memories. <a href="/dashboard">← Dashboard</a> · <a href="/chat">Chat</a></p>
+  <p class="muted">Import chat histories as memories. <a href="/user/dashboard">← Dashboard</a> · <a href="/chat">Chat</a></p>
 </header>
 
 <h2 id="content">1. Paste content</h2>

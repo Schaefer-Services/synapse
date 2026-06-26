@@ -338,7 +338,7 @@ export default async function (app: FastifyInstance) {
   <span class="status-text" id="status-text" aria-live="polite">${escapeHtml(t(lang, 'chat.last_seen'))}: ${escapeHtml(t(lang, 'chat.never'))}</span>
   <span class="badge" id="unread-badge" aria-live="polite" aria-atomic="true">0</span>
   <button id="push-btn" aria-label="Enable push notifications">🔔 Push</button>
-  <a href="/dashboard">← Dashboard</a>
+  <a href="/user/dashboard">← Dashboard</a>
 </header>
 <div id="messages" role="log" aria-live="polite" aria-relevant="additions">${history.length === 0 ? `<div class="chat-empty"><h2>${t(lang, 'chat.empty_title')}</h2><p>${t(lang, 'chat.empty_body')}</p><ol><li>${t(lang, 'chat.empty_step1')}</li><li>${t(lang, 'chat.empty_step2')}</li><li>${t(lang, 'chat.empty_step3')}</li></ol></div>` : messagesHtml}<div id="waiting-indicator"><div class="bubble"><span class="spinner"></span><span id="waiting-text">${t(lang, 'chat.waiting')}</span></div></div></div>
 <div id="quote-preview" class="quote-preview"><span id="quote-text"></span><span class="cancel" role="button" tabindex="0" aria-label="Cancel quote" onclick="cancelQuote()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();cancelQuote()}">&#10005;</span></div>

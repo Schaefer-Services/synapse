@@ -322,7 +322,7 @@ export default async function adminMindsRoutes(app: FastifyInstance) {
       <div class="card" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px">
         <a class="btn secondary" href="/admin/panel/minds/${encodeURIComponent(mind.id)}/export">📥 Export as JSON</a>
         <form method="POST" action="/admin/panel/minds/${encodeURIComponent(mind.id)}/regenerate-key" style="display:inline" onsubmit="return confirm('Regenerate the mind key? The old key will stop working immediately.')"><button type="submit" class="btn secondary">🔑 Regenerate Key</button></form>
-        <a class="btn secondary" href="/memories?mind=${encodeURIComponent(mind.id)}">🔍 Browse as User</a>
+        <a class="btn secondary" href="/user/memories?mind=${encodeURIComponent(mind.id)}">🔍 Browse as User</a>
       </div>
 
       <h2 id="edit">✏️ Edit Mind</h2>
