@@ -48,147 +48,147 @@ function loginCookie(userId: string): string {
 // === Unit tests: DB functions ===============================================
 // ============================================================================
 
-describe('Admin DB functions', () => {
+describe('Admin DB functions', async () => {
 
-  describe('isAdmin()', () => {
-    it('returns false for a regular user', () => {
-      const u = createUser(uniqueEmail('regular'), 'pw123456', 'Regular');
-      expect(isAdmin(u.id)).toBe(false);
+  describe('isAdmin()', async () => {
+    it('returns false for a regular user', async () => {
+      const u = await createUser(uniqueEmail('regular'), 'pw123456', 'Regular');
+      expect(await isAdmin(u.id)).toBe(false);
     });
 
-    it('returns true for a user created with admin flag', () => {
-      const u = createUserAdmin(uniqueEmail('admin1'), 'pw123456', 'Admin', true);
-      expect(isAdmin(u.id)).toBe(true);
+    it('returns true for a user created with admin flag', async () => {
+      const u = await createUserAdmin(uniqueEmail('admin1'), 'pw123456', 'Admin', true);
+      expect(await isAdmin(u.id)).toBe(true);
     });
 
-    it('returns false for a non-existent user (defensive default)', () => {
-      expect(isAdmin('00000000-0000-0000-0000-000000000000')).toBe(false);
+    it('returns false for a non-existent user (defensive default)', async () => {
+      expect(await isAdmin('00000000-0000-0000-0000-000000000000')).toBe(false);
     });
 
-    it('reflects promotion/demotion via direct DB update', () => {
-      const u = createUser(uniqueEmail('promote'), 'pw123456');
-      expect(isAdmin(u.id)).toBe(false);
+    it('reflects promotion/demotion via direct DB update', async () => {
+      const u = await createUser(uniqueEmail('promote'), 'pw123456');
+      expect(await isAdmin(u.id)).toBe(false);
       db.prepare('UPDATE users SET is_admin = 1 WHERE id = ?').run(u.id);
-      expect(isAdmin(u.id)).toBe(true);
+      expect(await isAdmin(u.id)).toBe(true);
       db.prepare('UPDATE users SET is_admin = 0 WHERE id = ?').run(u.id);
-      expect(isAdmin(u.id)).toBe(false);
+      expect(await isAdmin(u.id)).toBe(false);
     });
   });
 
-  describe('setUserDisabled() / isUserDisabled()', () => {
-    it('starts active (disabled = false) for new users', () => {
-      const u = createUser(uniqueEmail('active'), 'pw123456');
-      expect(isUserDisabled(u.id)).toBe(false);
+  describe('setUserDisabled() / isUserDisabled()', async () => {
+    it('starts active (disabled = false) for new users', async () => {
+      const u = await createUser(uniqueEmail('active'), 'pw123456');
+      expect(await isUserDisabled(u.id)).toBe(false);
     });
 
-    it('setUserDisabled(true) locks the user', () => {
-      const u = createUser(uniqueEmail('lockable'), 'pw123456');
-      expect(setUserDisabled(u.id, true)).toBe(true);
-      expect(isUserDisabled(u.id)).toBe(true);
+    it('setUserDisabled(true) locks the user', async () => {
+      const u = await createUser(uniqueEmail('lockable'), 'pw123456');
+      expect(await setUserDisabled(u.id, true)).toBe(true);
+      expect(await isUserDisabled(u.id)).toBe(true);
     });
 
-    it('setUserDisabled(false) unlocks the user', () => {
-      const u = createUser(uniqueEmail('unlockable'), 'pw123456');
-      setUserDisabled(u.id, true);
-      expect(setUserDisabled(u.id, false)).toBe(true);
-      expect(isUserDisabled(u.id)).toBe(false);
+    it('setUserDisabled(false) unlocks the user', async () => {
+      const u = await createUser(uniqueEmail('unlockable'), 'pw123456');
+      await setUserDisabled(u.id, true);
+      expect(await setUserDisabled(u.id, false)).toBe(true);
+      expect(await isUserDisabled(u.id)).toBe(false);
     });
 
-    it('returns false when the user does not exist', () => {
-      expect(setUserDisabled('nonexistent-user-id', true)).toBe(false);
+    it('returns false when the user does not exist', async () => {
+      expect(await setUserDisabled('nonexistent-user-id', true)).toBe(false);
     });
 
-    it('treats unknown users as disabled (deny by default)', () => {
-      expect(isUserDisabled('nonexistent-user-id')).toBe(true);
+    it('treats unknown users as disabled (deny by default)', async () => {
+      expect(await isUserDisabled('nonexistent-user-id')).toBe(true);
     });
   });
 
-  describe('createUserAdmin()', () => {
-    it('creates a regular user when isAdminFlag is false', () => {
-      const u = createUserAdmin(uniqueEmail('create-regular'), 'pw123456', 'Name', false);
+  describe('createUserAdmin()', async () => {
+    it('creates a regular user when isAdminFlag is false', async () => {
+      const u = await createUserAdmin(uniqueEmail('create-regular'), 'pw123456', 'Name', false);
       expect(u.id).toBeDefined();
       expect(u.is_admin).toBe(0);
-      expect(isAdmin(u.id)).toBe(false);
+      expect(await isAdmin(u.id)).toBe(false);
       // Verify the user can log in
-      const fetched = getUserById(u.id);
+      const fetched = await getUserById(u.id);
       expect(fetched).toBeDefined();
       expect(fetched!.email).toBe(u.email);
     });
 
-    it('creates an admin user when isAdminFlag is true', () => {
-      const u = createUserAdmin(uniqueEmail('create-admin'), 'pw123456', 'Name', true);
+    it('creates an admin user when isAdminFlag is true', async () => {
+      const u = await createUserAdmin(uniqueEmail('create-admin'), 'pw123456', 'Name', true);
       expect(u.is_admin).toBe(1);
-      expect(isAdmin(u.id)).toBe(true);
+      expect(await isAdmin(u.id)).toBe(true);
     });
 
-    it('lowercases the email on insert', () => {
+    it('lowercases the email on insert', async () => {
       const email = `MixedCase-${Date.now()}@Example.COM`;
-      const u = createUserAdmin(email, 'pw123456');
+      const u = await createUserAdmin(email, 'pw123456');
       expect(u.email).toBe(email.toLowerCase());
     });
 
-    it('throws on duplicate email (UNIQUE constraint)', () => {
+    it('throws on duplicate email (UNIQUE constraint)', async () => {
       const email = uniqueEmail('dup-admin');
-      createUserAdmin(email, 'pw123456');
-      expect(() => createUserAdmin(email, 'pw123456')).toThrow();
+      await createUserAdmin(email, 'pw123456');
+      await expect(await createUserAdmin(email, 'pw123456')).rejects.toThrow();
     });
   });
 
-  describe('deleteUserAdmin()', () => {
-    it('deletes a user and cascades to their minds and memories', () => {
-      const u = createUser(uniqueEmail('deletable'), 'pw123456');
-      const mind = createMind(u.id, 'to-be-deleted');
-      storeMemory(mind.id, {
+  describe('deleteUserAdmin()', async () => {
+    it('deletes a user and cascades to their minds and memories', async () => {
+      const u = await createUser(uniqueEmail('deletable'), 'pw123456');
+      const mind = await createMind(u.id, 'to-be-deleted');
+      await storeMemory(mind.id, {
         category: 'fact', content: 'will be deleted',
         priority: 'normal',
       });
 
       // Verify the data exists
-      expect(listMindsForUser(u.id).length).toBe(1);
-      expect(listMemories(mind.id).length).toBeGreaterThan(0);
+      expect((await listMindsForUser(u.id)).length).toBe(1);
+      expect((await listMemories(mind.id)).length).toBeGreaterThan(0);
 
-      const ok = deleteUserAdmin(u.id);
+      const ok = await deleteUserAdmin(u.id);
       expect(ok).toBe(true);
 
       // User is gone
-      expect(getUserById(u.id)).toBeUndefined();
+      expect(await getUserById(u.id)).toBeUndefined();
       // Minds are gone (cascade)
-      expect(listMindsForUser(u.id).length).toBe(0);
+      expect((await listMindsForUser(u.id)).length).toBe(0);
       // Memories are gone (cascade through mind)
       const remaining = db.prepare('SELECT COUNT(*) as c FROM memories WHERE mind_id = ?').get(mind.id) as any;
       expect(remaining.c).toBe(0);
     });
 
-    it('returns false when the user does not exist', () => {
-      expect(deleteUserAdmin('nonexistent-user-id')).toBe(false);
+    it('returns false when the user does not exist', async () => {
+      expect(await deleteUserAdmin('nonexistent-user-id')).toBe(false);
     });
   });
 
-  describe('exportMind() / importMind() round-trip', () => {
-    it('exports a mind and re-imports it losslessly (content, tags, priority, category)', () => {
+  describe('exportMind() / importMind() round-trip', async () => {
+    it('exports a mind and re-imports it losslessly (content, tags, priority, category)', async () => {
       // Set up: user + mind + several memories
-      const u = createUser(uniqueEmail('export-source'), 'pw123456');
-      const sourceMind = createMind(u.id, 'export-source', 'desc');
+      const u = await createUser(uniqueEmail('export-source'), 'pw123456');
+      const sourceMind = await createMind(u.id, 'export-source', 'desc');
       // createMind auto-creates a welcome memory, so we have at least 1.
-      storeMemory(sourceMind.id, {
+      await storeMemory(sourceMind.id, {
         category: 'fact', key: 'fact-1',
         content: 'The sky is blue.', tags: ['nature', 'color'],
         priority: 'high', source: 'user',
       });
-      storeMemory(sourceMind.id, {
+      await storeMemory(sourceMind.id, {
         category: 'preference', key: 'pref-1',
         content: 'I prefer dark mode.', tags: ['ui'],
         priority: 'normal', source: 'agent', confidence: 0.8,
       });
 
-      const exported = exportMind(sourceMind.id);
+      const exported = await exportMind(sourceMind.id);
       expect(exported).not.toBeNull();
       expect(exported!.mind.name).toBe('export-source');
       expect(exported!.memories.length).toBeGreaterThanOrEqual(3); // welcome + 2
 
       // Round-trip: import into a new mind owned by a different user
-      const u2 = createUser(uniqueEmail('import-target'), 'pw123456');
-      const result = importMind(u2.id, {
+      const u2 = await createUser(uniqueEmail('import-target'), 'pw123456');
+      const result = await importMind(u2.id, {
         name: exported!.mind.name + ' (imported)',
         description: exported!.mind.description,
         memories: exported!.memories,
@@ -196,7 +196,7 @@ describe('Admin DB functions', () => {
       expect(result.imported).toBe(exported!.memories.length);
 
       // Verify the imported mind has the same memories (by key + content)
-      const importedMemories = listMemories(result.mind.id);
+      const importedMemories = await listMemories(result.mind.id);
       expect(importedMemories.length).toBeGreaterThanOrEqual(exported!.memories.length);
 
       // Find the imported 'fact-1' memory and verify content + tags + priority
@@ -208,60 +208,60 @@ describe('Admin DB functions', () => {
       expect(importedFact!.source).toBe('user');
     });
 
-    it('exportMind() returns null for a non-existent mind', () => {
-      expect(exportMind('nonexistent-mind-id')).toBeNull();
+    it('exportMind() returns null for a non-existent mind', async () => {
+      expect(await exportMind('nonexistent-mind-id')).toBeNull();
     });
 
-    it('does not export the mind_key (security: leaked export cannot access the original)', () => {
-      const u = createUser(uniqueEmail('export-no-key'), 'pw123456');
-      const m = createMind(u.id, 'no-key-export');
-      const exported = exportMind(m.id);
+    it('does not export the mind_key (security: leaked export cannot access the original)', async () => {
+      const u = await createUser(uniqueEmail('export-no-key'), 'pw123456');
+      const m = await createMind(u.id, 'no-key-export');
+      const exported = await exportMind(m.id);
       expect(exported).not.toBeNull();
       expect(exported!.mind.mind_key).toBeUndefined();
     });
   });
 
-  describe('importIntoMind()', () => {
-    it('adds memories to an existing mind', () => {
-      const u = createUser(uniqueEmail('import-into'), 'pw123456');
-      const m = createMind(u.id, 'target');
-      const before = listMemories(m.id).length;
+  describe('importIntoMind()', async () => {
+    it('adds memories to an existing mind', async () => {
+      const u = await createUser(uniqueEmail('import-into'), 'pw123456');
+      const m = await createMind(u.id, 'target');
+      const before = (await listMemories(m.id)).length;
 
-      const result = importIntoMind(m.id, [
+      const result = await importIntoMind(m.id, [
         { category: 'fact', content: 'memory 1', priority: 'normal' },
         { category: 'fact', content: 'memory 2', priority: 'normal' },
       ]);
       expect(result.imported).toBe(2);
       expect(result.updated).toBe(0);
 
-      const after = listMemories(m.id).length;
+      const after = (await listMemories(m.id)).length;
       expect(after).toBe(before + 2);
     });
 
-    it('updates in place when memories have the same key (upsert)', () => {
-      const u = createUser(uniqueEmail('import-upsert'), 'pw123456');
-      const m = createMind(u.id, 'upsert-target');
+    it('updates in place when memories have the same key (upsert)', async () => {
+      const u = await createUser(uniqueEmail('import-upsert'), 'pw123456');
+      const m = await createMind(u.id, 'upsert-target');
       // Initial import
-      importIntoMind(m.id, [
+      await importIntoMind(m.id, [
         { category: 'fact', key: 'k1', content: 'original', priority: 'normal' },
       ]);
       // Second import with same key → should update, not insert
-      const result = importIntoMind(m.id, [
+      const result = await importIntoMind(m.id, [
         { category: 'fact', key: 'k1', content: 'updated', priority: 'high' },
       ]);
       expect(result.imported).toBe(0);
       expect(result.updated).toBe(1);
 
-      const mems = listMemories(m.id).filter(x => x.key === 'k1');
+      const mems = (await listMemories(m.id)).filter(x => x.key === 'k1');
       expect(mems.length).toBe(1);
       expect(mems[0].content).toBe('updated');
       expect(mems[0].priority).toBe('high');
     });
 
-    it('skips invalid memory entries without aborting the whole import', () => {
-      const u = createUser(uniqueEmail('import-skip-bad'), 'pw123456');
-      const m = createMind(u.id, 'skip-bad');
-      const result = importIntoMind(m.id, [
+    it('skips invalid memory entries without aborting the whole import', async () => {
+      const u = await createUser(uniqueEmail('import-skip-bad'), 'pw123456');
+      const m = await createMind(u.id, 'skip-bad');
+      const result = await importIntoMind(m.id, [
         { category: 'fact', content: 'valid', priority: 'normal' },
         { category: 'INVALID_CATEGORY', content: 'bad', priority: 'normal' },
         { category: 'fact', content: 'also valid', priority: 'normal' },
@@ -270,14 +270,14 @@ describe('Admin DB functions', () => {
     });
   });
 
-  describe('listMindsForUser() and getMindDetails()', () => {
-    it('lists minds with memory counts', () => {
-      const u = createUser(uniqueEmail('list-minds'), 'pw123456');
-      const m1 = createMind(u.id, 'm1');
-      const m2 = createMind(u.id, 'm2');
-      storeMemory(m1.id, { category: 'fact', content: 'x', priority: 'normal' });
+  describe('listMindsForUser() and getMindDetails()', async () => {
+    it('lists minds with memory counts', async () => {
+      const u = await createUser(uniqueEmail('list-minds'), 'pw123456');
+      const m1 = await createMind(u.id, 'm1');
+      const m2 = await createMind(u.id, 'm2');
+      await storeMemory(m1.id, { category: 'fact', content: 'x', priority: 'normal' });
 
-      const minds = listMindsForUser(u.id);
+      const minds = await listMindsForUser(u.id);
       expect(minds.length).toBe(2);
       const withM1 = minds.find(m => m.id === m1.id);
       const withM2 = minds.find(m => m.id === m2.id);
@@ -286,26 +286,26 @@ describe('Admin DB functions', () => {
       expect(withM2!.memory_count).toBe(1);
     });
 
-    it('getMindDetails() returns mind + memories + stats', () => {
-      const u = createUser(uniqueEmail('mind-details'), 'pw123456');
-      const m = createMind(u.id, 'details-mind');
-      const details = getMindDetails(m.id);
+    it('getMindDetails() returns mind + memories + stats', async () => {
+      const u = await createUser(uniqueEmail('mind-details'), 'pw123456');
+      const m = await createMind(u.id, 'details-mind');
+      const details = await getMindDetails(m.id);
       expect(details).not.toBeNull();
       expect(details!.mind.id).toBe(m.id);
       expect(details!.memories.length).toBeGreaterThan(0);
       expect(details!.stats.total).toBe(details!.memories.length);
     });
 
-    it('getMindDetails() returns null for non-existent mind', () => {
-      expect(getMindDetails('nonexistent-mind-id')).toBeNull();
+    it('getMindDetails() returns null for non-existent mind', async () => {
+      expect(await getMindDetails('nonexistent-mind-id')).toBeNull();
     });
   });
 
-  describe('listAllUsers() includes admin/disabled columns', () => {
-    it('returns is_admin and disabled fields for each user', () => {
-      const u1 = createUserAdmin(uniqueEmail('list-admin'), 'pw', 'A', true);
-      const u2 = createUser(uniqueEmail('list-normal'), 'pw');
-      const users = listAllUsers();
+  describe('listAllUsers() includes admin/disabled columns', async () => {
+    it('returns is_admin and disabled fields for each user', async () => {
+      const u1 = await createUserAdmin(uniqueEmail('list-admin'), 'pw', 'A', true);
+      const u2 = await createUser(uniqueEmail('list-normal'), 'pw');
+      const users = await listAllUsers();
       const a = users.find(x => x.id === u1.id);
       const n = users.find(x => x.id === u2.id);
       expect(a).toBeDefined();
@@ -322,7 +322,7 @@ describe('Admin DB functions', () => {
 // === Integration tests: admin route guards =================================
 // ============================================================================
 
-describe('Admin Panel route guards', () => {
+describe('Admin Panel route guards', async () => {
   let app: FastifyInstance;
   beforeAll(async () => { app = await buildApp(); });
   afterAll(async () => { await app.close(); });
@@ -334,7 +334,7 @@ describe('Admin Panel route guards', () => {
   });
 
   it('redirects non-admin authenticated users to /dashboard', async () => {
-    const u = createUser(uniqueEmail('nonadmin-route'), 'pw123456');
+    const u = await createUser(uniqueEmail('nonadmin-route'), 'pw123456');
     const res = await app.inject({
       method: 'GET', url: '/admin/panel',
       cookies: { memory_session: loginCookie(u.id) },
@@ -344,7 +344,7 @@ describe('Admin Panel route guards', () => {
   });
 
   it('admits admin users to /admin/panel', async () => {
-    const u = createUserAdmin(uniqueEmail('admin-route'), 'pw123456', 'Admin', true);
+    const u = await createUserAdmin(uniqueEmail('admin-route'), 'pw123456', 'Admin', true);
     const res = await app.inject({
       method: 'GET', url: '/admin/panel',
       cookies: { memory_session: loginCookie(u.id) },
@@ -355,8 +355,8 @@ describe('Admin Panel route guards', () => {
   });
 
   it('blocks disabled users from /admin/panel (bounces to /login?error=disabled)', async () => {
-    const u = createUserAdmin(uniqueEmail('admin-disabled'), 'pw123456', 'Admin', true);
-    setUserDisabled(u.id, true);
+    const u = await createUserAdmin(uniqueEmail('admin-disabled'), 'pw123456', 'Admin', true);
+    await setUserDisabled(u.id, true);
     const res = await app.inject({
       method: 'GET', url: '/admin/panel',
       cookies: { memory_session: loginCookie(u.id) },
@@ -364,11 +364,11 @@ describe('Admin Panel route guards', () => {
     expect(res.statusCode).toBe(303);
     expect(res.headers.location).toContain('/login');
     // Restore for cleanup
-    setUserDisabled(u.id, false);
+    await setUserDisabled(u.id, false);
   });
 
   it('shows admin nav link for admin users on /dashboard', async () => {
-    const u = createUserAdmin(uniqueEmail('admin-navlink'), 'pw123456', 'Admin', true);
+    const u = await createUserAdmin(uniqueEmail('admin-navlink'), 'pw123456', 'Admin', true);
     const res = await app.inject({
       method: 'GET', url: '/dashboard',
       cookies: { memory_session: loginCookie(u.id) },
@@ -383,14 +383,14 @@ describe('Admin Panel route guards', () => {
 // === Integration tests: user management routes =============================
 // ============================================================================
 
-describe('Admin Panel: user management', () => {
+describe('Admin Panel: user management', async () => {
   let app: FastifyInstance;
   let admin: { id: string; email: string };
   let adminCookies: Record<string, string>;
 
   beforeAll(async () => {
     app = await buildApp();
-    admin = createUserAdmin(uniqueEmail('admin-usermgmt'), 'pw123456', 'Admin', true);
+    admin = await createUserAdmin(uniqueEmail('admin-usermgmt'), 'pw123456', 'Admin', true);
     adminCookies = { memory_session: loginCookie(admin.id) };
   });
   afterAll(async () => { await app.close(); });
@@ -418,7 +418,7 @@ describe('Admin Panel: user management', () => {
     expect(res.statusCode).toBe(303);
     expect(res.headers.location).toBe('/admin/panel/users');
     // Verify the user actually exists in the DB
-    const users = listAllUsers();
+    const users = await listAllUsers();
     expect(users.some(u => u.email === email)).toBe(true);
   });
 
@@ -429,31 +429,31 @@ describe('Admin Panel: user management', () => {
       cookies: adminCookies,
       payload: { email, password: 'pw123456', is_admin: '1' },
     });
-    const users = listAllUsers();
+    const users = await listAllUsers();
     const u = users.find(x => x.email === email);
     expect(u).toBeDefined();
     expect(u!.is_admin).toBe(1);
   });
 
   it('POST /admin/panel/users/:id/disable locks a user out', async () => {
-    const target = createUser(uniqueEmail('disable-target'), 'pw123456');
+    const target = await createUser(uniqueEmail('disable-target'), 'pw123456');
     const res = await app.inject({
       method: 'POST', url: `/admin/panel/users/${target.id}/disable`,
       cookies: adminCookies,
     });
     expect(res.statusCode).toBe(303);
-    expect(isUserDisabled(target.id)).toBe(true);
+    expect(await isUserDisabled(target.id)).toBe(true);
   });
 
   it('POST /admin/panel/users/:id/enable unlocks a user', async () => {
-    const target = createUser(uniqueEmail('enable-target'), 'pw123456');
-    setUserDisabled(target.id, true);
+    const target = await createUser(uniqueEmail('enable-target'), 'pw123456');
+    await setUserDisabled(target.id, true);
     const res = await app.inject({
       method: 'POST', url: `/admin/panel/users/${target.id}/enable`,
       cookies: adminCookies,
     });
     expect(res.statusCode).toBe(303);
-    expect(isUserDisabled(target.id)).toBe(false);
+    expect(await isUserDisabled(target.id)).toBe(false);
   });
 
   it('forbids admin from disabling their own account', async () => {
@@ -463,17 +463,17 @@ describe('Admin Panel: user management', () => {
     });
     expect(res.statusCode).toBe(200);
     expect(res.body).toContain('cannot disable your own account');
-    expect(isUserDisabled(admin.id)).toBe(false);
+    expect(await isUserDisabled(admin.id)).toBe(false);
   });
 
   it('POST /admin/panel/users/:id/delete removes a user', async () => {
-    const target = createUser(uniqueEmail('delete-target'), 'pw123456');
+    const target = await createUser(uniqueEmail('delete-target'), 'pw123456');
     const res = await app.inject({
       method: 'POST', url: `/admin/panel/users/${target.id}/delete`,
       cookies: adminCookies,
     });
     expect(res.statusCode).toBe(303);
-    expect(getUserById(target.id)).toBeUndefined();
+    expect(await getUserById(target.id)).toBeUndefined();
   });
 
   it('forbids admin from deleting their own account', async () => {
@@ -483,7 +483,7 @@ describe('Admin Panel: user management', () => {
     });
     expect(res.statusCode).toBe(200);
     expect(res.body).toContain('cannot delete your own account');
-    expect(getUserById(admin.id)).toBeDefined();
+    expect(await getUserById(admin.id)).toBeDefined();
   });
 });
 
@@ -491,22 +491,22 @@ describe('Admin Panel: user management', () => {
 // === Integration tests: mind export/import routes ==========================
 // ============================================================================
 
-describe('Admin Panel: mind export/import', () => {
+describe('Admin Panel: mind export/import', async () => {
   let app: FastifyInstance;
   let admin: { id: string };
   let adminCookies: Record<string, string>;
 
   beforeAll(async () => {
     app = await buildApp();
-    admin = createUserAdmin(uniqueEmail('admin-mind-export'), 'pw123456', 'Admin', true);
+    admin = await createUserAdmin(uniqueEmail('admin-mind-export'), 'pw123456', 'Admin', true);
     adminCookies = { memory_session: loginCookie(admin.id) };
   });
   afterAll(async () => { await app.close(); });
 
   it('GET /admin/panel/minds lists all minds', async () => {
     // Create a user with a mind so there's something to list
-    const u = createUser(uniqueEmail('mind-list-owner'), 'pw123456');
-    createMind(u.id, 'list-test-mind');
+    const u = await createUser(uniqueEmail('mind-list-owner'), 'pw123456');
+    await createMind(u.id, 'list-test-mind');
     const res = await app.inject({
       method: 'GET', url: '/admin/panel/minds',
       cookies: adminCookies,
@@ -517,8 +517,8 @@ describe('Admin Panel: mind export/import', () => {
   });
 
   it('GET /admin/panel/minds?user_id=XXX filters by user', async () => {
-    const u = createUser(uniqueEmail('mind-filter-owner'), 'pw123456');
-    const m = createMind(u.id, 'filtered-mind');
+    const u = await createUser(uniqueEmail('mind-filter-owner'), 'pw123456');
+    const m = await createMind(u.id, 'filtered-mind');
     const res = await app.inject({
       method: 'GET', url: `/admin/panel/minds?user_id=${encodeURIComponent(u.id)}`,
       cookies: adminCookies,
@@ -529,9 +529,9 @@ describe('Admin Panel: mind export/import', () => {
   });
 
   it('GET /admin/panel/minds/:id shows mind details with memories', async () => {
-    const u = createUser(uniqueEmail('mind-detail-owner'), 'pw123456');
-    const m = createMind(u.id, 'detail-test-mind');
-    storeMemory(m.id, {
+    const u = await createUser(uniqueEmail('mind-detail-owner'), 'pw123456');
+    const m = await createMind(u.id, 'detail-test-mind');
+    await storeMemory(m.id, {
       category: 'fact', content: 'visible in admin view',
       priority: 'normal', tags: ['test'],
     });
@@ -545,9 +545,9 @@ describe('Admin Panel: mind export/import', () => {
   });
 
   it('GET /admin/panel/minds/:id/export returns JSON download', async () => {
-    const u = createUser(uniqueEmail('mind-export-owner'), 'pw123456');
-    const m = createMind(u.id, 'export-test-mind');
-    storeMemory(m.id, {
+    const u = await createUser(uniqueEmail('mind-export-owner'), 'pw123456');
+    const m = await createMind(u.id, 'export-test-mind');
+    await storeMemory(m.id, {
       category: 'fact', content: 'export me',
       priority: 'high', tags: ['x'],
     });
@@ -566,7 +566,7 @@ describe('Admin Panel: mind export/import', () => {
   });
 
   it('POST /admin/panel/minds/import creates a new mind from JSON', async () => {
-    const u = createUser(uniqueEmail('import-new-owner'), 'pw123456');
+    const u = await createUser(uniqueEmail('import-new-owner'), 'pw123456');
     const json = JSON.stringify({
       name: 'imported-mind-via-route',
       description: 'created by admin import',
@@ -585,9 +585,9 @@ describe('Admin Panel: mind export/import', () => {
   });
 
   it('POST /admin/panel/minds/:id/import adds memories to an existing mind', async () => {
-    const u = createUser(uniqueEmail('import-into-owner'), 'pw123456');
-    const m = createMind(u.id, 'import-into-target');
-    const before = listMemories(m.id).length;
+    const u = await createUser(uniqueEmail('import-into-owner'), 'pw123456');
+    const m = await createMind(u.id, 'import-into-target');
+    const before = (await listMemories(m.id)).length;
     const json = JSON.stringify([
       { category: 'fact', content: 'added via import route', priority: 'normal' },
     ]);
@@ -598,12 +598,12 @@ describe('Admin Panel: mind export/import', () => {
     });
     expect(res.statusCode).toBe(200);
     expect(res.body).toContain('Memories imported');
-    const after = listMemories(m.id).length;
+    const after = (await listMemories(m.id)).length;
     expect(after).toBe(before + 1);
   });
 
   it('rejects invalid JSON on import with a clear error', async () => {
-    const u = createUser(uniqueEmail('import-bad-owner'), 'pw123456');
+    const u = await createUser(uniqueEmail('import-bad-owner'), 'pw123456');
     const res = await app.inject({
       method: 'POST', url: '/admin/panel/minds/import',
       cookies: adminCookies,
@@ -618,7 +618,7 @@ describe('Admin Panel: mind export/import', () => {
 // === Integration tests: impersonation ======================================
 // ============================================================================
 
-describe('Admin Panel: impersonation', () => {
+describe('Admin Panel: impersonation', async () => {
   let app: FastifyInstance;
   let admin: { id: string; email: string };
   let target: { id: string; email: string };
@@ -626,8 +626,8 @@ describe('Admin Panel: impersonation', () => {
 
   beforeAll(async () => {
     app = await buildApp();
-    admin = createUserAdmin(uniqueEmail('admin-impersonate'), 'pw123456', 'Admin', true);
-    target = createUser(uniqueEmail('impersonate-target'), 'pw123456', 'Target');
+    admin = await createUserAdmin(uniqueEmail('admin-impersonate'), 'pw123456', 'Admin', true);
+    target = await createUser(uniqueEmail('impersonate-target'), 'pw123456', 'Target');
     adminCookies = { memory_session: loginCookie(admin.id) };
   });
   afterAll(async () => { await app.close(); });
@@ -710,8 +710,8 @@ describe('Admin Panel: impersonation', () => {
   });
 
   it('refuses to impersonate a disabled user', async () => {
-    const disabledUser = createUser(uniqueEmail('impersonate-disabled'), 'pw123456');
-    setUserDisabled(disabledUser.id, true);
+    const disabledUser = await createUser(uniqueEmail('impersonate-disabled'), 'pw123456');
+    await setUserDisabled(disabledUser.id, true);
     const res = await app.inject({
       method: 'GET', url: `/admin/panel/impersonate/${disabledUser.id}`,
       cookies: adminCookies,
@@ -719,7 +719,7 @@ describe('Admin Panel: impersonation', () => {
     expect(res.statusCode).toBe(200);
     expect(res.body).toContain('Cannot impersonate a disabled user');
     // Restore
-    setUserDisabled(disabledUser.id, false);
+    await setUserDisabled(disabledUser.id, false);
   });
 
   it('refuses to impersonate a non-existent user', async () => {
@@ -732,7 +732,7 @@ describe('Admin Panel: impersonation', () => {
   });
 
   it('non-admin cannot start impersonation', async () => {
-    const nonAdmin = createUser(uniqueEmail('nonadmin-impersonate'), 'pw123456');
+    const nonAdmin = await createUser(uniqueEmail('nonadmin-impersonate'), 'pw123456');
     const res = await app.inject({
       method: 'GET', url: `/admin/panel/impersonate/${target.id}`,
       cookies: { memory_session: loginCookie(nonAdmin.id) },
@@ -746,14 +746,14 @@ describe('Admin Panel: impersonation', () => {
 // === Integration tests: disabled-user lockout on regular routes ============
 // ============================================================================
 
-describe('Disabled-user lockout on regular admin UI routes', () => {
+describe('Disabled-user lockout on regular admin UI routes', async () => {
   let app: FastifyInstance;
   beforeAll(async () => { app = await buildApp(); });
   afterAll(async () => { await app.close(); });
 
   it('a disabled user is bounced from /dashboard to /login?error=disabled', async () => {
-    const u = createUser(uniqueEmail('locked-out'), 'pw123456');
-    setUserDisabled(u.id, true);
+    const u = await createUser(uniqueEmail('locked-out'), 'pw123456');
+    await setUserDisabled(u.id, true);
     const res = await app.inject({
       method: 'GET', url: '/dashboard',
       cookies: { memory_session: loginCookie(u.id) },
@@ -761,6 +761,6 @@ describe('Disabled-user lockout on regular admin UI routes', () => {
     expect(res.statusCode).toBe(303);
     expect(res.headers.location).toContain('/login');
     // Restore
-    setUserDisabled(u.id, false);
+    await setUserDisabled(u.id, false);
   });
 });

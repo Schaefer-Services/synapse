@@ -71,7 +71,7 @@ export default async function (app: FastifyInstance) {
     if (messages.length > 0) {
       const { pool } = await import('../db/index.js');
       const ids = messages.map((m: any) => m.id);
-      const placeholders = ids.map((_, i) => `$${i + 1}`).join(',');
+      const placeholders = ids.map((_: any, i: any) => `$${i + 1}`).join(',');
       const { rows: allFiles } = await pool.query(
         `SELECT id, message_id, filename, mime_type, file_size FROM chat_files WHERE message_id IN (${placeholders})`,
         ids
@@ -197,7 +197,7 @@ export default async function (app: FastifyInstance) {
     const messageIds = history.map((m: any) => m.id);
     let filesByMsg: Record<number, any[]> = {};
     if (messageIds.length > 0) {
-      const placeholders = messageIds.map((_, i) => `$${i + 1}`).join(',');
+      const placeholders = messageIds.map((_: any, i: any) => `$${i + 1}`).join(',');
       const { rows: allFiles } = await pool.query(
         `SELECT id, message_id, filename, mime_type, file_size FROM chat_files WHERE message_id IN (${placeholders})`,
         messageIds
@@ -779,7 +779,7 @@ export default async function (app: FastifyInstance) {
       const { pool } = await import('../db/index.js');
       const ids = messages.map((m: any) => m.id);
       if (ids.length > 0) {
-        const placeholders = ids.map((_, i) => `$${i + 1}`).join(',');
+        const placeholders = ids.map((_: any, i: any) => `$${i + 1}`).join(',');
         const { rows: allFiles } = await pool.query(
           `SELECT id, message_id, filename, mime_type, file_size FROM chat_files WHERE message_id IN (${placeholders})`,
           ids
@@ -800,7 +800,7 @@ export default async function (app: FastifyInstance) {
     const { pool } = await import('../db/index.js');
     const ids = messages.map((m: any) => m.id);
     if (ids.length > 0) {
-      const placeholders = ids.map((_, i) => `$${i + 1}`).join(',');
+      const placeholders = ids.map((_: any, i: any) => `$${i + 1}`).join(',');
       const { rows: allFiles } = await pool.query(
         `SELECT id, message_id, filename, mime_type, file_size FROM chat_files WHERE message_id IN (${placeholders})`,
         ids

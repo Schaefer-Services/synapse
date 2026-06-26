@@ -49,14 +49,14 @@ async function buildApp(): Promise<FastifyInstance> {
 async function makeAuthenticatedMind(): Promise<{ app: FastifyInstance; mindKey: string; userId: string; mindId: string; token: string }> {
   const app = await buildApp();
   const email = `test-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
-  const user = createUser(email, 'test-password', 'Test User');
-  const mind = createMind(user.id, 'test-mind', 'for testing');
+  const user = await createUser(email, 'test-password', 'Test User');
+  const mind = await createMind(user.id, 'test-mind', 'for testing');
   const token = createToken(user.id);
   return { app, mindKey: mind.mind_key, userId: user.id, mindId: mind.id, token };
 }
 
 // === Health ===
-describe('GET /health', () => {
+describe('GET /health', async () => {
   let app: FastifyInstance;
   beforeAll(async () => { app = await buildApp(); });
   afterAll(async () => { await app.close(); });
@@ -70,7 +70,7 @@ describe('GET /health', () => {
 });
 
 // === Landing page ===
-describe('GET / (landing page)', () => {
+describe('GET / (landing page)', async () => {
   let app: FastifyInstance;
   beforeAll(async () => { app = await buildApp(); });
   afterAll(async () => { await app.close(); });
@@ -86,7 +86,7 @@ describe('GET / (landing page)', () => {
 });
 
 // === Auth: register / login / logout ===
-describe('Auth: /register, /login, /logout', () => {
+describe('Auth: /register, /login, /logout', async () => {
   let app: FastifyInstance;
   beforeAll(async () => { app = await buildApp(); });
   afterAll(async () => { await app.close(); });
@@ -192,7 +192,7 @@ describe('Auth: /register, /login, /logout', () => {
 });
 
 // === Mind management (JWT-protected) ===
-describe('Mind CRUD (JWT auth)', () => {
+describe('Mind CRUD (JWT auth)', async () => {
   let app: FastifyInstance;
   let token: string;
   let userId: string;
@@ -275,7 +275,7 @@ describe('Mind CRUD (JWT auth)', () => {
 });
 
 // === Memory endpoints (Mind Key auth) ===
-describe('Memory endpoints', () => {
+describe('Memory endpoints', async () => {
   let app: FastifyInstance;
   let mindKey: string;
   let mindId: string;
@@ -445,7 +445,7 @@ describe('Memory endpoints', () => {
 });
 
 // === Security headers ===
-describe('Security headers', () => {
+describe('Security headers', async () => {
   let app: FastifyInstance;
   beforeAll(async () => { app = await buildApp(); });
   afterAll(async () => { await app.close(); });
@@ -472,7 +472,7 @@ describe('Security headers', () => {
 });
 
 // === SSRF protection for cron endpoints ===
-describe('Cron SSRF protection', () => {
+describe('Cron SSRF protection', async () => {
   let app: FastifyInstance;
   let mindKey: string;
 
@@ -579,7 +579,7 @@ describe('Cron SSRF protection', () => {
 });
 
 // === Bearer-token rate limiting (H-5) ===
-describe('Bearer-token rate limiting (H-5)', () => {
+describe('Bearer-token rate limiting (H-5)', async () => {
   it('does not rate-limit in test mode (NODE_ENV=test)', async () => {
     // The bearer rate limiter is disabled in test mode.
     // This test verifies that requireMind works normally under rapid requests.
@@ -603,7 +603,7 @@ describe('Bearer-token rate limiting (H-5)', () => {
 });
 
 // === Import uses storeMemory (M-11) ===
-describe('Import validation (M-11)', () => {
+describe('Import validation (M-11)', async () => {
   it('import route returns 200 and creates memories via storeMemory', async () => {
     const { app, mindKey } = await makeAuthenticatedMind();
     const importRoute = (await import('../src/routes/import.js')).default;
@@ -652,7 +652,7 @@ describe('Import validation (M-11)', () => {
 });
 
 // === Webhook rate limiting ===
-describe('Webhook rate limit (max 20 per mind)', () => {
+describe('Webhook rate limit (max 20 per mind)', async () => {
   let app: FastifyInstance;
   let mindKey: string;
 

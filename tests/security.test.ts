@@ -18,7 +18,7 @@ async function buildApp(): Promise<FastifyInstance> {
   return app;
 }
 
-describe('Security: Open Redirect (C-1)', () => {
+describe('Security: Open Redirect (C-1)', async () => {
   let app: FastifyInstance;
   beforeAll(async () => { app = await buildApp(); });
 
@@ -72,7 +72,7 @@ describe('Security: Open Redirect (C-1)', () => {
   });
 });
 
-describe('Security: XSS via redirect param (C-2)', () => {
+describe('Security: XSS via redirect param (C-2)', async () => {
   let app: FastifyInstance;
   beforeAll(async () => { app = await buildApp(); });
 
@@ -108,7 +108,7 @@ describe('Security: JWT Secret Fail-Fast (H-1)', () => {
   });
 });
 
-describe('Security: Rate Limiting (H-3)', () => {
+describe('Security: Rate Limiting (H-3)', async () => {
   // Rate limiting is disabled in test mode (NODE_ENV=test)
   // This test verifies the mechanism exists and would be active in production
   it('rate-limit package is importable', async () => {
@@ -127,15 +127,15 @@ describe('Security: SSRF Hardening (H-4)', () => {
   });
 });
 
-describe('Security: Mind Key Truncation (M-6)', () => {
+describe('Security: Mind Key Truncation (M-6)', async () => {
   it('GET /minds returns truncated keys', async () => {
     const app = await buildTestApp();
     // The test app from routes.test.ts creates a user + mind during setup
     // We need to do the same here
     const { createUser, createMind, createToken, listMinds } = await import('../src/db/index.js');
-    const user = createUser('key-trunc@test.com', 'password123');
+    const user = await createUser('key-trunc@test.com', 'password123');
     const token = createToken(user.id);
-    createMind(user.id, 'TruncTest');
+    await createMind(user.id, 'TruncTest');
 
     const res = await app.inject({
       method: 'GET',
@@ -154,18 +154,18 @@ describe('Security: Mind Key Truncation (M-6)', () => {
   });
 });
 
-describe('Security: SQL Injection Sanitization (M-2/M-3/M-4)', () => {
+describe('Security: SQL Injection Sanitization (M-2/M-3/M-4)', async () => {
   it('FTS5 MATCH injection is sanitized (M-2)', async () => {
     const { searchMemories, createUser, createMind, storeMemory } = await import('../src/db/index.js');
     const ts = Date.now();
-    const user = (await import('../src/db/index.js')).createUser(`fts-test-${ts}@test.com`, 'password123');
-    const mind = createMind(user.id, 'FTSTest');
+    const user = await (await import('../src/db/index.js')).createUser(`fts-test-${ts}@test.com`, 'password123');
+    const mind = await createMind(user.id, 'FTSTest');
     try {
-      storeMemory(mind.id, { content: 'hello world', category: 'test', tags: ['search'] });
+      await storeMemory(mind.id, { content: 'hello world', category: 'test', tags: ['search'] });
     } catch { /* ignore */ }
 
     // This should NOT match everything (FTS injection would)
-    const results = searchMemories(mind.id, 'OR *');
+    const results = await searchMemories(mind.id, 'OR *');
     // With phrase-search wrapping, "OR *" is searched literally
     expect(results.length).toBe(0); // No memory contains the literal "OR *"
   });
@@ -173,32 +173,32 @@ describe('Security: SQL Injection Sanitization (M-2/M-3/M-4)', () => {
   it('LIKE wildcard injection is escaped (M-3)', async () => {
     const db = await import('../src/db/index.js');
     const ts = Date.now();
-    const user = db.createUser(`like-test-${ts}@test.com`, 'password123');
-    const mind = db.createMind(user.id, 'LIKETest');
+    const user = await db.createUser(`like-test-${ts}@test.com`, 'password123');
+    const mind = await db.createMind(user.id, 'LIKETest');
 
     // Injecting % should NOT match everything
-    const results = db.searchChatMessages(user.id, '%');
+    const results = await db.searchChatMessages(user.id, '%');
     expect(results.length).toBe(0); // No chat message is literally "%"
   });
 
   it('Tag LIKE JSON injection is escaped (M-4)', async () => {
     const db = await import('../src/db/index.js');
     const ts = Date.now();
-    const user = db.createUser(`tag-inj-${ts}@test.com`, 'password123');
-    const mind = db.createMind(user.id, 'TagInj');
+    const user = await db.createUser(`tag-inj-${ts}@test.com`, 'password123');
+    const mind = await db.createMind(user.id, 'TagInj');
     try {
-      storeMemory(mind.id, { content: 'test1', category: 'test', tags: ['safe', 'normal'] });
-      storeMemory(mind.id, { content: 'test2', category: 'test', tags: ['dangerous'] });
+      await storeMemory(mind.id, { content: 'test1', category: 'test', tags: ['safe', 'normal'] });
+      await storeMemory(mind.id, { content: 'test2', category: 'test', tags: ['dangerous'] });
     } catch { /* ignore */ }
 
     // Injecting a double-quote should not break the JSON pattern
-    const results = db.listMemories(mind.id, { tag: '"%' });
+    const results = await db.listMemories(mind.id, { tag: '"%' });
     // Should return 0 (no tag literally contains "%" with the quotes)
     expect(results.length).toBe(0);
   });
 });
 
-describe('Security: User Enumeration (M-5)', () => {
+describe('Security: User Enumeration (M-5)', async () => {
   it('duplicate registration returns 200 (not 409)', async () => {
     const app = await buildTestApp();
     await app.inject({
@@ -235,7 +235,7 @@ async function buildTestApp(): Promise<FastifyInstance> {
   return app;
 }
 
-describe('Security: Registration Error Info Disclosure (L-8)', () => {
+describe('Security: Registration Error Info Disclosure (L-8)', async () => {
   it('registration failure returns generic message (no internal error leak)', async () => {
     const app = await buildTestApp();
     const res = await app.inject({
@@ -263,7 +263,7 @@ describe('Security: Registration Error Info Disclosure (L-8)', () => {
   });
 });
 
-describe('Security: Webhook SSRF Redirect Protection (H-6)', () => {
+describe('Security: Webhook SSRF Redirect Protection (H-6)', async () => {
   it('webhookSafeFetch function exists and uses redirect:manual', async () => {
     // Verify the function is in the source by importing the module
     // The webhook module initializes DB on import, so we just check source
@@ -275,7 +275,7 @@ describe('Security: Webhook SSRF Redirect Protection (H-6)', () => {
   });
 });
 
-describe('Security: Script Import URL SSRF Protection (H-7)', () => {
+describe('Security: Script Import URL SSRF Protection (H-7)', async () => {
   it('script import validates URLs and blocks private IPs', async () => {
     const fs = await import('node:fs');
     const source = fs.readFileSync('src/admin/routes.ts', 'utf-8');
@@ -287,7 +287,7 @@ describe('Security: Script Import URL SSRF Protection (H-7)', () => {
   });
 });
 
-describe('Security: Admin Confirm Dialog XSS Fix (M-12)', () => {
+describe('Security: Admin Confirm Dialog XSS Fix (M-12)', async () => {
   it('user email confirm dialogs use data-email attribute (safe pattern)', async () => {
     const fs = await import('node:fs');
     const source = fs.readFileSync('src/admin/admin-routes.ts', 'utf-8');
@@ -324,7 +324,7 @@ describe('Security: Admin Confirm Dialog XSS Fix (M-12)', () => {
   });
 });
 
-describe('Security: Referer-based Open Redirect Fix (M-13)', () => {
+describe('Security: Referer-based Open Redirect Fix (M-13)', async () => {
   it('verify/unverify endpoints use safe redirect instead of Referer header', async () => {
     const fs = await import('node:fs');
     const source = fs.readFileSync('src/admin/routes.ts', 'utf-8');
@@ -336,7 +336,7 @@ describe('Security: Referer-based Open Redirect Fix (M-13)', () => {
   });
 });
 
-describe('Security: Impersonation Cookie Secure Flag (L-7)', () => {
+describe('Security: Impersonation Cookie Secure Flag (L-7)', async () => {
   it('impersonation cookies include secure flag (conditional on NODE_ENV)', async () => {
     const fs = await import('node:fs');
     const source = fs.readFileSync('src/admin/admin-routes.ts', 'utf-8');

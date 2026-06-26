@@ -12,43 +12,43 @@ import {
 } from '../src/db/index.js';
 
 // === User ===
-describe('User operations', () => {
-  it('creates and verifies a user with correct password', () => {
-    const user = createUser('alice@example.com', 'secret123', 'Alice');
+describe('User operations', async () => {
+  it('creates and verifies a user with correct password', async () => {
+    const user = await createUser('alice@example.com', 'secret123', 'Alice');
     expect(user.id).toBeDefined();
     expect(user.email).toBe('alice@example.com');
     expect(user.display_name).toBe('Alice');
 
-    const verified = verifyUser('alice@example.com', 'secret123');
+    const verified = await verifyUser('alice@example.com', 'secret123');
     expect(verified).not.toBeNull();
     expect(verified!.id).toBe(user.id);
   });
 
-  it('rejects wrong password', () => {
-    createUser('bob@example.com', 'correct-password', 'Bob');
-    expect(verifyUser('bob@example.com', 'wrong-password')).toBeNull();
+  it('rejects wrong password', async () => {
+    await createUser('bob@example.com', 'correct-password', 'Bob');
+    expect(await verifyUser('bob@example.com', 'wrong-password')).toBeNull();
   });
 
-  it('rejects unknown email', () => {
-    expect(verifyUser('nobody@example.com', 'anything')).toBeNull();
+  it('rejects unknown email', async () => {
+    expect(await verifyUser('nobody@example.com', 'anything')).toBeNull();
   });
 
-  it('lowercases email on storage and lookup', () => {
-    createUser('Charlie@Example.COM', 'pw', 'Charlie');
-    expect(verifyUser('charlie@example.com', 'pw')).not.toBeNull();
-    expect(verifyUser('CHARLIE@example.com', 'pw')).not.toBeNull();
+  it('lowercases email on storage and lookup', async () => {
+    await createUser('Charlie@Example.COM', 'pw', 'Charlie');
+    expect(await verifyUser('charlie@example.com', 'pw')).not.toBeNull();
+    expect(await verifyUser('CHARLIE@example.com', 'pw')).not.toBeNull();
   });
 
-  it('rejects duplicate email (UNIQUE constraint)', () => {
-    createUser('dup@example.com', 'pw1', 'Dup1');
-    expect(() => createUser('dup@example.com', 'pw2', 'Dup2')).toThrow();
+  it('rejects duplicate email (UNIQUE constraint)', async () => {
+    await createUser('dup@example.com', 'pw1', 'Dup1');
+    await expect(await createUser('dup@example.com', 'pw2', 'Dup2')).rejects.toThrow();
   });
 });
 
 // === JWT ===
-describe('JWT tokens', () => {
-  it('creates and verifies a token', () => {
-    const user = createUser('jwt@example.com', 'pw', 'JWT User');
+describe('JWT tokens', async () => {
+  it('creates and verifies a token', async () => {
+    const user = await createUser('jwt@example.com', 'pw', 'JWT User');
     const token = createToken(user.id);
     expect(typeof token).toBe('string');
     const payload = verifyToken(token);
@@ -68,10 +68,10 @@ describe('JWT tokens', () => {
 });
 
 // === Mind ===
-describe('Mind operations', () => {
-  it('creates a mind with a unique key and welcome memory', () => {
-    const user = createUser('mind@example.com', 'pw', 'Mind User');
-    const mind = createMind(user.id, 'test-mind', 'description');
+describe('Mind operations', async () => {
+  it('creates a mind with a unique key and welcome memory', async () => {
+    const user = await createUser('mind@example.com', 'pw', 'Mind User');
+    const mind = await createMind(user.id, 'test-mind', 'description');
     expect(mind.id).toBeDefined();
     expect(mind.name).toBe('test-mind');
     expect(mind.description).toBe('description');
@@ -80,60 +80,60 @@ describe('Mind operations', () => {
     expect(mind.mind_key.length).toBeGreaterThan(30);
 
     // Welcome memory should be auto-created
-    const memories = listMemories(mind.id);
+    const memories = await listMemories(mind.id);
     expect(memories.length).toBe(1);
     expect(memories[0].category).toBe('identity');
     expect(memories[0].priority).toBe('critical');
   });
 
-  it('lists minds for a user', () => {
-    const user = createUser('list@example.com', 'pw', 'List User');
-    createMind(user.id, 'mind1');
-    createMind(user.id, 'mind2');
-    const minds = listMinds(user.id);
+  it('lists minds for a user', async () => {
+    const user = await createUser('list@example.com', 'pw', 'List User');
+    await createMind(user.id, 'mind1');
+    await createMind(user.id, 'mind2');
+    const minds = await listMinds(user.id);
     expect(minds.length).toBe(2);
   });
 
-  it('deletes a mind and cascades to memories', () => {
-    const user = createUser('delete@example.com', 'pw', 'Delete User');
-    const mind = createMind(user.id, 'to-delete');
-    storeMemory(mind.id, { category: 'fact', content: 'some content' });
-    expect(listMemories(mind.id).length).toBeGreaterThan(0);
+  it('deletes a mind and cascades to memories', async () => {
+    const user = await createUser('delete@example.com', 'pw', 'Delete User');
+    const mind = await createMind(user.id, 'to-delete');
+    await storeMemory(mind.id, { category: 'fact', content: 'some content' });
+    expect((await listMemories(mind.id)).length).toBeGreaterThan(0);
 
-    const deleted = deleteMind(user.id, mind.id);
+    const deleted = await deleteMind(user.id, mind.id);
     expect(deleted).toBe(true);
-    expect(listMemories(mind.id).length).toBe(0);
+    expect((await listMemories(mind.id)).length).toBe(0);
   });
 
-  it('does not delete mind belonging to another user', () => {
-    const user1 = createUser('u1@example.com', 'pw', 'U1');
-    const user2 = createUser('u2@example.com', 'pw', 'U2');
-    const mind = createMind(user1.id, 'private-mind');
-    expect(deleteMind(user2.id, mind.id)).toBe(false);
+  it('does not delete mind belonging to another user', async () => {
+    const user1 = await createUser('u1@example.com', 'pw', 'U1');
+    const user2 = await createUser('u2@example.com', 'pw', 'U2');
+    const mind = await createMind(user1.id, 'private-mind');
+    expect(await deleteMind(user2.id, mind.id)).toBe(false);
   });
 
   it('retrieves mind by key and updates last_access', async () => {
-    const user = createUser('access@example.com', 'pw', 'Access User');
-    const mind = createMind(user.id, 'access-test');
-    const retrieved = getMindByKey(mind.mind_key);
+    const user = await createUser('access@example.com', 'pw', 'Access User');
+    const mind = await createMind(user.id, 'access-test');
+    const retrieved = await getMindByKey(mind.mind_key);
     expect(retrieved).not.toBeNull();
     expect(retrieved!.id).toBe(mind.id);
     expect(retrieved!.last_access).toBeDefined();
   });
 
-  it('returns undefined for unknown mind key', () => {
+  it('returns undefined for unknown mind key', async () => {
     // getMindByKey returns the row or undefined (better-sqlite3's .get() behavior)
-    expect(getMindByKey('nonexistent-key')).toBeUndefined();
+    expect(await getMindByKey('nonexistent-key')).toBeUndefined();
   });
 });
 
 // === Memory CRUD ===
-describe('Memory storage', () => {
-  it('stores and lists a memory', () => {
-    const user = createUser('mem@example.com', 'pw', 'Mem User');
-    const mind = createMind(user.id, 'mem-mind');
+describe('Memory storage', async () => {
+  it('stores and lists a memory', async () => {
+    const user = await createUser('mem@example.com', 'pw', 'Mem User');
+    const mind = await createMind(user.id, 'mem-mind');
 
-    const result = storeMemory(mind.id, {
+    const result = await storeMemory(mind.id, {
       category: 'fact',
       content: 'The user likes pizza',
       tags: ['food', 'preference'],
@@ -142,7 +142,7 @@ describe('Memory storage', () => {
     expect(result.id).toBeDefined();
     expect(result.updated).toBe(false);
 
-    const list = listMemories(mind.id);
+    const list = await listMemories(mind.id);
     // +1 because createMind auto-creates a welcome memory
     expect(list.length).toBe(2);
     const stored = list.find(m => m.id === result.id);
@@ -151,86 +151,86 @@ describe('Memory storage', () => {
     expect(stored!.tags).toEqual(['food', 'preference']);
   });
 
-  it('rejects invalid category', () => {
-    const user = createUser('cat@example.com', 'pw', 'Cat User');
-    const mind = createMind(user.id, 'cat-mind');
-    expect(() => storeMemory(mind.id, { category: 'invalid-cat', content: 'x' } as any)).toThrow();
+  it('rejects invalid category', async () => {
+    const user = await createUser('cat@example.com', 'pw', 'Cat User');
+    const mind = await createMind(user.id, 'cat-mind');
+    await expect(await storeMemory(mind.id, { category: 'invalid-cat', content: 'x' } as any)).rejects.toThrow();
   });
 
-  it('rejects invalid priority', () => {
-    const user = createUser('prio@example.com', 'pw', 'Prio User');
-    const mind = createMind(user.id, 'prio-mind');
-    expect(() => storeMemory(mind.id, { category: 'fact', priority: 'urgent', content: 'x' } as any)).toThrow();
+  it('rejects invalid priority', async () => {
+    const user = await createUser('prio@example.com', 'pw', 'Prio User');
+    const mind = await createMind(user.id, 'prio-mind');
+    await expect(await storeMemory(mind.id, { category: 'fact', priority: 'urgent', content: 'x' } as any)).rejects.toThrow();
   });
 
-  it('upserts when key is provided (same key+mind = update)', () => {
-    const user = createUser('upsert@example.com', 'pw', 'Upsert User');
-    const mind = createMind(user.id, 'upsert-mind');
+  it('upserts when key is provided (same key+mind = update)', async () => {
+    const user = await createUser('upsert@example.com', 'pw', 'Upsert User');
+    const mind = await createMind(user.id, 'upsert-mind');
 
-    const r1 = storeMemory(mind.id, { category: 'fact', key: 'user_name', content: 'Alice' });
+    const r1 = await storeMemory(mind.id, { category: 'fact', key: 'user_name', content: 'Alice' });
     expect(r1.updated).toBe(false);
 
-    const r2 = storeMemory(mind.id, { category: 'fact', key: 'user_name', content: 'Bob' });
+    const r2 = await storeMemory(mind.id, { category: 'fact', key: 'user_name', content: 'Bob' });
     expect(r2.updated).toBe(true);
     expect(r2.id).toBe(r1.id);
 
     // Only ONE memory with this key should exist
-    const all = listMemories(mind.id).filter(m => (m as any).key === 'user_name');
+    const all = (await listMemories(mind.id)).filter(m => (m as any).key === 'user_name');
     expect(all.length).toBe(1);
     expect(all[0].content).toBe('Bob');
   });
 
-  it('preserves verification status on upsert', () => {
-    const user = createUser('preserve@example.com', 'pw', 'Preserve User');
-    const mind = createMind(user.id, 'preserve-mind');
+  it('preserves verification status on upsert', async () => {
+    const user = await createUser('preserve@example.com', 'pw', 'Preserve User');
+    const mind = await createMind(user.id, 'preserve-mind');
 
-    const r = storeMemory(mind.id, { category: 'fact', key: 'verified_fact', content: 'truth' });
-    verifyMemory(mind.id, r.id, user.id);
+    const r = await storeMemory(mind.id, { category: 'fact', key: 'verified_fact', content: 'truth' });
+    await verifyMemory(mind.id, r.id, user.id);
 
     // Re-store with new content — verification should be preserved
-    const r2 = storeMemory(mind.id, { category: 'fact', key: 'verified_fact', content: 'updated truth' });
+    const r2 = await storeMemory(mind.id, { category: 'fact', key: 'verified_fact', content: 'updated truth' });
     expect(r2.updated).toBe(true);
 
-    const updated = listMemories(mind.id).find(m => m.id === r.id);
+    const updated = (await listMemories(mind.id)).find(m => m.id === r.id);
     expect(updated).toBeDefined();
     expect(updated!.verified_at).not.toBeNull();
     expect(updated!.content).toBe('updated truth');
   });
 });
 
-describe('Memory listing & filtering', () => {
-  it('filters by category', () => {
-    const user = createUser('filter@example.com', 'pw', 'Filter User');
-    const mind = createMind(user.id, 'filter-mind');
-    storeMemory(mind.id, { category: 'fact', content: 'fact 1' });
-    storeMemory(mind.id, { category: 'note', content: 'note 1' });
-    storeMemory(mind.id, { category: 'fact', content: 'fact 2' });
+describe('Memory listing & filtering', async () => {
+  it('filters by category', async () => {
+    const user = await createUser('filter@example.com', 'pw', 'Filter User');
+    const mind = await createMind(user.id, 'filter-mind');
+    await storeMemory(mind.id, { category: 'fact', content: 'fact 1' });
+    await storeMemory(mind.id, { category: 'note', content: 'note 1' });
+    await storeMemory(mind.id, { category: 'fact', content: 'fact 2' });
 
-    const facts = listMemories(mind.id, { category: 'fact' });
+    const facts = await listMemories(mind.id, { category: 'fact' });
     expect(facts.length).toBe(2);
     expect(facts.every(m => m.category === 'fact')).toBe(true);
   });
 
-  it('filters by tag', () => {
-    const user = createUser('tag@example.com', 'pw', 'Tag User');
-    const mind = createMind(user.id, 'tag-mind');
-    storeMemory(mind.id, { category: 'fact', content: 'a', tags: ['red', 'blue'] });
-    storeMemory(mind.id, { category: 'fact', content: 'b', tags: ['green'] });
-    storeMemory(mind.id, { category: 'fact', content: 'c', tags: ['red'] });
+  it('filters by tag', async () => {
+    const user = await createUser('tag@example.com', 'pw', 'Tag User');
+    const mind = await createMind(user.id, 'tag-mind');
+    await storeMemory(mind.id, { category: 'fact', content: 'a', tags: ['red', 'blue'] });
+    await storeMemory(mind.id, { category: 'fact', content: 'b', tags: ['green'] });
+    await storeMemory(mind.id, { category: 'fact', content: 'c', tags: ['red'] });
 
-    const red = listMemories(mind.id, { tag: 'red' });
+    const red = await listMemories(mind.id, { tag: 'red' });
     expect(red.length).toBe(2);
   });
 
-  it('orders by priority (critical → high → normal → low)', () => {
-    const user = createUser('order@example.com', 'pw', 'Order User');
-    const mind = createMind(user.id, 'order-mind');
-    storeMemory(mind.id, { category: 'fact', content: 'low', priority: 'low' });
-    storeMemory(mind.id, { category: 'fact', content: 'critical', priority: 'critical' });
-    storeMemory(mind.id, { category: 'fact', content: 'normal', priority: 'normal' });
-    storeMemory(mind.id, { category: 'fact', content: 'high', priority: 'high' });
+  it('orders by priority (critical → high → normal → low)', async () => {
+    const user = await createUser('order@example.com', 'pw', 'Order User');
+    const mind = await createMind(user.id, 'order-mind');
+    await storeMemory(mind.id, { category: 'fact', content: 'low', priority: 'low' });
+    await storeMemory(mind.id, { category: 'fact', content: 'critical', priority: 'critical' });
+    await storeMemory(mind.id, { category: 'fact', content: 'normal', priority: 'normal' });
+    await storeMemory(mind.id, { category: 'fact', content: 'high', priority: 'high' });
 
-    const list = listMemories(mind.id, { category: 'fact' });
+    const list = await listMemories(mind.id, { category: 'fact' });
     // Skip the welcome memory (priority=critical) — find our 4 test memories
     const ours = list.filter(m => ['low', 'critical', 'normal', 'high'].includes(m.content));
     expect(ours[0].content).toBe('critical');
@@ -239,14 +239,14 @@ describe('Memory listing & filtering', () => {
     expect(ours[3].content).toBe('low');
   });
 
-  it('respects limit and offset', () => {
-    const user = createUser('page@example.com', 'pw', 'Page User');
-    const mind = createMind(user.id, 'page-mind');
+  it('respects limit and offset', async () => {
+    const user = await createUser('page@example.com', 'pw', 'Page User');
+    const mind = await createMind(user.id, 'page-mind');
     for (let i = 0; i < 10; i++) {
-      storeMemory(mind.id, { category: 'fact', content: `item ${i}` });
+      await storeMemory(mind.id, { category: 'fact', content: `item ${i}` });
     }
-    const page1 = listMemories(mind.id, { limit: 3, offset: 0 });
-    const page2 = listMemories(mind.id, { limit: 3, offset: 3 });
+    const page1 = await listMemories(mind.id, { limit: 3, offset: 0 });
+    const page2 = await listMemories(mind.id, { limit: 3, offset: 3 });
     expect(page1.length).toBe(3);
     expect(page2.length).toBe(3);
     // Pages should not overlap
@@ -256,162 +256,162 @@ describe('Memory listing & filtering', () => {
   });
 });
 
-describe('Memory search (FTS)', () => {
-  it('finds memories by content keyword', () => {
-    const user = createUser('search@example.com', 'pw', 'Search User');
-    const mind = createMind(user.id, 'search-mind');
-    storeMemory(mind.id, { category: 'fact', content: 'Kubernetes is a container orchestration system' });
-    storeMemory(mind.id, { category: 'fact', content: 'PostgreSQL is a relational database' });
-    storeMemory(mind.id, { category: 'fact', content: 'Redis is an in-memory cache' });
+describe('Memory search (FTS)', async () => {
+  it('finds memories by content keyword', async () => {
+    const user = await createUser('search@example.com', 'pw', 'Search User');
+    const mind = await createMind(user.id, 'search-mind');
+    await storeMemory(mind.id, { category: 'fact', content: 'Kubernetes is a container orchestration system' });
+    await storeMemory(mind.id, { category: 'fact', content: 'PostgreSQL is a relational database' });
+    await storeMemory(mind.id, { category: 'fact', content: 'Redis is an in-memory cache' });
 
-    const results = searchMemories(mind.id, 'kubernetes');
+    const results = await searchMemories(mind.id, 'kubernetes');
     expect(results.length).toBe(1);
     expect(results[0].content).toContain('Kubernetes');
   });
 
-  it('searches across multiple memories', () => {
-    const user = createUser('multi@example.com', 'pw', 'Multi User');
-    const mind = createMind(user.id, 'multi-mind');
-    storeMemory(mind.id, { category: 'fact', content: 'PostgreSQL supports JSON columns' });
-    storeMemory(mind.id, { category: 'fact', content: 'MySQL is also a relational database' });
-    storeMemory(mind.id, { category: 'fact', content: 'MongoDB stores JSON documents' });
+  it('searches across multiple memories', async () => {
+    const user = await createUser('multi@example.com', 'pw', 'Multi User');
+    const mind = await createMind(user.id, 'multi-mind');
+    await storeMemory(mind.id, { category: 'fact', content: 'PostgreSQL supports JSON columns' });
+    await storeMemory(mind.id, { category: 'fact', content: 'MySQL is also a relational database' });
+    await storeMemory(mind.id, { category: 'fact', content: 'MongoDB stores JSON documents' });
 
-    const results = searchMemories(mind.id, 'json');
+    const results = await searchMemories(mind.id, 'json');
     expect(results.length).toBeGreaterThanOrEqual(2);
   });
 });
 
-describe('Memory update & delete', () => {
-  it('updates a memory in place', () => {
-    const user = createUser('upd@example.com', 'pw', 'Upd User');
-    const mind = createMind(user.id, 'upd-mind');
-    const r = storeMemory(mind.id, { category: 'fact', content: 'original' });
-    updateMemory(mind.id, r.id, { content: 'updated content', priority: 'high' });
+describe('Memory update & delete', async () => {
+  it('updates a memory in place', async () => {
+    const user = await createUser('upd@example.com', 'pw', 'Upd User');
+    const mind = await createMind(user.id, 'upd-mind');
+    const r = await storeMemory(mind.id, { category: 'fact', content: 'original' });
+    await updateMemory(mind.id, r.id, { content: 'updated content', priority: 'high' });
 
-    const after = listMemories(mind.id).find(m => m.id === r.id);
+    const after = (await listMemories(mind.id)).find(m => m.id === r.id);
     expect(after).toBeDefined();
     expect(after!.content).toBe('updated content');
     expect(after!.priority).toBe('high');
   });
 
-  it('returns null when updating non-existent memory', () => {
-    const user = createUser('noexist@example.com', 'pw', 'NoExist User');
-    const mind = createMind(user.id, 'noexist-mind');
-    expect(updateMemory(mind.id, 'nonexistent-id', { content: 'x' })).toBeNull();
+  it('returns null when updating non-existent memory', async () => {
+    const user = await createUser('noexist@example.com', 'pw', 'NoExist User');
+    const mind = await createMind(user.id, 'noexist-mind');
+    expect(await updateMemory(mind.id, 'nonexistent-id', { content: 'x' })).toBeNull();
   });
 
-  it('deletes a memory', () => {
-    const user = createUser('del@example.com', 'pw', 'Del User');
-    const mind = createMind(user.id, 'del-mind');
-    const r = storeMemory(mind.id, { category: 'fact', content: 'to be deleted' });
-    const before = listMemories(mind.id).length;
-    const ok = deleteMemory(mind.id, r.id);
+  it('deletes a memory', async () => {
+    const user = await createUser('del@example.com', 'pw', 'Del User');
+    const mind = await createMind(user.id, 'del-mind');
+    const r = await storeMemory(mind.id, { category: 'fact', content: 'to be deleted' });
+    const before = (await listMemories(mind.id)).length;
+    const ok = await deleteMemory(mind.id, r.id);
     expect(ok).toBe(true);
-    expect(listMemories(mind.id).length).toBe(before - 1);
+    expect((await listMemories(mind.id)).length).toBe(before - 1);
   });
 
-  it('does not delete memory belonging to another mind', () => {
-    const user = createUser('other@example.com', 'pw', 'Other User');
-    const mind1 = createMind(user.id, 'mind1');
-    const mind2 = createMind(user.id, 'mind2');
-    const r = storeMemory(mind1.id, { category: 'fact', content: 'private' });
-    expect(deleteMemory(mind2.id, r.id)).toBe(false);
+  it('does not delete memory belonging to another mind', async () => {
+    const user = await createUser('other@example.com', 'pw', 'Other User');
+    const mind1 = await createMind(user.id, 'mind1');
+    const mind2 = await createMind(user.id, 'mind2');
+    const r = await storeMemory(mind1.id, { category: 'fact', content: 'private' });
+    expect(await deleteMemory(mind2.id, r.id)).toBe(false);
   });
 });
 
 // === Trust model ===
-describe('Trust model: verification', () => {
-  it('marks a memory as verified with confidence 1.0', () => {
-    const user = createUser('verify@example.com', 'pw', 'Verify User');
-    const mind = createMind(user.id, 'verify-mind');
-    const r = storeMemory(mind.id, { category: 'fact', content: 'verified fact' });
+describe('Trust model: verification', async () => {
+  it('marks a memory as verified with confidence 1.0', async () => {
+    const user = await createUser('verify@example.com', 'pw', 'Verify User');
+    const mind = await createMind(user.id, 'verify-mind');
+    const r = await storeMemory(mind.id, { category: 'fact', content: 'verified fact' });
 
-    const result = verifyMemory(mind.id, r.id, user.id);
+    const result = await verifyMemory(mind.id, r.id, user.id);
     expect(result).not.toBeNull();
     expect(result!.verified_at).toBeDefined();
     expect(result!.verified_by).toBe(user.id);
 
-    const mem = listMemories(mind.id).find(m => m.id === r.id);
+    const mem = (await listMemories(mind.id)).find(m => m.id === r.id);
     expect(mem!.verified_at).not.toBeNull();
     expect(mem!.verified_by).toBe(user.id);
     expect(mem!.confidence).toBe(1.0);
   });
 
-  it('unverifies a memory but preserves confidence', () => {
-    const user = createUser('unv@example.com', 'pw', 'Unv User');
-    const mind = createMind(user.id, 'unv-mind');
-    const r = storeMemory(mind.id, { category: 'fact', content: 'temporarily verified', confidence: 0.7 });
-    verifyMemory(mind.id, r.id, user.id);
-    unverifyMemory(mind.id, r.id);
+  it('unverifies a memory but preserves confidence', async () => {
+    const user = await createUser('unv@example.com', 'pw', 'Unv User');
+    const mind = await createMind(user.id, 'unv-mind');
+    const r = await storeMemory(mind.id, { category: 'fact', content: 'temporarily verified', confidence: 0.7 });
+    await verifyMemory(mind.id, r.id, user.id);
+    await unverifyMemory(mind.id, r.id);
 
-    const mem = listMemories(mind.id).find(m => m.id === r.id);
+    const mem = (await listMemories(mind.id)).find(m => m.id === r.id);
     expect(mem!.verified_at).toBeNull();
     expect(mem!.verified_by).toBeNull();
     // Confidence should NOT be downgraded
     expect(mem!.confidence).toBe(1.0); // was bumped to 1.0 by verifyMemory
   });
 
-  it('returns null when verifying non-existent memory', () => {
-    const user = createUser('nov@example.com', 'pw', 'Nov User');
-    const mind = createMind(user.id, 'nov-mind');
-    expect(verifyMemory(mind.id, 'nonexistent-id', user.id)).toBeNull();
+  it('returns null when verifying non-existent memory', async () => {
+    const user = await createUser('nov@example.com', 'pw', 'Nov User');
+    const mind = await createMind(user.id, 'nov-mind');
+    expect(await verifyMemory(mind.id, 'nonexistent-id', user.id)).toBeNull();
   });
 
-  it('lists unverified memories', () => {
-    const user = createUser('unvlist@example.com', 'pw', 'UnvList User');
-    const mind = createMind(user.id, 'unvlist-mind');
-    const r1 = storeMemory(mind.id, { category: 'fact', content: 'unverified 1' });
-    const r2 = storeMemory(mind.id, { category: 'fact', content: 'verified 1' });
-    verifyMemory(mind.id, r2.id, user.id);
+  it('lists unverified memories', async () => {
+    const user = await createUser('unvlist@example.com', 'pw', 'UnvList User');
+    const mind = await createMind(user.id, 'unvlist-mind');
+    const r1 = await storeMemory(mind.id, { category: 'fact', content: 'unverified 1' });
+    const r2 = await storeMemory(mind.id, { category: 'fact', content: 'verified 1' });
+    await verifyMemory(mind.id, r2.id, user.id);
 
-    const unverified = getUnverifiedMemories(mind.id);
+    const unverified = await getUnverifiedMemories(mind.id);
     const ids = unverified.map(m => m.id);
     expect(ids).toContain(r1.id);
     expect(ids).not.toContain(r2.id);
   });
 });
 
-describe('Trust model: source & confidence defaults', () => {
-  it('defaults source to "agent" when not provided', () => {
-    const user = createUser('source@example.com', 'pw', 'Source User');
-    const mind = createMind(user.id, 'source-mind');
-    const r = storeMemory(mind.id, { category: 'fact', content: 'no source' });
-    const mem = listMemories(mind.id).find(m => m.id === r.id);
+describe('Trust model: source & confidence defaults', async () => {
+  it('defaults source to "agent" when not provided', async () => {
+    const user = await createUser('source@example.com', 'pw', 'Source User');
+    const mind = await createMind(user.id, 'source-mind');
+    const r = await storeMemory(mind.id, { category: 'fact', content: 'no source' });
+    const mem = (await listMemories(mind.id)).find(m => m.id === r.id);
     expect(mem!.source).toBe('agent');
   });
 
-  it('defaults confidence based on source', () => {
-    const user = createUser('conf@example.com', 'pw', 'Conf User');
-    const mind = createMind(user.id, 'conf-mind');
-    const r1 = storeMemory(mind.id, { category: 'fact', content: 'user fact', source: 'user' });
-    const r2 = storeMemory(mind.id, { category: 'fact', content: 'agent fact', source: 'agent' });
-    const r3 = storeMemory(mind.id, { category: 'fact', content: 'tool fact', source: 'tool' });
+  it('defaults confidence based on source', async () => {
+    const user = await createUser('conf@example.com', 'pw', 'Conf User');
+    const mind = await createMind(user.id, 'conf-mind');
+    const r1 = await storeMemory(mind.id, { category: 'fact', content: 'user fact', source: 'user' });
+    const r2 = await storeMemory(mind.id, { category: 'fact', content: 'agent fact', source: 'agent' });
+    const r3 = await storeMemory(mind.id, { category: 'fact', content: 'tool fact', source: 'tool' });
 
-    const m1 = listMemories(mind.id).find(m => m.id === r1.id);
-    const m2 = listMemories(mind.id).find(m => m.id === r2.id);
-    const m3 = listMemories(mind.id).find(m => m.id === r3.id);
+    const m1 = (await listMemories(mind.id)).find(m => m.id === r1.id);
+    const m2 = (await listMemories(mind.id)).find(m => m.id === r2.id);
+    const m3 = (await listMemories(mind.id)).find(m => m.id === r3.id);
     expect(m1!.confidence).toBe(1.0); // user
     expect(m2!.confidence).toBe(0.5); // agent
     expect(m3!.confidence).toBe(0.9); // tool
   });
 
-  it('clamps explicit confidence to [0, 1]', () => {
-    const user = createUser('clamp@example.com', 'pw', 'Clamp User');
-    const mind = createMind(user.id, 'clamp-mind');
-    const r1 = storeMemory(mind.id, { category: 'fact', content: 'high', confidence: 5.0 });
-    const r2 = storeMemory(mind.id, { category: 'fact', content: 'low', confidence: -1.0 });
-    const m1 = listMemories(mind.id).find(m => m.id === r1.id);
-    const m2 = listMemories(mind.id).find(m => m.id === r2.id);
+  it('clamps explicit confidence to [0, 1]', async () => {
+    const user = await createUser('clamp@example.com', 'pw', 'Clamp User');
+    const mind = await createMind(user.id, 'clamp-mind');
+    const r1 = await storeMemory(mind.id, { category: 'fact', content: 'high', confidence: 5.0 });
+    const r2 = await storeMemory(mind.id, { category: 'fact', content: 'low', confidence: -1.0 });
+    const m1 = (await listMemories(mind.id)).find(m => m.id === r1.id);
+    const m2 = (await listMemories(mind.id)).find(m => m.id === r2.id);
     expect(m1!.confidence).toBe(1.0);
     expect(m2!.confidence).toBe(0);
   });
 });
 
-describe('Contradiction detection', () => {
-  it('returns empty array when no contradictions exist', () => {
-    const user = createUser('nocontra@example.com', 'pw', 'NoContra User');
-    const mind = createMind(user.id, 'nocontra-mind');
-    expect(getContradictions(mind.id)).toEqual([]);
+describe('Contradiction detection', async () => {
+  it('returns empty array when no contradictions exist', async () => {
+    const user = await createUser('nocontra@example.com', 'pw', 'NoContra User');
+    const mind = await createMind(user.id, 'nocontra-mind');
+    expect(await getContradictions(mind.id)).toEqual([]);
   });
 
   // NOTE: With UNIQUE(mind_id, key) constraint, two memories with the same
@@ -419,22 +419,22 @@ describe('Contradiction detection', () => {
   // detection only fires for memories stored under DIFFERENT keys but
   // with semantically overlapping content. This test documents that
   // behavior: same key always produces zero contradictions.
-  it('returns empty array for same-key upserts (no real contradiction)', () => {
-    const user = createUser('samekey@example.com', 'pw', 'SameKey User');
-    const mind = createMind(user.id, 'samekey-mind');
-    storeMemory(mind.id, { category: 'fact', key: 'k1', content: 'first' });
-    storeMemory(mind.id, { category: 'fact', key: 'k1', content: 'second' });
-    expect(getContradictions(mind.id)).toEqual([]);
+  it('returns empty array for same-key upserts (no real contradiction)', async () => {
+    const user = await createUser('samekey@example.com', 'pw', 'SameKey User');
+    const mind = await createMind(user.id, 'samekey-mind');
+    await storeMemory(mind.id, { category: 'fact', key: 'k1', content: 'first' });
+    await storeMemory(mind.id, { category: 'fact', key: 'k1', content: 'second' });
+    expect(await getContradictions(mind.id)).toEqual([]);
   });
 });
 
 // === Audit log ===
-describe('Audit log', () => {
-  it('writes and reads audit entries', () => {
-    const user = createUser('audit@example.com', 'pw', 'Audit User');
-    const mind = createMind(user.id, 'audit-mind');
+describe('Audit log', async () => {
+  it('writes and reads audit entries', async () => {
+    const user = await createUser('audit@example.com', 'pw', 'Audit User');
+    const mind = await createMind(user.id, 'audit-mind');
 
-    writeAudit(mind.id, {
+    await writeAudit(mind.id, {
       action: 'memory.stored',
       target_id: 'fake-mem-id',
       details: { category: 'fact' },
@@ -442,7 +442,7 @@ describe('Audit log', () => {
       ip: '127.0.0.1',
     });
 
-    const log = getAuditLog(mind.id);
+    const log = await getAuditLog(mind.id);
     // createMind's welcome memory also writes an audit entry? No —
     // createMind calls storeMemory directly, bypassing writeAudit.
     // So only our explicit writeAudit call should be here.
@@ -453,23 +453,23 @@ describe('Audit log', () => {
     expect(ours[0].ip).toBe('127.0.0.1');
   });
 
-  it('filters by action', () => {
-    const user = createUser('auditf@example.com', 'pw', 'AuditF User');
-    const mind = createMind(user.id, 'auditf-mind');
-    writeAudit(mind.id, { action: 'memory.stored', target_id: 'm1' });
-    writeAudit(mind.id, { action: 'memory.deleted', target_id: 'm2' });
-    writeAudit(mind.id, { action: 'memory.stored', target_id: 'm3' });
+  it('filters by action', async () => {
+    const user = await createUser('auditf@example.com', 'pw', 'AuditF User');
+    const mind = await createMind(user.id, 'auditf-mind');
+    await writeAudit(mind.id, { action: 'memory.stored', target_id: 'm1' });
+    await writeAudit(mind.id, { action: 'memory.deleted', target_id: 'm2' });
+    await writeAudit(mind.id, { action: 'memory.stored', target_id: 'm3' });
 
-    const stored = getAuditLog(mind.id, 100, 'memory.stored');
+    const stored = await getAuditLog(mind.id, 100, 'memory.stored');
     expect(stored.length).toBe(2);
     expect(stored.every(e => e.action === 'memory.stored')).toBe(true);
   });
 
-  it('parse details JSON safely (handles malformed)', () => {
-    const user = createUser('auditp@example.com', 'pw', 'AuditP User');
-    const mind = createMind(user.id, 'auditp-mind');
-    writeAudit(mind.id, { action: 'test', details: { key: 'value', num: 42 } });
-    const log = getAuditLog(mind.id);
+  it('parse details JSON safely (handles malformed)', async () => {
+    const user = await createUser('auditp@example.com', 'pw', 'AuditP User');
+    const mind = await createMind(user.id, 'auditp-mind');
+    await writeAudit(mind.id, { action: 'test', details: { key: 'value', num: 42 } });
+    const log = await getAuditLog(mind.id);
     const entry = log.find(e => e.action === 'test');
     expect(entry).toBeDefined();
     expect(entry!.details).toEqual({ key: 'value', num: 42 });
@@ -478,21 +478,21 @@ describe('Audit log', () => {
   it('never throws on insert failure (transparency, not critical path)', () => {
     // writeAudit should not throw even with invalid input — it logs
     // to stderr and continues.
-    expect(() => writeAudit('nonexistent-mind', { action: 'test' })).not.toThrow();
+    expect(() => await writeAudit('nonexistent-mind', { action: 'test' })).not.toThrow();
   });
 });
 
 // === Related memories (tag-based) ===
-describe('Related memories', () => {
-  it('finds memories sharing tags', () => {
-    const user = createUser('rel@example.com', 'pw', 'Rel User');
-    const mind = createMind(user.id, 'rel-mind');
-    const r1 = storeMemory(mind.id, { category: 'fact', content: 'm1', tags: ['k8s', 'prod'] });
-    storeMemory(mind.id, { category: 'fact', content: 'm2', tags: ['k8s', 'staging'] });
-    storeMemory(mind.id, { category: 'fact', content: 'm3', tags: ['redis'] });
-    storeMemory(mind.id, { category: 'fact', content: 'm4', tags: ['prod', 'database'] });
+describe('Related memories', async () => {
+  it('finds memories sharing tags', async () => {
+    const user = await createUser('rel@example.com', 'pw', 'Rel User');
+    const mind = await createMind(user.id, 'rel-mind');
+    const r1 = await storeMemory(mind.id, { category: 'fact', content: 'm1', tags: ['k8s', 'prod'] });
+    await storeMemory(mind.id, { category: 'fact', content: 'm2', tags: ['k8s', 'staging'] });
+    await storeMemory(mind.id, { category: 'fact', content: 'm3', tags: ['redis'] });
+    await storeMemory(mind.id, { category: 'fact', content: 'm4', tags: ['prod', 'database'] });
 
-    const related = getRelatedMemories(mind.id, r1.id);
+    const related = await getRelatedMemories(mind.id, r1.id);
     // m2 shares 'k8s', m4 shares 'prod' → 2 related
     expect(related.length).toBe(2);
     // Sorted by relevance (more shared tags first)
@@ -500,26 +500,26 @@ describe('Related memories', () => {
     expect(contents).toEqual(['m2', 'm4']);
   });
 
-  it('returns empty for memory with no tags', () => {
-    const user = createUser('notag@example.com', 'pw', 'NoTag User');
-    const mind = createMind(user.id, 'notag-mind');
-    const r = storeMemory(mind.id, { category: 'fact', content: 'no tags here' });
-    expect(getRelatedMemories(mind.id, r.id)).toEqual([]);
+  it('returns empty for memory with no tags', async () => {
+    const user = await createUser('notag@example.com', 'pw', 'NoTag User');
+    const mind = await createMind(user.id, 'notag-mind');
+    const r = await storeMemory(mind.id, { category: 'fact', content: 'no tags here' });
+    expect(await getRelatedMemories(mind.id, r.id)).toEqual([]);
   });
 
-  it('returns empty for non-existent memory', () => {
-    const user = createUser('norel@example.com', 'pw', 'NoRel User');
-    const mind = createMind(user.id, 'norel-mind');
-    expect(getRelatedMemories(mind.id, 'nonexistent-id')).toEqual([]);
+  it('returns empty for non-existent memory', async () => {
+    const user = await createUser('norel@example.com', 'pw', 'NoRel User');
+    const mind = await createMind(user.id, 'norel-mind');
+    expect(await getRelatedMemories(mind.id, 'nonexistent-id')).toEqual([]);
   });
 });
 
 // === Sync (bulk) ===
-describe('Sync memories', () => {
-  it('stores multiple memories in one call', () => {
-    const user = createUser('sync@example.com', 'pw', 'Sync User');
-    const mind = createMind(user.id, 'sync-mind');
-    const result = syncMemories(mind.id, [
+describe('Sync memories', async () => {
+  it('stores multiple memories in one call', async () => {
+    const user = await createUser('sync@example.com', 'pw', 'Sync User');
+    const mind = await createMind(user.id, 'sync-mind');
+    const result = await syncMemories(mind.id, [
       { category: 'fact', content: 'a' },
       { category: 'fact', content: 'b' },
       { category: 'note', content: 'c' },
@@ -529,11 +529,11 @@ describe('Sync memories', () => {
     expect(result.total).toBe(3);
   });
 
-  it('upserts memories with keys', () => {
-    const user = createUser('syncup@example.com', 'pw', 'SyncUp User');
-    const mind = createMind(user.id, 'syncup-mind');
-    storeMemory(mind.id, { category: 'fact', key: 'k1', content: 'original' });
-    const result = syncMemories(mind.id, [
+  it('upserts memories with keys', async () => {
+    const user = await createUser('syncup@example.com', 'pw', 'SyncUp User');
+    const mind = await createMind(user.id, 'syncup-mind');
+    await storeMemory(mind.id, { category: 'fact', key: 'k1', content: 'original' });
+    const result = await syncMemories(mind.id, [
       { category: 'fact', key: 'k1', content: 'updated' },
       { category: 'fact', content: 'new' },
     ]);
@@ -543,31 +543,31 @@ describe('Sync memories', () => {
 });
 
 // === Recall as prompt ===
-describe('Recall as prompt', () => {
-  it('returns empty-state prompt when no memories exist', () => {
-    const user = createUser('empty@example.com', 'pw', 'Empty User');
+describe('Recall as prompt', async () => {
+  it('returns empty-state prompt when no memories exist', async () => {
+    const user = await createUser('empty@example.com', 'pw', 'Empty User');
     // Create a mind and DELETE the welcome memory to test the truly-empty case
-    const mind = createMind(user.id, 'empty-mind');
+    const mind = await createMind(user.id, 'empty-mind');
     // Delete welcome memory
-    const welcome = listMemories(mind.id)[0];
-    if (welcome) deleteMemory(mind.id, welcome.id);
-    expect(listMemories(mind.id).length).toBe(0);
+    const welcome = (await listMemories(mind.id))[0];
+    if (welcome) await deleteMemory(mind.id, welcome.id);
+    expect((await listMemories(mind.id)).length).toBe(0);
 
-    const prompt = recallAsPrompt(mind.id, mind.name);
+    const prompt = await recallAsPrompt(mind.id, mind.name);
     expect(prompt).toContain('MEMORY IS EMPTY');
   });
 
-  it('groups memories by priority in the prompt', () => {
-    const user = createUser('prompt@example.com', 'pw', 'Prompt User');
-    const mind = createMind(user.id, 'prompt-mind');
+  it('groups memories by priority in the prompt', async () => {
+    const user = await createUser('prompt@example.com', 'pw', 'Prompt User');
+    const mind = await createMind(user.id, 'prompt-mind');
     // Delete welcome memory so we have a clean slate
-    const welcome = listMemories(mind.id)[0];
-    if (welcome) deleteMemory(mind.id, welcome.id);
+    const welcome = (await listMemories(mind.id))[0];
+    if (welcome) await deleteMemory(mind.id, welcome.id);
 
-    storeMemory(mind.id, { category: 'fact', content: 'normal thing', priority: 'normal' });
-    storeMemory(mind.id, { category: 'fact', content: 'critical thing', priority: 'critical' });
+    await storeMemory(mind.id, { category: 'fact', content: 'normal thing', priority: 'normal' });
+    await storeMemory(mind.id, { category: 'fact', content: 'critical thing', priority: 'critical' });
 
-    const prompt = recallAsPrompt(mind.id, 'test-mind');
+    const prompt = await recallAsPrompt(mind.id, 'test-mind');
     expect(prompt).toContain('test-mind');
     expect(prompt).toContain('critical thing');
     expect(prompt).toContain('normal thing');
@@ -575,35 +575,35 @@ describe('Recall as prompt', () => {
     expect(prompt.indexOf('critical thing')).toBeLessThan(prompt.indexOf('normal thing'));
   });
 
-  it('shows trust markers (✓ for verified, ~ for low-confidence agent)', () => {
-    const user = createUser('marker@example.com', 'pw', 'Marker User');
-    const mind = createMind(user.id, 'marker-mind');
-    const welcome = listMemories(mind.id)[0];
-    if (welcome) deleteMemory(mind.id, welcome.id);
+  it('shows trust markers (✓ for verified, ~ for low-confidence agent)', async () => {
+    const user = await createUser('marker@example.com', 'pw', 'Marker User');
+    const mind = await createMind(user.id, 'marker-mind');
+    const welcome = (await listMemories(mind.id))[0];
+    if (welcome) await deleteMemory(mind.id, welcome.id);
 
-    const r1 = storeMemory(mind.id, { category: 'fact', content: 'verified fact', priority: 'normal' });
-    verifyMemory(mind.id, r1.id, user.id);
-    storeMemory(mind.id, { category: 'fact', content: 'low-conf inference', priority: 'normal', source: 'agent', confidence: 0.3 });
+    const r1 = await storeMemory(mind.id, { category: 'fact', content: 'verified fact', priority: 'normal' });
+    await verifyMemory(mind.id, r1.id, user.id);
+    await storeMemory(mind.id, { category: 'fact', content: 'low-conf inference', priority: 'normal', source: 'agent', confidence: 0.3 });
 
-    const prompt = recallAsPrompt(mind.id, mind.name);
+    const prompt = await recallAsPrompt(mind.id, mind.name);
     expect(prompt).toContain('✓');
     expect(prompt).toContain('~');
   });
 });
 
 // === Stats ===
-describe('Stats', () => {
-  it('returns per-mind stats', () => {
-    const user = createUser('stats@example.com', 'pw', 'Stats User');
-    const mind = createMind(user.id, 'stats-mind');
+describe('Stats', async () => {
+  it('returns per-mind stats', async () => {
+    const user = await createUser('stats@example.com', 'pw', 'Stats User');
+    const mind = await createMind(user.id, 'stats-mind');
     // Delete welcome memory so we have a clean slate
-    const welcome = listMemories(mind.id)[0];
-    if (welcome) deleteMemory(mind.id, welcome.id);
+    const welcome = (await listMemories(mind.id))[0];
+    if (welcome) await deleteMemory(mind.id, welcome.id);
 
-    storeMemory(mind.id, { category: 'fact', content: 'a', priority: 'critical' });
-    storeMemory(mind.id, { category: 'note', content: 'b', priority: 'low' });
+    await storeMemory(mind.id, { category: 'fact', content: 'a', priority: 'critical' });
+    await storeMemory(mind.id, { category: 'note', content: 'b', priority: 'low' });
 
-    const stats = getStats(mind.id);
+    const stats = await getStats(mind.id);
     expect(stats.total).toBe(2);
     expect(stats.categories.fact).toBe(1);
     expect(stats.categories.note).toBe(1);
@@ -611,67 +611,67 @@ describe('Stats', () => {
     expect(stats.priorities.low).toBe(1);
   });
 
-  it('returns global stats', () => {
-    const before = getGlobalStats();
-    createUser('global@example.com', 'pw', 'Global User');
-    const after = getGlobalStats();
+  it('returns global stats', async () => {
+    const before = await getGlobalStats();
+    await createUser('global@example.com', 'pw', 'Global User');
+    const after = await getGlobalStats();
     expect(after.users).toBe(before.users + 1);
   });
 });
 
 // === Embeddings (semantic search) ===
-describe('Embeddings', () => {
-  it('stores and retrieves an embedding', () => {
-    const user = createUser('emb@example.com', 'pw', 'Emb User');
-    const mind = createMind(user.id, 'emb-mind');
-    const r = storeMemory(mind.id, { category: 'fact', content: 'embedded memory' });
+describe('Embeddings', async () => {
+  it('stores and retrieves an embedding', async () => {
+    const user = await createUser('emb@example.com', 'pw', 'Emb User');
+    const mind = await createMind(user.id, 'emb-mind');
+    const r = await storeMemory(mind.id, { category: 'fact', content: 'embedded memory' });
     const embedding = new Float32Array([0.1, 0.2, 0.3, 0.4]);
-    storeEmbedding(r.id, embedding);
-    expect(hasEmbedding(r.id)).toBe(true);
-    const retrieved = getEmbedding(r.id);
+    await storeEmbedding(r.id, embedding);
+    expect(await hasEmbedding(r.id)).toBe(true);
+    const retrieved = await getEmbedding(r.id);
     expect(retrieved).not.toBeNull();
     expect(retrieved!.length).toBe(4);
     expect(retrieved![0]).toBeCloseTo(0.1, 5);
   });
 
-  it('returns null for memory without embedding', () => {
-    const user = createUser('noemb@example.com', 'pw', 'NoEmb User');
-    const mind = createMind(user.id, 'noemb-mind');
-    const r = storeMemory(mind.id, { category: 'fact', content: 'no embedding' });
-    expect(getEmbedding(r.id)).toBeNull();
-    expect(hasEmbedding(r.id)).toBe(false);
+  it('returns null for memory without embedding', async () => {
+    const user = await createUser('noemb@example.com', 'pw', 'NoEmb User');
+    const mind = await createMind(user.id, 'noemb-mind');
+    const r = await storeMemory(mind.id, { category: 'fact', content: 'no embedding' });
+    expect(await getEmbedding(r.id)).toBeNull();
+    expect(await hasEmbedding(r.id)).toBe(false);
   });
 
-  it('counts embeddings per mind', () => {
-    const user = createUser('count@example.com', 'pw', 'Count User');
-    const mind = createMind(user.id, 'count-mind');
-    const r1 = storeMemory(mind.id, { category: 'fact', content: 'one' });
-    const r2 = storeMemory(mind.id, { category: 'fact', content: 'two' });
-    storeEmbedding(r1.id, new Float32Array([1, 0, 0]));
-    storeEmbedding(r2.id, new Float32Array([0, 1, 0]));
-    expect(countEmbeddings(mind.id)).toBe(2);
+  it('counts embeddings per mind', async () => {
+    const user = await createUser('count@example.com', 'pw', 'Count User');
+    const mind = await createMind(user.id, 'count-mind');
+    const r1 = await storeMemory(mind.id, { category: 'fact', content: 'one' });
+    const r2 = await storeMemory(mind.id, { category: 'fact', content: 'two' });
+    await storeEmbedding(r1.id, new Float32Array([1, 0, 0]));
+    await storeEmbedding(r2.id, new Float32Array([0, 1, 0]));
+    expect(await countEmbeddings(mind.id)).toBe(2);
   });
 
-  it('deletes embedding when memory is deleted (CASCADE)', () => {
-    const user = createUser('cascade@example.com', 'pw', 'Cascade User');
-    const mind = createMind(user.id, 'cascade-mind');
-    const r = storeMemory(mind.id, { category: 'fact', content: 'will be deleted' });
-    storeEmbedding(r.id, new Float32Array([1, 2, 3]));
-    expect(hasEmbedding(r.id)).toBe(true);
-    deleteMemory(mind.id, r.id);
-    expect(hasEmbedding(r.id)).toBe(false);
+  it('deletes embedding when memory is deleted (CASCADE)', async () => {
+    const user = await createUser('cascade@example.com', 'pw', 'Cascade User');
+    const mind = await createMind(user.id, 'cascade-mind');
+    const r = await storeMemory(mind.id, { category: 'fact', content: 'will be deleted' });
+    await storeEmbedding(r.id, new Float32Array([1, 2, 3]));
+    expect(await hasEmbedding(r.id)).toBe(true);
+    await deleteMemory(mind.id, r.id);
+    expect(await hasEmbedding(r.id)).toBe(false);
   });
 
-  it('performs semantic search with cosine similarity', () => {
-    const user = createUser('sem@example.com', 'pw', 'Sem User');
-    const mind = createMind(user.id, 'sem-mind');
-    const r1 = storeMemory(mind.id, { category: 'fact', content: 'similar to query' });
-    const r2 = storeMemory(mind.id, { category: 'fact', content: 'unrelated' });
+  it('performs semantic search with cosine similarity', async () => {
+    const user = await createUser('sem@example.com', 'pw', 'Sem User');
+    const mind = await createMind(user.id, 'sem-mind');
+    const r1 = await storeMemory(mind.id, { category: 'fact', content: 'similar to query' });
+    const r2 = await storeMemory(mind.id, { category: 'fact', content: 'unrelated' });
     // r1 embedding is close to query, r2 is orthogonal
-    storeEmbedding(r1.id, new Float32Array([1, 0]));
-    storeEmbedding(r2.id, new Float32Array([0, 1]));
+    await storeEmbedding(r1.id, new Float32Array([1, 0]));
+    await storeEmbedding(r2.id, new Float32Array([0, 1]));
 
-    const results = semanticSearch(mind.id, new Float32Array([1, 0]), 10, 0.5);
+    const results = await semanticSearch(mind.id, new Float32Array([1, 0]), 10, 0.5);
     expect(results.length).toBeGreaterThanOrEqual(1);
     // Most similar should be r1
     expect(results[0].memory.id).toBe(r1.id);
