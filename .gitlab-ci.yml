@@ -1,61 +1,37 @@
-# =============================================================================
-# Synapse – LLM Memory API
-# CI pipeline using universal master.yml template + Docker Swarm deploy
-# =============================================================================
 include:
-  - project: schaeferms/ci-templates
-    ref: main
-    file: /templates/master.yml
-
+- project: schaeferms/ci-templates
+  ref: main
+  file: /templates/master.yml
+- project: schaeferms/ci-templates
+  ref: main
+  file: /templates/deploy-swarm.yml
 stages:
-  - lint
-  - test
-  - build
-  - deploy
-
-# =============================================================================
-# Test stage — runs unit/integration tests on every push.
-# Blocks deploy if tests fail (deploy:swarm needs test:node).
-# =============================================================================
+- lint
+- test
+- build
+- deploy
 test:node:
   stage: test
   image: node:22-slim
   tags:
-    - linux
-  needs: []  # don't wait for lint
+  - linux
+  needs: []
   before_script:
-    - apt-get update && apt-get install -y --no-install-recommends python3 make g++ && rm -rf /var/lib/apt/lists/*
-    - |
-      if [ -f package-lock.json ]; then
-        npm ci
-      else
-        npm install
-      fi
+  - apt-get update && apt-get install -y --no-install-recommends python3 make g++ && rm -rf /var/lib/apt/lists/*
+  - "if [ -f package-lock.json ]; then\n  npm ci\nelse\n  npm install\nfi\n"
   script:
-    - npm run build
-    - npm test
+  - npm run build
+  - npm test
   artifacts:
     when: always
     paths:
-      - tests/
+    - tests/
     expire_in: 7 days
-  coverage: '/All files\s*\|.*\|.*\|.*\|.*\|([0-9.]+)%/'
+  coverage: /All files\s*\|.*\|.*\|.*\|.*\|([0-9.]+)%/
   rules:
-    - if: $CI_COMMIT_BRANCH
-    - if: $CI_COMMIT_TAG
-
-# =============================================================================
-# Deploy — auto-deploy on main after build:docker + test:node succeed
-# =============================================================================
-# -----------------------------------------------------------------------------
-# Deploy — uses the shared deploy-swarm.yml template
-# The template handles SSH hang prevention, non-blocking service
-# update, task polling, and optional HTTP health check.
-# See: schaeferms/ci-templates/templates/deploy-swarm.yml
-# -----------------------------------------------------------------------------
-
-deploy:swarm:
-  variables:
-    DEPLOY_SERVICE_NAME: "schaefer_memory-api"
-    DEPLOY_HEALTH_URL: "http://localhost:12800/health"
-    DEPLOY_WAIT_SECONDS: "60"
+  - if: $CI_COMMIT_BRANCH
+  - if: $CI_COMMIT_TAG
+variables:
+  DEPLOY_SERVICE_NAME: schaefer_memory-api
+  DEPLOY_HEALTH_URL: http://localhost:12800/health
+  DEPLOY_WAIT_SECONDS: '60'
