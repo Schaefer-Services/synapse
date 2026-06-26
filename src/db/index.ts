@@ -30,6 +30,24 @@ const JWT_SECRET = (_rawJwtSecret && _rawJwtSecret.length >= 32 && _rawJwtSecret
 // (SQLite returned INTEGER as a number).
 types.setTypeParser(20, (val: string) => parseInt(val, 10));
 
+/**
+ * Strip null bytes (U+0000) from string values.
+ *
+ * PostgreSQL TEXT columns reject null bytes with a cryptic
+ * "invalid byte sequence for encoding UTF8: 0x00" error. SQLite accepted
+ * them silently. Null bytes in text fields are always malicious or
+ * accidental — there is no legitimate use case for them in memory content,
+ * tags, keys, emails, or display names. Stripping them provides defense in
+ * depth (prevents truncation attacks in downstream C-string-based systems
+ * like search indexers) and gives the user a clean UX instead of a 500.
+ *
+ * Cycle F, F-9.
+ */
+function stripNullBytes(s: string | undefined | null): string | undefined | null {
+  if (s == null) return s;
+  return s.replace(/\0/g, '');
+}
+
 const pool = new Pool({
   host: process.env.PGHOST || 'postgres',
   port: parseInt(process.env.PGPORT || '5432'),
@@ -384,8 +402,14 @@ export async function storeMemory(mindId: string, data: {
 
   const id = randomUUID();
   const now = Math.floor(Date.now() / 1000);
+  // Sanitize text fields: strip null bytes (F-9). PG TEXT rejects them with
+  // a cryptic UTF8 error; SQLite accepted them silently. Null bytes are
+  // always malicious or accidental.
+  const sanitizedContent = stripNullBytes(data.content) || '';
+  const sanitizedKey = stripNullBytes(data.key);
+  const sanitizedTags = (data.tags || []).map(t => stripNullBytes(t) || t);
   // tags column is JSONB — pass a JSON string with explicit ::jsonb cast
-  const tags = JSON.stringify(data.tags || []);
+  const tags = JSON.stringify(sanitizedTags);
   const expires = data.expires_at ?? null;
 
   // If key is provided, try upsert.
@@ -394,16 +418,16 @@ export async function storeMemory(mindId: string, data: {
   // automatically un-verify — the human must explicitly re-verify if the
   // content changed materially. This is a deliberate trust preservation
   // choice: we don't silently revoke human-confirmed truth.
-  if (data.key) {
+  if (sanitizedKey) {
     const { rows } = await pool.query(
       'SELECT id, verified_at, verified_by FROM memories WHERE mind_id = $1 AND key = $2',
-      [mindId, data.key]
+      [mindId, sanitizedKey]
     );
     const existing = rows[0];
     if (existing) {
       await pool.query(
         `UPDATE memories SET category = $1, content = $2, tags = $3::jsonb, priority = $4, updated_at = $5, expires_at = $6, source = $7, confidence = $8 WHERE id = $9`,
-        [data.category, data.content, tags, priority, now, expires, source, confidence, existing.id]
+        [data.category, sanitizedContent, tags, priority, now, expires, source, confidence, existing.id]
       );
       return { id: existing.id, updated: true };
     }
@@ -412,7 +436,7 @@ export async function storeMemory(mindId: string, data: {
   await pool.query(
     `INSERT INTO memories (id, mind_id, category, key, content, tags, priority, created_at, updated_at, expires_at, source, confidence, verified_at, verified_by)
      VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10, $11, $12, NULL, NULL)`,
-    [id, mindId, data.category, data.key || null, data.content, tags, priority, now, now, expires, source, confidence]
+    [id, mindId, data.category, sanitizedKey || null, sanitizedContent, tags, priority, now, now, expires, source, confidence]
   );
   return { id, updated: false };
 }
