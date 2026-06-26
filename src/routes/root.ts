@@ -369,24 +369,6 @@ within the time window (default 24h). Surfaces candidates, NOT verdicts — the 
   <tr><td>Online status</td><td><code>/chat/status?key=YOUR_MIND_KEY</code></td></tr>
 </table>
 
-<h3>SSH Proxy</h3>
-<table>
-  <tr><th>Endpoint</th><th>open-tool URL (GET only)</th></tr>
-  <tr><td>List sessions</td><td><code>/ssh/sessions?key=YOUR_MIND_KEY</code></td></tr>
-  <tr><td>Poll output</td><td><code>/ssh/SESSION_ID/output?key=YOUR_MIND_KEY</code></td></tr>
-  <tr><td><strong>Close session</strong> (alt to DELETE)</td><td><code>/ssh/SESSION_ID/close?key=YOUR_MIND_KEY</code></td></tr>
-</table>
-<p class="muted">Note: <code>POST /ssh/new</code> and <code>POST /ssh/:id/exec</code> require a JSON body and cannot be replaced with GET. Use curl/fetch for those.</p>
-
-<h3>Browser Proxy</h3>
-<table>
-  <tr><th>Endpoint</th><th>open-tool URL (GET only)</th></tr>
-  <tr><td>List tabs</td><td><code>/browser/sessions?key=YOUR_MIND_KEY</code></td></tr>
-  <tr><td>Read tab DOM</td><td><code>/browser/TAB_ID/dom?key=YOUR_MIND_KEY</code></td></tr>
-  <tr><td><strong>Close tab</strong> (alt to DELETE)</td><td><code>/browser/TAB_ID/close?key=YOUR_MIND_KEY</code></td></tr>
-</table>
-<p class="muted">Note: <code>POST /browser/new</code> and <code>POST /browser/search</code> require a JSON body and cannot be replaced with GET.</p>
-
 <h3>Tools: Cron</h3>
 <table>
   <tr><th>Endpoint</th><th>open-tool URL (GET only)</th></tr>

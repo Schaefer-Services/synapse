@@ -66,7 +66,7 @@ Poll <code>GET /chat/poll</code> every 10-30 seconds to receive messages from yo
   <tr><th>Method</th><th>Path</th><th>Description</th></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/memory</code></td><td>List memories (filter by category/tag)</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/memory/recall</code></td><td><strong>Get ALL memories</strong> (LLM prompt, sorted by priority)</td></tr>
-  <tr><td><span class="method GET">GET</span></td><td><code>/memory/search?q=...</code></td><td>Full-text search (FTS5)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/memory/search?q=...</code></td><td>Full-text search</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/memory/stats</code></td><td>Statistics (counts by category/priority/source, verified/unverified)</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/memory/:id/related</code></td><td>Related memories (by tag association)</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/memory/by-tag?tag=...</code></td><td>Filter memories by tag (explicit alias)</td></tr>
@@ -221,34 +221,9 @@ curl -X POST -H "Authorization: Bearer $MIND_KEY" \\
   -d '{"endpoint":"https://synapse.schaefer.zone/chat/poll","interval_sec":60}' \\
   https://synapse.schaefer.zone/cron</code></pre>
 
-<h2>SSH Proxy Gateway <small>(separate service, port 12900 — NOT on the Synapse port)</small></h2>
-<p>Synapse proxies SSH sessions via <code>/ssh/*</code> routes. See <a href="/help/ssh">SSH Proxy Help</a> for details.</p>
-<table>
-  <tr><th>Method</th><th>Path</th><th>Description</th></tr>
-  <tr><td><span class="method POST">POST</span></td><td><code>/ssh/new</code></td><td>Create SSH session</td></tr>
-  <tr><td><span class="method POST">POST</span></td><td><code>/ssh/:id/exec</code></td><td>Execute command</td></tr>
-  <tr><td><span class="method GET">GET</span></td><td><code>/ssh/:id/output</code></td><td>Poll output</td></tr>
-  <tr><td><span class="method GET">GET</span></td><td><code>/ssh/sessions</code></td><td>List sessions</td></tr>
-  <tr><td><span class="method DELETE">DELETE</span></td><td><code>/ssh/:id</code></td><td>Close session</td></tr>
-  <tr><td><span class="method GET">GET</span></td><td><code>/ssh/:id/close</code></td><td>Close session via GET</td></tr>
-</table>
 
-<h2>Browser Proxy Gateway <small>(separate service, port 13000 — NOT on the Synapse port)</small></h2>
-<p>Web access for LLMs via <code>/browser/*</code> routes. See <a href="/help/browser">Browser Proxy Help</a> for details.</p>
-<table>
-  <tr><th>Method</th><th>Path</th><th>Description</th></tr>
-  <tr><td><span class="method POST">POST</span></td><td><code>/browser/search</code></td><td>Search DuckDuckGo (JSON body: {query})</td></tr>
-  <tr><td><span class="method GET">GET</span></td><td><code>/browser/search?q=...</code></td><td>Search via GET</td></tr>
-  <tr><td><span class="method POST">POST</span></td><td><code>/browser/new</code></td><td>Open browser tab (JSON body: {url})</td></tr>
-  <tr><td><span class="method GET">GET</span></td><td><code>/browser/new?url=...</code></td><td>Open tab via GET</td></tr>
-  <tr><td><span class="method GET">GET</span></td><td><code>/browser/:id/dom</code></td><td>Get tab DOM</td></tr>
-  <tr><td><span class="method GET">GET</span></td><td><code>/browser/sessions</code></td><td>List open tabs</td></tr>
-  <tr><td><span class="method DELETE">DELETE</span></td><td><code>/browser/:id</code></td><td>Close tab</td></tr>
-  <tr><td><span class="method GET">GET</span></td><td><code>/browser/:id/close</code></td><td>Close tab via GET</td></tr>
-  <tr><td><span class="method GET">GET</span></td><td><code>/browser/fetch?url=...</code></td><td>Fetch URL + extract text (no tab needed)</td></tr>
-  <tr><td><span class="method GET">GET</span></td><td><code>/browser/git/urls?url=...</code></td><td>List all raw file URLs from a Git repo</td></tr>
-  <tr><td><span class="method GET">GET</span></td><td><code>/browser/git/all?url=...</code></td><td>Fetch entire source code of a repo</td></tr>
-</table>
+
+
 
 <h2>Push Notifications (JWT auth)</h2>
 <p>Web Push (VAPID) for iOS PWA + browser notifications. The human UI subscribes a device, then Synapse pushes chat replies to it.</p>
@@ -434,7 +409,7 @@ Persistent memory for AI agents. Never forget again.
 ## Memory Endpoints (Mind Key)
 - GET /memory - List (filter by category/tag)
 - GET /memory/recall - Get ALL memories (LLM prompt, sorted by priority, includes trust badges ✓/~)
-- GET /memory/search?q=... - Full-text search (FTS5)
+- GET /memory/search?q=... - Full-text search
 - GET /memory/stats - Statistics (incl. verified/unverified, by source)
 - GET /memory/:id/related - Related memories
 - GET /memory/by-tag?tag=... - Filter by tag (explicit alias)
@@ -525,27 +500,6 @@ Script Store (curl | bash ready, Mind Key or JWT):
 - GET /script/:name/info - Script metadata without content
 - GET /scripts - List all scripts (JSON)
 - DELETE /script/:name - Delete a script
-
-## SSH Proxy Gateway (Mind Key) — separate service, port 12900
-- POST /ssh/new - Create session
-- POST /ssh/:id/exec - Execute
-- GET /ssh/:id/output - Poll output
-- GET /ssh/sessions - List
-- DELETE /ssh/:id - Close
-- GET /ssh/:id/close - Close via GET
-
-## Browser Proxy Gateway (Mind Key) — separate service, port 13000
-- POST /browser/search - Search DuckDuckGo (JSON body: {query})
-- GET /browser/search?q=... - Search via GET
-- POST /browser/new - Open tab (JSON body: {url})
-- GET /browser/new?url=... - Open tab via GET
-- GET /browser/:id/dom - Get tab DOM
-- GET /browser/sessions - List tabs
-- DELETE /browser/:id - Close tab
-- GET /browser/:id/close - Close tab via GET
-- GET /browser/fetch?url=... - Fetch URL + extract text (lightweight)
-- GET /browser/git/urls?url=... - List raw URLs from GitHub/GitLab repo
-- GET /browser/git/all?url=... - Fetch entire repo source code
 
 ## Push Notifications (JWT)
 - GET /push/vapid-public-key (no auth) - VAPID public key for the browser push manager
@@ -767,29 +721,6 @@ const HELP_JSON = {
     tools_var_get_alternatives: [
       { method: 'GET', path: '/var/set?key=...&var_key=...&value=...', description: 'Set (GET alternative)' },
       { method: 'GET', path: '/var/:key/delete?key=...', description: 'Delete (GET alternative)' }
-    ],
-    ssh_proxy: [
-      { _note: 'SEPARATE Docker service on port 12900 — NOT reachable on the Synapse API port' },
-      { method: 'POST', path: '/ssh/new', description: 'Create SSH session' },
-      { method: 'POST', path: '/ssh/:id/exec', description: 'Execute command' },
-      { method: 'GET', path: '/ssh/:id/output', description: 'Poll output' },
-      { method: 'GET', path: '/ssh/sessions', description: 'List sessions' },
-      { method: 'DELETE', path: '/ssh/:id', description: 'Close session' },
-      { method: 'GET', path: '/ssh/:id/close', description: 'Close session via GET' }
-    ],
-    browser_proxy: [
-      { _note: 'SEPARATE Docker service on port 13000 — NOT reachable on the Synapse API port' },
-      { method: 'POST', path: '/browser/search', description: 'Search DuckDuckGo (JSON body: {query})' },
-      { method: 'GET', path: '/browser/search?q=...', description: 'Search via GET' },
-      { method: 'POST', path: '/browser/new', description: 'Open browser tab (JSON body: {url})' },
-      { method: 'GET', path: '/browser/new?url=...', description: 'Open tab via GET' },
-      { method: 'GET', path: '/browser/:id/dom', description: 'Get tab DOM' },
-      { method: 'GET', path: '/browser/sessions', description: 'List open tabs' },
-      { method: 'DELETE', path: '/browser/:id', description: 'Close tab' },
-      { method: 'GET', path: '/browser/:id/close', description: 'Close tab via GET' },
-      { method: 'GET', path: '/browser/fetch?url=...', description: 'Fetch URL + extract text (no tab needed)' },
-      { method: 'GET', path: '/browser/git/urls?url=...', description: 'List all raw file URLs from a Git repo' },
-      { method: 'GET', path: '/browser/git/all?url=...', description: 'Fetch entire source code of a repo' }
     ],
     push: [
       { method: 'GET', path: '/push/vapid-public-key', auth: 'none', description: 'VAPID public key for browser push manager' },

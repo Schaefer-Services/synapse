@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed — Cycle G — Iteration 2 (Deep Consistency Scan, 2026-06-27)
+
+**Changed — `src/routes/root.ts` (LLM landing page):**
+- **H1**: Removed SSH Proxy and Browser Proxy `<h3>` sections — these are separate Docker services, not Synapse API endpoints.
+- **M2**: Changed "Full-text search (FTS5)" → "Full-text search" (FTS5 is SQLite-specific, app uses PostgreSQL tsvector).
+
+**Changed — `src/server.ts` (OpenAPI spec at `/openapi.json`):**
+- **H2**: Removed 15 SSH (`/ssh/*`) and Browser (`/browser/*`) paths + `ssh`/`browser` tags from the OpenAPI spec. The Playground loads from this spec, so these non-existent endpoints would have caused 404s.
+- **H3**: Removed "proxy services for SSH and web browsing" from OpenAPI description.
+
+**Changed — `src/routes/human.ts` (10 translations):**
+- **M1**: Replaced "SQLite FTS5" with "full-text search" in all 10 language translations of the `f_search_d` feature description (en, de, zh, es, fr, ja, pt, ru, ar, hi).
+
+**Changed — `src/routes/help.ts`:**
+- **M2**: Changed "Full-text search (FTS5)" → "Full-text search" in HTML table.
+- **M3**: Removed SSH Proxy and Browser Proxy endpoint sections from both HELP_TEXT and HELP_JSON formats, matching the VALID_ENDPOINTS cleanup from Iteration 1.
+
+**Changed — `package.json`:**
+- **L1**: Moved `better-sqlite3` from `dependencies` to `devDependencies` — it's only used by the test adapter (`src/db/sqlite-test-adapter.ts`), not by the running application. Removes a native C++ compile step from production `npm install`.
+
 ### Changed — Cycle G — Iteration 1 (Documentation & API Consistency, 2026-06-27)
 
 **Changed — `README.md`:**
