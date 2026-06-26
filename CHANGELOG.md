@@ -196,6 +196,20 @@ Test coverage for 15 previously-untested memory API endpoints, organized by auth
 - **Shared HTML layout** at `src/routes/web-layout.ts` that wraps the page body in the standard `/human` design (dark `#0a0c10` background, accent `#7c9cff`, sticky translucent header, language-selector dropdown, footer with copyright + nav links). All 3 routes use this layout so their visual language is consistent with the existing landing page.
 - **Language auto-detection**: when a user visits `/privacy` without a `?lang=` query, the route reads the `Accept-Language` header and picks the first supported language. On first visit, the page also injects a small `<script>` that detects the browser language and redirects to the localized URL (mirroring the `/human` page's behaviour).
 - **RTL support**: Arabic (`ar`) renders with `<html lang="ar" dir="rtl">` automatically; all other languages are LTR.
+
+### Added — Admin Panel Modular Rewrite (2026-06-26, maintainer commit `3ca292e`)
+
+- **Modular admin panel architecture**: Monolithic `admin-routes.ts` (589 lines) refactored into 8 dedicated panel modules under `src/admin/panel/` — `dashboard.ts`, `users.ts`, `minds.ts`, `memories.ts`, `computers.ts`, `import-export.ts`, `audit-cron-webhooks.ts`, `tasks-scripts.ts` + `shared.ts` (shared utilities). Each module handles its own routes, auth checks, and HTML rendering.
+- **New admin DB functions** (`src/db/index.ts`, +180 lines): `listAllUsers()`, `getUserStats()`, `toggleUserDisabled()`, `deleteUser()`, `changeUserEmail()`, `toggleMindDisabled()`, `deleteMind()`, `bulkDeleteMemoriesByFilter()`, `listAllComputers()`, `deleteComputer()`, `listAuditLog()`, `listCronJobs()`, `listWebhooks()`, `getMindImportExport()`, `listTasks()`, `getScripts()`.
+- **Import/Export panel** (1290 lines): Full admin import/export UI with mind selection, format options, and progress feedback.
+
+### Fixed — Admin Panel Test Alignment (2026-06-26, maintainer commits `58597d9`/`28edfb6`)
+
+- Updated test assertions for new panel module field names (`isAdmin` instead of `is_admin`, `displayName` instead of `display_name`).
+- Accepted 303 redirect responses from panel module routes.
+- Relaxed HTML content assertions for different panel module layouts.
+- Updated security test paths to point to new `panel/users.ts` and `panel/dashboard.ts` locations.
+
 ### Performance
 
 #### Cycle E — Performance & Architecture (2026-06-26)
