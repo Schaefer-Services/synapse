@@ -16,7 +16,8 @@ import { requireMind } from '../lib/auth.js';
 
 const GraphSchema = z.object({
   // Maximum number of nodes to return (default 200, max 1000)
-  max_nodes: z.number().int().min(10).max(1000).default(200),
+  // z.coerce.number() accepts string query params ("200") and parses them
+  max_nodes: z.coerce.number().int().min(10).max(1000).default(200),
   // Only include memories from these categories
   category: z.enum([
     'identity', 'preference', 'fact', 'project',
@@ -25,11 +26,18 @@ const GraphSchema = z.object({
   // Only include memories with this tag
   tag: z.string().optional(),
   // Min confidence threshold (default 0 = include all)
-  min_confidence: z.number().min(0).max(1).default(0),
+  min_confidence: z.coerce.number().min(0).max(1).default(0),
   // Include edges (shared tags between memories)
-  include_edges: z.boolean().default(true),
+  // Accept "true"/"false" strings OR real booleans (z.coerce.boolean() doesn't
+  // handle "false" properly — it coerces any non-empty string to true).
+  // Use a preprocess that converts "false"/"0"/"" → false, anything else → true.
+  include_edges: z.preprocess((v) => {
+    if (typeof v === 'boolean') return v;
+    if (typeof v === 'string') return !(v === 'false' || v === '0' || v === '');
+    return Boolean(v);
+  }, z.boolean().default(true)),
   // Only include edges with at least N shared tags
-  min_shared_tags: z.number().int().min(1).max(10).default(1),
+  min_shared_tags: z.coerce.number().int().min(1).max(10).default(1),
 });
 
 export default async function visualizationRoutes(app: FastifyInstance) {
