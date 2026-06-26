@@ -23,7 +23,7 @@ The maintainer's SQLite→PostgreSQL migration (commits `583665b`/`7383e4d`) lan
 - **Env var defaults**: Preserved the `PGHOST=localhost` etc. defaults but now also ensures the schema file path resolves correctly via `import.meta.url` (ESM-compatible `__dirname` shim).
 
 **Fixed — `vitest.config.ts`:**
-- **`pool: 'forks'` silently skipped `setupFiles`** (F-5, CRITICAL): vitest 2.1.9 with `pool: 'forks'` does NOT execute `setupFiles` in the forked process — the setup file is silently ignored (verified by marker-file test). This meant no env vars were set and no truncate ran, causing the `ENOTFOUND postgres` errors and all duplicate-key failures. Removed `pool: 'forks'` (now uses default pool) and kept `fileParallelism: false` for sequential execution. Setup file is now correctly loaded before each test file.
+- **`pool: 'forks'` silently skipped `setupFiles`** (F-5, CRITICAL): vitest 2.1.9 with `pool: 'forks'` does NOT execute `setupFiles` in the forked process — the setup file is silently ignored (verified by marker-file test). This meant no env vars were set and no truncate ran, causing the `ENOTFOUND postgres` errors and all duplicate-key failures. Final fix: `pool: 'threads'` with `poolOptions: { threads: { singleThread: true } }` — forces all test files into a single thread, eliminating both the setup-file skip and concurrent schema-init races (`pg_type_typname_nsp_index`).
 
 **Fixed — `tests/admin.test.ts`:**
 - **`db.prepare()` → `pool.query()`** (F-6): Three test sites used SQLite sync syntax (`db.prepare('...?...').run(...)`) for direct DB manipulation. Converted to PostgreSQL async (`await pool.query('...$1...', [...])`). Changed import from `db` to `pool`.
@@ -75,6 +75,8 @@ Test coverage for 15 previously-untested memory API endpoints, organized by auth
 - **Cross-user authorization**: 3 tests — user2 cannot verify, unverify, or update user1's memories (404 for verify/unverify since memory not in their minds; 404 for PUT with wrong mind key).
 
 **Tests:** 291/291 passing (8 files: admin=55, db=60, routes=42, security=23, computers=22, chat=15, edge-cases=47, memory-api=27). Duration ~20s.
+
+**Post-Commit Fix — F-5 refinement (singleThread):** The `fileParallelism: false` fix from Iteration 1 still allowed vitest to spin up separate worker threads sequentially, causing `pg_type_typname_nsp_index` concurrent-schema-init races when `memory-api.test.ts` ran. Changed to `pool: 'threads', poolOptions: { threads: { singleThread: true } }` — forces all test files into a single thread. This resolved the 8 failing `memory-api.test.ts` tests that passed in isolation but failed in the full suite.
 
 ### Added — Cycle A+ (Web Pages: privacy / support / privacy_appletv, 2026-06-26)
 

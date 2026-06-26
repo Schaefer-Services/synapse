@@ -5,14 +5,14 @@ export default defineConfig({
     include: ['tests/**/*.test.ts'],
     setupFiles: ['tests/setup.ts'],
     // PostgreSQL migration: all test files share one database (synapse_test).
-    // The SQLite version used `pool: 'forks'` to give each test file its own
-    // DB file, but that pool option in vitest 2.1.9 doesn't propagate
-    // setupFiles into the fork (the setup file is silently skipped). With PG
-    // we don't need fork isolation, so we use the default pool (threads) and
-    // run files SEQUENTIALLY (fileParallelism: false). Each file's setup.ts
-    // truncates all tables before its suite runs, so no cross-file data
-    // leakage. This is slower (~10s vs ~3s) but correct.
-    fileParallelism: false,
+    // Run ALL test files in a single thread to prevent concurrent
+    // schema-initialization races (pg_type_typname_nsp_index) when
+    // src/db/index.ts top-level await runs in separate worker threads.
+    // fileParallelism alone doesn't prevent this because vitest may still
+    // spin up multiple threads sequentially, and the pool advisory lock
+    // can't serialize across separate Pool instances.
+    pool: 'threads',
+    poolOptions: { threads: { singleThread: true } },
     coverage: {
       provider: 'v8',
       include: ['src/**/*.ts'],
