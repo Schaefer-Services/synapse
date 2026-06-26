@@ -62,22 +62,14 @@ export default async function visualizationRoutes(app: FastifyInstance) {
     // Filter by tag if specified
     const filteredMemories = opts.tag
       ? memories.filter((m: any) => {
-          try {
-            const tags = JSON.parse(m.tags);
-            return Array.isArray(tags) && tags.includes(opts.tag);
-          } catch {
-            return false;
-          }
+          const tags = m.tags || [];
+          return Array.isArray(tags) && tags.includes(opts.tag);
         })
       : memories;
 
     // Build nodes
     const nodes = filteredMemories.map((m: any) => {
-      let tags: string[] = [];
-      try {
-        const parsedTags = JSON.parse(m.tags);
-        if (Array.isArray(parsedTags)) tags = parsedTags;
-      } catch {}
+      const tags: string[] = Array.isArray(m.tags) ? m.tags : [];
       return {
         id: m.id,
         category: m.category,
@@ -184,14 +176,12 @@ export default async function visualizationRoutes(app: FastifyInstance) {
     const { rows: memories } = await pool.query('SELECT tags FROM memories WHERE mind_id = $1 LIMIT $2', [mind.id, MAX_TAGS_SCAN]);
     const tagFrequency = new Map<string, number>();
     for (const m of memories) {
-      try {
-        const tags = JSON.parse(m.tags);
-        if (Array.isArray(tags)) {
-          for (const tag of tags) {
-            tagFrequency.set(tag, (tagFrequency.get(tag) || 0) + 1);
-          }
+      const tags = m.tags || [];
+      if (Array.isArray(tags)) {
+        for (const tag of tags) {
+          tagFrequency.set(tag, (tagFrequency.get(tag) || 0) + 1);
         }
-      } catch {}
+      }
     }
 
     const sortedTags = Array.from(tagFrequency.entries())

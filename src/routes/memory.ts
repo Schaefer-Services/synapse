@@ -697,7 +697,10 @@ export default async function (app: FastifyInstance) {
 
     const now = Math.floor(Date.now() / 1000);
     const response: any = {
-      memories: memories.map((r: any) => ({ ...r, tags: JSON.parse(r.tags || '[]') })),
+      // tags is JSONB — pg auto-parses to a JS array. Don't double-parse with
+      // JSON.parse() (was a bug from the SQLite→PG migration; SQLite stored
+      // tags as a JSON string, PG stores as native JSONB). Cycle F, F-10.
+      memories: memories.map((r: any) => ({ ...r, tags: r.tags || [] })),
       count: memories.length,
       since,
       current_time: now,
@@ -879,7 +882,7 @@ export default async function (app: FastifyInstance) {
       [mindId, cutoff]
     );
 
-    const memories = rows.map((r: any) => ({ ...r, tags: JSON.parse(r.tags || '[]') }));
+    const memories = rows.map((r: any) => ({ ...r, tags: r.tags || [] }));
 
     return {
       memories,
@@ -943,7 +946,7 @@ export default async function (app: FastifyInstance) {
         lines.push(`# WARNING: Export truncated. Mind has ${totalCount} memories but export limit is ${MAX_EXPORT_LIMIT}. Use ?offset= to paginate.`);
       }
       for (const r of rows) {
-        const tags = JSON.parse(r.tags || '[]').join('; ');
+        const tags = (r.tags || []).join('; ');
         lines.push([
           r.id, r.category, r.key || '', r.content.replace(/\n/g, '\\n'),
           tags, r.priority, r.source, r.confidence,
@@ -957,7 +960,7 @@ export default async function (app: FastifyInstance) {
 
     // JSON export (default) — complete with stats
     const { rows } = await pool.query(exportQuery, [mindId, MAX_EXPORT_LIMIT]);
-    const memories = rows.map((r: any) => ({ ...r, tags: JSON.parse(r.tags || '[]') }));
+    const memories = rows.map((r: any) => ({ ...r, tags: r.tags || [] }));
     const stats = await getStats(mindId);
 
     const meta: any = {

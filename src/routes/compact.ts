@@ -226,13 +226,19 @@ function clusterByTags(memories: MemoryRow[], minCommonTags: number): MemoryRow[
   return clusters;
 }
 
-function parseTags(tagsJson: string): string[] {
-  try {
-    const arr = JSON.parse(tagsJson);
-    return Array.isArray(arr) ? arr : [];
-  } catch {
-    return [];
+function parseTags(tagsJson: any): string[] {
+  // PG JSONB is auto-parsed to a JS array by the pg library. SQLite stored
+  // tags as a JSON string. Handle both for migration safety. Cycle F, F-10.
+  if (Array.isArray(tagsJson)) return tagsJson;
+  if (typeof tagsJson === 'string') {
+    try {
+      const arr = JSON.parse(tagsJson);
+      return Array.isArray(arr) ? arr : [];
+    } catch {
+      return [];
+    }
   }
+  return [];
 }
 
 function extractCommonTags(cluster: MemoryRow[]): string[] {
