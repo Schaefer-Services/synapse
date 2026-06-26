@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed — Cycle G — Iteration 3 (Convergence Check, 2026-06-27)
+
+**Changed — `src/routes/memory.ts`:**
+- Last remaining user-facing "FTS5" reference in semantic search error hint → "full-text keyword search".
+
 ### Changed — Cycle G — Iteration 2 (Deep Consistency Scan, 2026-06-27)
 
 **Changed — `src/routes/root.ts` (LLM landing page):**

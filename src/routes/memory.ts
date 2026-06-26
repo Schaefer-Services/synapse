@@ -1046,7 +1046,7 @@ export default async function (app: FastifyInstance) {
         query: q,
         embedded_memories: embeddedCount,
         _meta: {
-          hint: '⚠️ Semantic search unavailable — Ollama embedding service is not reachable. Use /memory/search (FTS5 keyword search) instead.',
+          hint: '⚠️ Semantic search unavailable — Ollama embedding service is not reachable. Use /memory/search (full-text keyword search) instead.',
           ollama_status: 'unreachable',
         },
       });
