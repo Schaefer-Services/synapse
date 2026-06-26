@@ -21,6 +21,7 @@ import {
 import { sendPushNotification } from './push.js';
 import { requireMind, requireUser, requireMindOrUser } from '../lib/auth.js';
 import { notifyWebhooks } from './webhooks.js';
+import { isUserDisabled } from '../db/index.js';
 import { detectLang, t, LANGUAGES } from '../lib/i18n.js';
 
 // In-memory heartbeat tracker (last poll time per mind)
@@ -187,6 +188,11 @@ export default async function (app: FastifyInstance) {
     const { verifyToken } = await import('../db/index.js');
     const payload = verifyToken(cookie);
     if (!payload) return reply.redirect('/login?redirect=/chat', 303);
+    // Disabled-user lockout: consistent with admin auth guard
+    if (await isUserDisabled(payload.userId)) {
+      reply.clearCookie('memory_session', { path: '/' });
+      return reply.redirect('/login?error=disabled', 303);
+    }
     (req as any).userId = payload.userId;
 
     const history = await getChatHistory(payload.userId, 200);
@@ -242,7 +248,7 @@ export default async function (app: FastifyInstance) {
         ? `<div class="quoted-msg"><b>${m.quoted_role === 'human' ? 'You' : 'AI'}:</b> ${escapeHtml(m.quoted_content.slice(0, 100))}</div>`
         : '';
       const safeContent = escapeHtml(m.content.slice(0, 80)).replace(/'/g, '&#39;');
-      return `<div class="msg ${isHuman ? 'human' : 'agent'}" data-id="${m.id}" data-content="${safeContent}" data-role="${m.role}">
+      return `<div class="msg ${isHuman ? 'human' : 'agent'}" data-id="${m.id}" data-content="${safeContent}" data-role="${escapeHtml(m.role)}">
         ${quotedHtml}
         <div class="bubble">${escapeHtml(m.content)}${filesHtml(m.id)}</div>
         <div class="meta">${isHuman ? 'You' : 'AI'} · ${time} <button class="quote-btn" aria-label="Quote this message" onclick="quoteMessage(this)">↩</button></div>

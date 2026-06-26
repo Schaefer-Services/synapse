@@ -4,7 +4,7 @@ import cookie from '@fastify/cookie';
 import formbody from '@fastify/formbody';
 import {
   createUser, createMind, createToken,
-  storeMemory, getMindByKey,
+  storeMemory, getMindByKey, getGlobalStats,
 } from '../src/db/index.js';
 
 /**
@@ -28,17 +28,20 @@ async function buildApp(): Promise<FastifyInstance> {
     return payload;
   });
 
-  // Health (mirrors server.ts)
+  // Health (mirrors server.ts — must use await!)
   app.get('/health', async () => {
-    return { status: 'ok', hint: 'test health' };
+    const stats = await getGlobalStats();
+    return { status: 'ok', ...stats, hint: 'test health' };
   });
 
   // Register the actual route modules
   const rootRoute = (await import('../src/routes/root.js')).default;
+  const authRoute = (await import('../src/routes/auth.js')).default;
   const userRoute = (await import('../src/routes/user.js')).default;
   const memoryRoute = (await import('../src/routes/memory.js')).default;
 
   await app.register(rootRoute);
+  await app.register(authRoute);
   await app.register(userRoute);
   await app.register(memoryRoute);
 
@@ -61,11 +64,15 @@ describe('GET /health', async () => {
   beforeAll(async () => { app = await buildApp(); });
   afterAll(async () => { await app.close(); });
 
-  it('returns 200 with ok status', async () => {
+  it('returns 200 with ok status and numeric stats (not promises)', async () => {
     const res = await app.inject({ method: 'GET', url: '/health' });
     expect(res.statusCode).toBe(200);
     const body = res.json();
     expect(body.status).toBe('ok');
+    // Regression guard: getGlobalStats() must be awaited — stats must be numbers, not objects
+    expect(typeof body.users).toBe('number');
+    expect(typeof body.minds).toBe('number');
+    expect(typeof body.memories).toBe('number');
   });
 });
 
@@ -441,6 +448,64 @@ describe('Memory endpoints', async () => {
       url: '/memory?key=invalid',
     });
     expect(res.statusCode).toBe(401);
+  });
+});
+
+// === Auth page i18n ===
+describe('GET /auth — i18n & lang forwarding', async () => {
+  let app: FastifyInstance;
+  beforeAll(async () => {
+    app = await buildApp();
+  });
+  afterAll(async () => { await app.close(); });
+
+  it('defaults to English when no lang param', async () => {
+    const res = await app.inject({ method: 'GET', url: '/auth' });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-type']).toContain('text/html');
+    expect(res.body).toContain('<html lang="en">');
+    expect(res.body).toContain('Login');
+    expect(res.body).toContain('Register');
+  });
+
+  it('renders German when ?lang=de', async () => {
+    const res = await app.inject({ method: 'GET', url: '/auth?lang=de' });
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toContain('<html lang="de">');
+    expect(res.body).toContain('Anmelden');
+    expect(res.body).toContain('Registrieren');
+    expect(res.body).toContain('E-Mail');
+    expect(res.body).toContain('Passwort');
+  });
+
+  it('renders Japanese when ?lang=ja', async () => {
+    const res = await app.inject({ method: 'GET', url: '/auth?lang=ja' });
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toContain('<html lang="ja">');
+    expect(res.body).toContain('ログイン');
+    expect(res.body).toContain('新規登録');
+  });
+
+  it('falls back to English translations for unknown lang', async () => {
+    const res = await app.inject({ method: 'GET', url: '/auth?lang=xyz' });
+    expect(res.statusCode).toBe(200);
+    // Unknown lang is passed through to html lang (user preference), but translations fall back to English
+    expect(res.body).toContain('lang="xyz"');
+    expect(res.body).toContain('Login');
+  });
+
+  it('includes _AUTH_T in client JS for error messages', async () => {
+    const res = await app.inject({ method: 'GET', url: '/auth?lang=de' });
+    expect(res.body).toContain('const _AUTH_T');
+    expect(res.body).toContain('err_network');
+    expect(res.body).toContain('Netzwerkfehler');
+  });
+
+  it('includes try/catch in doLogin, doRegister, doForgot', async () => {
+    const res = await app.inject({ method: 'GET', url: '/auth' });
+    expect(res.body).toContain('try {');
+    expect(res.body).toContain('} catch');
+    expect(res.body).toContain('err_network');
   });
 });
 

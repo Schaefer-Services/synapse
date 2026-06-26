@@ -285,15 +285,15 @@ function buildHumanPage(lang: string): string {
     ${otherLangOptions ? `<optgroup label="All Languages">${otherLangOptions}</optgroup>` : ''}
   </select>
     </li>
-    <li><a href="/auth" class="btn-login">${t.nav_login}</a></li>
-    <li><a href="/auth?tab=register" class="btn-register">${t.nav_register}</a></li>
+    <li><a href="/auth?lang=${lang}" class="btn-login">${t.nav_login}</a></li>
+    <li><a href="/auth?tab=register&lang=${lang}" class="btn-register">${t.nav_register}</a></li>
   </ul>
 </nav>
 <div class="hero" id="hero">
   <h1>${t.hero_title}</h1>
   <p>${t.hero_sub}</p>
   <div class="cta">
-    <a href="/auth?tab=register" class="cta-primary">${t.cta_start}</a>
+    <a href="/auth?tab=register&lang=${lang}" class="cta-primary">${t.cta_start}</a>
     <a href="/" class="cta-secondary">${t.cta_ai}</a>
   </div>
 </div>

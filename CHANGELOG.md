@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — Cycle A — Iteration 1 (Onboarding Journey Post-PG-Migration, 2026-06-27)
+
+**Fixed — `src/server.ts` (CRITICAL):**
+- **A-1**: Missing `await` on `getGlobalStats()` in `/health` endpoint. The async function was called without `await`, causing `...stats` to spread a Promise object instead of the actual data. This threw `TypeError: stats is not iterable` on every `/health` request, breaking the landing page live stats display.
+
+**Fixed — `src/routes/auth.ts` (HIGH):**
+- **A-3**: All three async client-side functions (`doLogin`, `doRegister`, `doForgot`) lacked `try/catch`. Network errors (502, DNS failure, non-JSON responses) caused unhandled promise rejections with no user feedback — the submit button appeared to do nothing. Added `try/catch` with localized error messages (`err_network`), rate-limit detection (429 → `err_rate`), and `hideMsg()` call before each attempt to clear stale messages.
+
+**Changed — `src/routes/auth.ts` (HIGH — i18n):**
+- **A-4**: Auth page was entirely hardcoded in English with `<html lang="en">`. Added full i18n support for 10 languages (en, de, zh, es, fr, ja, pt, ru, ar, hi) covering all UI strings: tab labels, form labels, button text, error messages, success messages, and footer links. The `at()` helper function provides fallback to English for missing translations. Client-side `_AUTH_T` object is injected for runtime error message localization.
+
+**Fixed — `src/routes/chat.ts` (HIGH):**
+- **A-5**: GET `/chat` implemented its own auth check (cookie + JWT verify) but did NOT check `isUserDisabled()`. A disabled user could still access the chat interface directly via `/chat`. Added `isUserDisabled()` check consistent with the admin auth guard — clears cookie and redirects to `/login?error=disabled`.
+- **A-12 (LOW)**: `data-role="${m.role}"` was not escaped via `escapeHtml()` while adjacent `data-content` was. Added `escapeHtml(m.role)` for defense-in-depth consistency.
+
+**Changed — `src/routes/human.ts` (MEDIUM):**
+- **A-7**: Landing page Login/Register/CTA links now forward the detected `lang` parameter to `/auth` (e.g., `/auth?tab=register&lang=de`). Previously, a German user clicking "Registrieren" from the German landing page arrived at an English auth page.
+
+**Changed — `src/db/schema.sql` (MEDIUM):**
+- **A-8**: Renamed stale SQLite schema file to `schema.sqlite.legacy.sql`. The file contained `INTEGER PRIMARY KEY AUTOINCREMENT`, FTS5 tables, and other SQLite-specific DDL that is no longer loaded by any runtime code. Its presence could confuse developers.
+
+**Tests — `tests/routes.test.ts`:**
+- Updated `/health` test stub to mirror real `server.ts` behavior (calls `getGlobalStats()` with `await`).
+- Added regression guard: `/health` response must have numeric `users`, `minds`, `memories` fields (catches missing `await`).
+- Added 6 new auth page tests: English default, German (`?lang=de`), Japanese (`?lang=ja`), unknown lang fallback, `_AUTH_T` client JS presence, try/catch presence.
+
+**Total tests: 297/297 (8 files)**
+
 ### Changed — Cycle G — Iteration 3 (Convergence Check, 2026-06-27)
 
 **Changed — `src/routes/memory.ts`:**

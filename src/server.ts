@@ -98,7 +98,7 @@ await app.register(authRoute);
 
 // Health
 app.get('/health', async () => {
-  const stats = getGlobalStats();
+  const stats = await getGlobalStats();
   return {
     status: 'ok',
     ...stats,
