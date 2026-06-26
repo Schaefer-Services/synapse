@@ -22,6 +22,7 @@ const AUTH_T: Record<string, Record<string, string>> = {
     back_home: 'Back to home', back_ai: "I'm an AI →",
     smtp_warn: 'SMTP not configured. Password reset unavailable.',
     back_login: '← Back to Login',
+    email_exists: 'Email already registered. Try logging in or resetting your password.',
   },
   de: {
     title: 'Synapse – Anmeldung', subtitle: 'Beständiger Speicher für KI-Agenten',
@@ -36,6 +37,7 @@ const AUTH_T: Record<string, Record<string, string>> = {
     back_home: 'Zurück zur Startseite', back_ai: 'Ich bin eine KI →',
     smtp_warn: 'SMTP nicht konfiguriert. Passwort-Reset nicht verfügbar.',
     back_login: '← Zurück zur Anmeldung',
+    email_exists: 'E-Mail bereits registriert. Versuchen Sie, sich anzumelden oder das Passwort zurückzusetzen.',
   },
   zh: {
     title: 'Synapse – 登录', subtitle: 'AI 智能体的持久记忆',
@@ -50,6 +52,7 @@ const AUTH_T: Record<string, Record<string, string>> = {
     back_home: '返回首页', back_ai: '我是 AI →',
     smtp_warn: 'SMTP 未配置，密码重置不可用。',
     back_login: '← 返回登录',
+    email_exists: '该邮箱已注册。请尝试登录或重置密码。',
   },
   es: {
     title: 'Synapse – Inicio de sesión', subtitle: 'Memoria persistente para agentes de IA',
@@ -64,6 +67,7 @@ const AUTH_T: Record<string, Record<string, string>> = {
     back_home: 'Volver al inicio', back_ai: 'Soy una IA →',
     smtp_warn: 'SMTP no configurado. Restablecimiento de contraseña no disponible.',
     back_login: '← Volver al inicio de sesión',
+    email_exists: 'Correo ya registrado. Intenta iniciar sesión o restablecer tu contraseña.',
   },
   fr: {
     title: 'Synapse – Connexion', subtitle: 'Mémoire persistante pour agents IA',
@@ -78,6 +82,7 @@ const AUTH_T: Record<string, Record<string, string>> = {
     back_home: "Retour à l'accueil", back_ai: 'Je suis une IA →',
     smtp_warn: 'SMTP non configuré. Réinitialisation du mot de passe indisponible.',
     back_login: '← Retour à la connexion',
+    email_exists: 'E-mail déjà enregistré. Essayez de vous connecter ou de réinitialiser votre mot de passe.',
   },
   ja: {
     title: 'Synapse – ログイン', subtitle: 'AIエージェントのための永続メモリ',
@@ -92,6 +97,7 @@ const AUTH_T: Record<string, Record<string, string>> = {
     back_home: 'ホームに戻る', back_ai: 'AIはこちら →',
     smtp_warn: 'SMTPが設定されていません。パスワードリセットは利用できません。',
     back_login: '← ログインに戻る',
+    email_exists: 'メールアドレスは既に登録されています。ログインまたはパスワードリセットをお試しください。',
   },
   pt: {
     title: 'Synapse – Login', subtitle: 'Memória persistente para agentes de IA',
@@ -106,6 +112,7 @@ const AUTH_T: Record<string, Record<string, string>> = {
     back_home: 'Voltar ao início', back_ai: 'Sou uma IA →',
     smtp_warn: 'SMTP não configurado. Redefinição de senha indisponível.',
     back_login: '← Voltar ao login',
+    email_exists: 'E-mail já registrado. Tente fazer login ou redefinir sua senha.',
   },
   ru: {
     title: 'Synapse – Вход', subtitle: 'Постоянная память для ИИ-агентов',
@@ -120,6 +127,7 @@ const AUTH_T: Record<string, Record<string, string>> = {
     back_home: 'На главную', back_ai: 'Я ИИ →',
     smtp_warn: 'SMTP не настроен. Сброс пароля недоступен.',
     back_login: '← Назад к входу',
+    email_exists: 'Email уже зарегистрирован. Попробуйте войти или сбросить пароль.',
   },
   ar: {
     title: 'Synapse – تسجيل الدخول', subtitle: 'ذاكرة مستمرة لعملاء الذكاء الاصطناعي',
@@ -134,6 +142,7 @@ const AUTH_T: Record<string, Record<string, string>> = {
     back_home: 'العودة للرئيسية', back_ai: 'أنا ذكاء اصطناعي →',
     smtp_warn: 'SMTP غير مُكوَّن. إعادة تعيين كلمة المرور غير متاحة.',
     back_login: '← العودة لتسجيل الدخول',
+    email_exists: 'البريد الإلكتروني مسجل مسبقاً. حاول تسجيل الدخول أو إعادة تعيين كلمة المرور.',
   },
   hi: {
     title: 'Synapse – लॉगिन', subtitle: 'AI एजेंट्स के लिए स्थायी स्मृति',
@@ -148,6 +157,7 @@ const AUTH_T: Record<string, Record<string, string>> = {
     back_home: 'होम पर वापस', back_ai: 'मैं एक AI हूं →',
     smtp_warn: 'SMTP कॉन्फ़िगर नहीं है। पासवर्ड रीसेट उपलब्ध नहीं।',
     back_login: '← लॉगिन पर वापस',
+    email_exists: 'ईमेल पहले से पंजीकृत है। लॉगिन करें या पासवर्ड रीसेट करें।',
   },
 };
 
@@ -393,7 +403,7 @@ export default async function (app: FastifyInstance) {
       if (data.status === 'registered') {
         window.location.href = redirect;
       } else if (data.error === 'email_exists') {
-        showError(_AUTH_T[_lang]?.tab_forgot || 'Email already registered. Try logging in.');
+        showError(_AUTH_T[_lang]?.email_exists || 'Email already registered. Try logging in or resetting your password.');
       } else {
         showError(_AUTH_T[_lang]?.err_register || 'Registration failed. Please try again.');
       }

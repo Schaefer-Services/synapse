@@ -245,13 +245,13 @@ export default async function (app: FastifyInstance) {
       const isHuman = m.role === 'human';
       const time = new Date(m.created_at * 1000).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
       const quotedHtml = m.reply_to_id && m.quoted_content
-        ? `<div class="quoted-msg"><b>${m.quoted_role === 'human' ? 'You' : 'AI'}:</b> ${escapeHtml(m.quoted_content.slice(0, 100))}</div>`
+        ? `<div class="quoted-msg"><b>${m.quoted_role === 'human' ? t(lang, 'chat.you_text') : t(lang, 'chat.ai_text')}:</b> ${escapeHtml(m.quoted_content.slice(0, 100))}</div>`
         : '';
       const safeContent = escapeHtml(m.content.slice(0, 80)).replace(/'/g, '&#39;');
       return `<div class="msg ${isHuman ? 'human' : 'agent'}" data-id="${m.id}" data-content="${safeContent}" data-role="${escapeHtml(m.role)}">
         ${quotedHtml}
         <div class="bubble">${escapeHtml(m.content)}${filesHtml(m.id)}</div>
-        <div class="meta">${isHuman ? 'You' : 'AI'} · ${time} <button class="quote-btn" aria-label="Quote this message" onclick="quoteMessage(this)">↩</button></div>
+        <div class="meta">${isHuman ? t(lang, 'chat.you_text') : t(lang, 'chat.ai_text')} · ${time} <button class="quote-btn" aria-label="Quote this message" onclick="quoteMessage(this)">↩</button></div>
       </div>`;
     }).join('');
 
@@ -345,8 +345,8 @@ export default async function (app: FastifyInstance) {
 <div id="input-bar">
   <input type="file" id="file-input" multiple>
   <button id="attach-btn" title="Attach file" aria-label="Attach file">📎</button>
-  <label for="msg-input" class="sr-only" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0">Message the AI</label>
-  <textarea id="msg-input" rows="1" placeholder="Message the AI..." aria-label="Message the AI" autofocus></textarea>
+  <label for="msg-input" class="sr-only" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0">${escapeHtml(t(lang, 'chat.placeholder'))}</label>
+  <textarea id="msg-input" rows="1" placeholder="${escapeHtml(t(lang, 'chat.placeholder'))}" aria-label="${escapeHtml(t(lang, 'chat.placeholder'))}" autofocus></textarea>
   <button id="send-btn" onclick="sendMessage()">Send</button>
   <div id="file-queue"></div>
 </div>
@@ -377,7 +377,10 @@ export default async function (app: FastifyInstance) {
   const _ERR_SEND = ${JSON.stringify(t(lang, 'chat.err_send') || 'Error sending message')};
   const _FILE_UPLOAD_LABEL = ${JSON.stringify(t(lang, 'chat.file_upload_label') || 'File Upload')};
   const _FILE_TOO_LARGE = ${JSON.stringify(t(lang, 'chat.file_too_large') || 'File too large (max 10MB):')};
-  const _YOU_TEXT = ${JSON.stringify(lang === 'de' ? 'Du' : lang === 'ja' ? 'あなた' : lang === 'zh' ? '你' : lang === 'fr' ? 'Vous' : lang === 'es' ? 'Tú' : lang === 'ru' ? 'Вы' : lang === 'pt' ? 'Você' : 'You')};
+  const _YOU_TEXT = ${JSON.stringify(t(lang, 'chat.you_text'))};
+  const _AI_TEXT = ${JSON.stringify(t(lang, 'chat.ai_text'))};
+  const _PUSH_DENIED = ${JSON.stringify(t(lang, 'chat.push_denied'))};
+  const _PUSH_ERROR = ${JSON.stringify(t(lang, 'chat.push_error'))};
 
   function showWaiting() {
     removeEmptyState();
@@ -411,7 +414,7 @@ export default async function (app: FastifyInstance) {
     var role = msgEl.dataset.role || 'agent';
     var preview = document.getElementById('quote-preview');
     var text = document.getElementById('quote-text');
-    text.textContent = (role === 'human' ? 'You' : 'AI') + ': ' + content;
+    text.textContent = (role === 'human' ? _YOU_TEXT : _AI_TEXT) + ': ' + content;
     preview.classList.add('show');
     inputEl.focus();
   }
@@ -508,9 +511,9 @@ export default async function (app: FastifyInstance) {
     // Optimistic UI: show message immediately
     const msgEl = document.createElement('div');
     msgEl.className = 'msg human';
-    var optimisticHtml = '<div class="bubble">' + escapeHtml(content || '📁 File Upload') + '</div>';
+    var optimisticHtml = '<div class="bubble">' + escapeHtml(content || _FILE_UPLOAD_LABEL) + '</div>';
     if (hasFiles) {
-      optimisticHtml = '<div class="bubble">' + escapeHtml(content || '📁 File Upload') + '<div class="files">' +
+      optimisticHtml = '<div class="bubble">' + escapeHtml(content || _FILE_UPLOAD_LABEL) + '<div class="files">' +
         pendingFiles.map(function(f) {
           var size = f.size < 1024 ? f.size + ' B' : (f.size < 1048576 ? (f.size/1024).toFixed(1) + ' KB' : (f.size/1048576).toFixed(1) + ' MB');
           return '<span class="file-chip" style="pointer-events:none"><span class="file-ico">📎</span><span class="file-name">' + escapeHtml(f.name) + '</span><span class="file-size">' + size + '</span></span>';
@@ -583,7 +586,7 @@ export default async function (app: FastifyInstance) {
           msgEl.dataset.role = msg.role;
           const time = new Date(msg.created_at * 1000).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
           const quotedHtml = msg.reply_to_id && msg.quoted_content
-            ? '<div class="quoted-msg"><b>' + (msg.quoted_role === 'human' ? 'You' : 'AI') + ':</b> ' + escapeHtml(msg.quoted_content.slice(0, 100)) + '</div>'
+            ? '<div class="quoted-msg"><b>' + (msg.quoted_role === 'human' ? _YOU_TEXT : _AI_TEXT) + ':</b> ' + escapeHtml(msg.quoted_content.slice(0, 100)) + '</div>'
             : '';
           var filesHtml2 = '';
           if (msg.files && msg.files.length > 0) {
@@ -600,7 +603,7 @@ export default async function (app: FastifyInstance) {
               return '<a class="file-chip" href="/chat/file/' + f.id + '" target="_blank" rel="noopener"><span class="file-ico">' + ico + '</span><span class="file-name">' + escapeHtml(f.filename) + '</span><span class="file-size">' + size + '</span></a>';
             }).join('') + '</div>';
           }
-          msgEl.innerHTML = quotedHtml + '<div class="bubble">' + escapeHtml(msg.content) + filesHtml2 + '</div><div class="meta">' + (isHuman ? 'You' : 'AI') + ' · ' + time + ' <button class="quote-btn" aria-label="Quote this message" onclick="quoteMessage(this)">↩</button></div>';
+          msgEl.innerHTML = quotedHtml + '<div class="bubble">' + escapeHtml(msg.content) + filesHtml2 + '</div><div class="meta">' + (isHuman ? _YOU_TEXT : _AI_TEXT) + ' · ' + time + ' <button class="quote-btn" aria-label="Quote this message" onclick="quoteMessage(this)">↩</button></div>';
           messagesEl.appendChild(msgEl);
           lastId = Math.max(lastId, msg.id);
 
@@ -710,7 +713,7 @@ export default async function (app: FastifyInstance) {
       return;
     }
     Notification.requestPermission().then(function(perm) {
-      if (perm !== 'granted') { alert('Push permission denied'); return; }
+      if (perm !== 'granted') { alert(_PUSH_DENIED); return; }
       fetch('/push/vapid-public-key').then(function(r) { return r.json(); }).then(function(data) {
         var key = urlBase64ToUint8Array(data.publicKey);
         return navigator.serviceWorker.ready;
@@ -725,7 +728,7 @@ export default async function (app: FastifyInstance) {
         pushSubscribed = true;
         updatePushBtn();
         return fetch('/push/test', { method: 'POST' });
-      }).catch(function(e) { console.error('sub error', e); alert('Push error: ' + e.message); });
+      }).catch(function(e) { console.error('sub error', e); alert(_PUSH_ERROR + e.message); });
     });
   }
 
@@ -872,7 +875,8 @@ export default async function (app: FastifyInstance) {
     }
 
     // Get text field from body
-    const text = (req.body as any)?.text || '📁 ' + (filesWithSize.length > 1 ? `${filesWithSize.length} Dateien` : filesWithSize[0].filename);
+    const uploadLang = req.cookies?.synapse_lang || 'en';
+    const text = (req.body as any)?.text || '📁 ' + (filesWithSize.length > 1 ? `${filesWithSize.length} ${t(uploadLang, 'chat.files')}` : filesWithSize[0].filename);
     const msg = await sendChatMessage(userId, text, 'human');
 
     // Save each file to DB

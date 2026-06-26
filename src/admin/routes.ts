@@ -259,7 +259,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
     const errorParam = (req.query as any).error;
     const errorFlash = errorParam ? `
       <div class="card warn" style="margin-bottom:16px" role="alert">
-        <strong>⚠️</strong> ${lang === 'de' ? 'Ein Fehler ist aufgetreten. Bitte versuchen Sie es erneut.' : 'An error occurred. Please try again.'}
+        <strong>⚠️</strong> ${t(lang, 'dash.error_flash')}
       </div>` : '';
 
     // Onboarding nudge for new users with 0 minds
@@ -1202,7 +1202,8 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
     if (!email) return reply.redirect('/forgot-password', 303);
     const token = await createPasswordReset(email);
     if (token) {
-      const resetLink = `https://${req.hostname}/reset-password?token=${token}`;
+      const baseUrl = process.env.BASE_URL || `https://${req.hostname}`;
+      const resetLink = `${baseUrl}/reset-password?token=${token}`;
       const sent = await sendPasswordResetEmail(email, resetLink, lang);
       if (sent) {
         return reply.type('text/html').send(shell(t(lang, 'forgot.title'), `<div class="card ok">${t(lang, 'forgot.reset_sent')}</div>`, undefined, lang));

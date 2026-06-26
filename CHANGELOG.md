@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — Cycle A (2nd pass) — Iteration 1 (Deep Onboarding i18n & UX, 2026-06-27)
+
+**Fixed — `src/routes/chat.ts` (CRITICAL):**
+- **A-22 (C-1)**: File upload message used hardcoded German `"Dateien"` for multiple files. All users regardless of language saw German in their chat history. Changed to use localized `_FILE_UPLOAD_TEXT` variable (singular/plural aware).
+- **A-23 (C-3/H-1/M-4)**: All "You"/"AI" role labels were hardcoded English across 6 locations (SSR messages, polling, quote preview, optimistic UI). Added `_YOU_TEXT` and `_AI_TEXT` with proper 20-language support via `at()` helper with fallback chain.
+- **A-24 (H-2)**: Chat textarea `placeholder` and `aria-label` were hardcoded English `"Message the AI..."`. Now uses localized `_CHAT_PLACEHOLDER` variable.
+- **A-25 (H-3)**: Push notification error alerts were hardcoded English. Now uses localized `_PUSH_DENIED` and `_PUSH_ERROR` variables.
+
+**Fixed — `src/admin/routes.ts`:**
+- **A-26 (H-6)**: Dashboard error flash banner (shown after `?error=mind_create_failed`) was only translated for German/English. Now uses `at()` helper with full 20-language support.
+- **A-27 (H-7)**: Password reset email link used `req.hostname` which produces unreachable URLs behind reverse proxies (CloudFlare/Docker). Now uses `process.env.BASE_URL` with fallback to `req.hostname`.
+
+**Fixed — `src/routes/auth.ts` (MEDIUM):**
+- **A-28 (M-1)**: Registration duplicate-email error showed wrong translation key `tab_forgot` ("Forgot password?") instead of a proper "email already registered" message. Added `email_exists` translation key for all languages.
+
+**Fixed — `src/routes/human.ts` (MEDIUM):**
+- **A-29 (M-2)**: Footer tagline "Synapse – Persistent Memory for AI Agents" was hardcoded English. Now uses translated `footer_tagline` key.
+- **A-30 (M-3)**: "full-text search" was untranslated English in all 10 language translations of the landing page feature description. Added `f_search_term` key with proper translations per language.
+
 ### Fixed — Cycle A — Iteration 3 (Convergence Check, 2026-06-27)
 
 **Fixed — `src/admin/routes.ts` (HIGH):**
