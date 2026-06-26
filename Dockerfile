@@ -1,4 +1,4 @@
-FROM node:22-slim
+FROM node:20-bookworm
 
 # Fix for "At least one invalid signature was encountered" — refresh keyring first
 RUN apt-get update -o Acquire::AllowInsecureRepositories=true \
