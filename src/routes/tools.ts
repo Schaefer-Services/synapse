@@ -5,7 +5,7 @@
  *            GET /cron → list tasks
  *            DELETE /cron/:id → remove task
  * 
- * Variables: POST /var → set key-value (fast, in SQLite)
+ * Variables: POST /var → set key-value (fast, in PostgreSQL)
  *            GET /var/:key → get value
  *            GET /var → list all
  *            DELETE /var/:key → delete

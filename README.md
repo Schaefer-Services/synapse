@@ -81,7 +81,12 @@ Memories start unverified. The human can mark them as **verified** via the `/ver
 Legend: ✓ = human-verified ground truth · ~ = agent-inferred, low confidence
 ```
 
-## API Endpoints
+> **Note:** This table covers the **core Memory API** used by LLMs for session integration.
+> The full endpoint list (100+ endpoints including Chat, Tasks, Cron, Webhooks, etc.)
+> is available at [`/endpoints`](https://synapse.schaefer.zone/endpoints) (machine-readable JSON)
+> and [`/help`](https://synapse.schaefer.zone/help) (human-readable HTML).
+
+## API Endpoints (Core Memory)
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
@@ -136,15 +141,18 @@ duplicate. Useful for network retries.
 ```bash
 git clone https://gitlab.com/schaefer-services/synapse.git
 cd synapse
-cp .env.example .env  # edit JWT_SECRET
+cp .env.example .env  # edit JWT_SECRET, DATABASE_URL, etc.
 docker compose up -d
 ```
+
+The `docker-compose.yml` starts PostgreSQL automatically. The `DATABASE_URL` env var
+(defaults to `postgresql://synapse:synapse@postgres:5432/synapse`) connects the app to the database.
 
 ## Tech Stack
 
 - Node.js 22 + TypeScript + Fastify
-- SQLite with FTS5 (full-text search)
-- Docker
+- PostgreSQL 17 with `pg_full_text` (full-text search)
+- Docker (Synapse + PostgreSQL + nginx)
 - nginx reverse proxy + Let's Encrypt
 
 ## License

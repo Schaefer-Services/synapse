@@ -313,27 +313,8 @@ const VALID_ENDPOINTS = {
       { method: 'GET', path: '/computers/me/poll', description: 'Long-poll for commands (?wait=60, Computer Token auth)' },
       { method: 'POST', path: '/computers/me/commands/:cid/result', description: 'Post command result (Computer Token auth)' },
     ],
-    ssh_proxy: [
-      { method: 'POST', path: '/ssh/new', description: 'Create SSH session (JSON body: {host, username, privateKey})' },
-      { method: 'POST', path: '/ssh/:id/exec', description: 'Execute command (JSON body: {command})' },
-      { method: 'GET', path: '/ssh/:id/output', description: 'Poll command output' },
-      { method: 'GET', path: '/ssh/sessions', description: 'List active SSH sessions' },
-      { method: 'DELETE', path: '/ssh/:id', description: 'Close SSH session' },
-      { method: 'GET', path: '/ssh/:id/close', description: 'Close SSH session via GET' },
-    ],
-    browser_proxy: [
-      { method: 'POST', path: '/browser/search', description: 'Search DuckDuckGo (JSON body: {query})' },
-      { method: 'GET', path: '/browser/search', description: 'Search via GET (?q=search+term)' },
-      { method: 'POST', path: '/browser/new', description: 'Open browser tab (JSON body: {url})' },
-      { method: 'GET', path: '/browser/new', description: 'Open tab via GET (?url=https://...)' },
-      { method: 'GET', path: '/browser/:id/dom', description: 'Get tab DOM content' },
-      { method: 'GET', path: '/browser/fetch', description: 'Fetch URL & extract text (?url=https://...)' },
-      { method: 'GET', path: '/browser/git/urls', description: 'List all raw URLs from a Git repo (?url=github/gitlab URL)' },
-      { method: 'GET', path: '/browser/git/all', description: 'Fetch entire repo source code (?url=...&ext=.ts,.js)' },
-      { method: 'GET', path: '/browser/sessions', description: 'List open browser tabs' },
-      { method: 'DELETE', path: '/browser/:id', description: 'Close browser tab' },
-      { method: 'GET', path: '/browser/:id/close', description: 'Close browser tab via GET' },
-    ],
+    // NOTE (DOC-4): ssh_proxy and browser_proxy are SEPARATE Docker services
+    // (ports 12900/13000), NOT Synapse endpoints. Removed to prevent LLM 404s.
   },
   non_existent_paths: [
     'These paths do NOT exist and will return 404:',
@@ -342,7 +323,7 @@ const VALID_ENDPOINTS = {
     '/prompt/* (no prompt endpoints exist)', '/config/* (no config endpoints exist)',
     '/api/v1/*, /api/v2/*, /v1/*, /v2/* (no versioned API paths)',
     '/synapse/* (no /synapse prefix)',
-    '/status, /ping, /info (use /health instead)',
+    '/ping, /info (use /health instead — /status redirects 307→/health)',
   ],
 };
 

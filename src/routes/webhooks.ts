@@ -53,8 +53,7 @@ import { randomUUID } from 'node:crypto';
 
 // === Schema ===
 // (The webhooks table is created by schema-postgres.sql on startup, so the
-// idempotent CREATE TABLE IF NOT EXISTS that lived here in the SQLite version
-// is no longer needed.)
+// in-route CREATE TABLE is no longer needed.)
 
 // === Event types ===
 export type WebhookEvent =

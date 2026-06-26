@@ -2,7 +2,7 @@
  * Embedding generation client for Synapse semantic search (Phase 2).
  *
  * Uses a local Ollama instance running nomic-embed-text (768 dims) to generate
- * vector embeddings for memories. The embeddings are stored in SQLite as BLOBs
+ * vector embeddings for memories. The embeddings are stored in PostgreSQL as BYTEA
  * and compared via cosine similarity at query time.
  *
  * Architecture:
@@ -150,7 +150,7 @@ export async function generateEmbeddings(texts: string[]): Promise<(EmbeddingRes
 }
 
 /**
- * Serialize a Float32Array to a Buffer for SQLite BLOB storage.
+ * Serialize a Float32Array to a Buffer for PostgreSQL BYTEA storage.
  */
 export function embeddingToBuffer(embedding: Float32Array): Buffer {
   return Buffer.from(embedding.buffer, embedding.byteOffset, embedding.byteLength);

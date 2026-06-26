@@ -77,13 +77,14 @@ try {
   await pool.query('SELECT pg_advisory_unlock($1)', [SCHEMA_ADVISORY_LOCK_KEY]);
 }
 
-// === Bootstrap admin: michael@schaefer.zone ===
+// === Bootstrap admin (L-6) ===
 // The site operator is auto-promoted to admin on every startup. This is
 // idempotent (only sets is_admin = 1 if currently 0) so it works on fresh
 // installs AND on databases where the row already exists. It also re-promotes
 // the operator if their admin flag was somehow cleared.
+// Configurable via ADMIN_EMAIL env var; defaults to the project owner.
 {
-  const ADMIN_EMAIL = 'michael@schaefer.zone';
+  const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'michael@schaefer.zone';
   try {
     const { rows } = await pool.query('SELECT id, is_admin FROM users WHERE email = $1', [ADMIN_EMAIL]);
     if (rows.length > 0 && rows[0].is_admin !== 1) {

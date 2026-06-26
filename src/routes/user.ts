@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import rateLimit from '@fastify/rate-limit';
+import { SESSION_TTL } from '../lib/config.js';
 import {
   createUser, verifyUser, createToken,
   createMind, listMinds, deleteMind,
@@ -47,7 +48,7 @@ export default async function (app: FastifyInstance) {
       const token = createToken(user.id);
       reply.setCookie('memory_session', token, {
         httpOnly: true, secure: process.env.NODE_ENV !== 'test',
-        sameSite: 'strict', path: '/', maxAge: 30 * 86400,
+        sameSite: 'strict', path: '/', maxAge: SESSION_TTL,
       });
       return reply.send({ status: 'registered', user: { id: user.id, email: user.email }, token });
     } catch (e: any) {
@@ -82,7 +83,7 @@ export default async function (app: FastifyInstance) {
     const token = createToken(user.id);
     reply.setCookie('memory_session', token, {
       httpOnly: true, secure: process.env.NODE_ENV !== 'test',
-      sameSite: 'strict', path: '/', maxAge: 30 * 86400,
+      sameSite: 'strict', path: '/', maxAge: SESSION_TTL,
     });
     return reply.send({ status: 'ok', user: { id: user.id, email: user.email, display_name: user.display_name }, token });
   });

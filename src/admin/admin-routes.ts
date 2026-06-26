@@ -31,10 +31,10 @@ import {
 } from '../db/index.js';
 import { shell, buildImpersonationBanner } from './routes.js';
 import { detectLang } from '../lib/i18n.js';
+import { SESSION_TTL } from '../lib/config.js';
 
 const SESSION_COOKIE = 'memory_session';
 const ADMIN_IMPERSONATE_COOKIE = 'admin_impersonate';
-const SESSION_TTL = 30 * 86400; // 30 days
 
 function escapeHtml(s: string): string {
   return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')

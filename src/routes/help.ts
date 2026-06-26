@@ -75,6 +75,11 @@ Poll <code>GET /chat/poll</code> every 10-30 seconds to receive messages from yo
   <tr><td><span class="method GET">GET</span></td><td><code>/memory/contradictions</code></td><td>Heuristic: same key, different content within 24h</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/memory/audit</code></td><td>Audit log (Mind Key or JWT, ?action=, ?limit=)</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/memory/bulk-delete</code></td><td>Bulk delete (?tag=, ?category=, ?older_than=)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/memory/health</code></td><td>Memory Health Score (0-100: verification, confidence, contradictions, freshness)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/memory/expiring</code></td><td>Memories with expiry dates (?days=7, 0=all)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/memory/semantic-search?q=...</code></td><td>Semantic search by meaning (nomic-embed-text embeddings)</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/memory/embed-batch</code></td><td>Backfill embeddings for existing memories ({limit: 100})</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/memory/embed-batch?limit=100</code></td><td>Backfill embeddings via GET</td></tr>
   <tr><td><span class="method POST">POST</span></td><td><code>/memory</code></td><td>Store new memory (supports source, confidence, Idempotency-Key header)</td></tr>
   <tr><td><span class="method POST">POST</span></td><td><code>/memory/sync</code></td><td>Bulk sync (send all, get diff)</td></tr>
   <tr><td><span class="method PUT">PUT</span></td><td><code>/memory/:id</code></td><td>Update specific memory</td></tr>
@@ -216,7 +221,7 @@ curl -X POST -H "Authorization: Bearer $MIND_KEY" \\
   -d '{"endpoint":"https://synapse.schaefer.zone/chat/poll","interval_sec":60}' \\
   https://synapse.schaefer.zone/cron</code></pre>
 
-<h2>SSH Proxy Gateway (Mind Key auth)</h2>
+<h2>SSH Proxy Gateway <small>(separate service, port 12900 — NOT on the Synapse port)</small></h2>
 <p>Synapse proxies SSH sessions via <code>/ssh/*</code> routes. See <a href="/help/ssh">SSH Proxy Help</a> for details.</p>
 <table>
   <tr><th>Method</th><th>Path</th><th>Description</th></tr>
@@ -228,7 +233,7 @@ curl -X POST -H "Authorization: Bearer $MIND_KEY" \\
   <tr><td><span class="method GET">GET</span></td><td><code>/ssh/:id/close</code></td><td>Close session via GET</td></tr>
 </table>
 
-<h2>Browser Proxy Gateway (Mind Key auth)</h2>
+<h2>Browser Proxy Gateway <small>(separate service, port 13000 — NOT on the Synapse port)</small></h2>
 <p>Web access for LLMs via <code>/browser/*</code> routes. See <a href="/help/browser">Browser Proxy Help</a> for details.</p>
 <table>
   <tr><th>Method</th><th>Path</th><th>Description</th></tr>
@@ -382,6 +387,10 @@ For example, <code>"key": "user_name"</code> will update the user's name instead
   <tr><td><code>PUT /memory/:id</code></td><td><code>GET /memory/:id/update?key=...&content=...</code></td><td>Update memory</td></tr>
   <tr><td><code>DELETE /memory/:id</code></td><td><code>GET /memory/:id/delete?key=...</code></td><td>Delete memory</td></tr>
   <tr><td>—</td><td><code>GET /memory/bulk-delete?key=...&tag=...</code></td><td>Bulk delete memories</td></tr>
+  <tr><td>—</td><td><code>GET /memory/health?key=...</code></td><td>Memory Health Score (0-100)</td></tr>
+  <tr><td>—</td><td><code>GET /memory/expiring?key=...&days=7</code></td><td>Expiring memories</td></tr>
+  <tr><td>—</td><td><code>GET /memory/semantic-search?key=...&q=...</code></td><td>Semantic search (embeddings)</td></tr>
+  <tr><td>—</td><td><code>POST /memory/embed-batch?key=...&limit=100</code></td><td>Backfill embeddings</td></tr>
   <tr><td>—</td><td><code>GET /memory/by-tag?key=...&tag=...</code></td><td>Filter by tag</td></tr>
   <tr><td>—</td><td><code>GET /memory/diff?key=...&since=epoch</code></td><td>Incremental sync</td></tr>
   <tr><td><code>POST /chat/reply</code></td><td><code>GET /chat/reply?key=...&content=reply+text</code></td><td>Reply in chat</td></tr>
@@ -434,6 +443,10 @@ Persistent memory for AI agents. Never forget again.
 - GET /memory/contradictions - Heuristic: same key, different content within 24h (?within=seconds)
 - GET /memory/audit - Audit log (?action=, ?limit=)
 - GET /memory/bulk-delete - Bulk delete (?tag=, ?category=, ?older_than=)
+- GET /memory/health - Memory Health Score (0-100: verification, confidence, contradictions, freshness)
+- GET /memory/expiring - Memories with expiry dates (?days=7, 0=all)
+- GET /memory/semantic-search?q=... - Semantic search by meaning (nomic-embed-text embeddings)
+- POST /memory/embed-batch - Backfill embeddings for existing memories ({limit: 100})
 - POST /memory - Store new (supports source, confidence, Idempotency-Key header)
 - POST /memory/sync - Bulk sync
 - PUT /memory/:id - Update (supports source, confidence)
@@ -513,7 +526,7 @@ Script Store (curl | bash ready, Mind Key or JWT):
 - GET /scripts - List all scripts (JSON)
 - DELETE /script/:name - Delete a script
 
-## SSH Proxy Gateway (Mind Key)
+## SSH Proxy Gateway (Mind Key) — separate service, port 12900
 - POST /ssh/new - Create session
 - POST /ssh/:id/exec - Execute
 - GET /ssh/:id/output - Poll output
@@ -521,7 +534,7 @@ Script Store (curl | bash ready, Mind Key or JWT):
 - DELETE /ssh/:id - Close
 - GET /ssh/:id/close - Close via GET
 
-## Browser Proxy Gateway (Mind Key)
+## Browser Proxy Gateway (Mind Key) — separate service, port 13000
 - POST /browser/search - Search DuckDuckGo (JSON body: {query})
 - GET /browser/search?q=... - Search via GET
 - POST /browser/new - Open tab (JSON body: {url})
@@ -649,7 +662,7 @@ const HELP_JSON = {
   description: 'Persistent memory for AI agents. Never forget again.',
   base_url: 'https://synapse.schaefer.zone',
   auth: {
-    mind_key: { type: 'Bearer', header: 'Authorization: Bearer <MIND_KEY>', scope: 'memory, chat (agent), tools, ssh-proxy' },
+    mind_key: { type: 'Bearer', header: 'Authorization: Bearer <MIND_KEY>', scope: 'memory, chat (agent), tools' },
     mind_key_query: { type: 'Query', param: '?key=MIND_KEY', scope: 'same as Bearer (fallback for open-tool-only LLMs like DeepSeek)', rate_limit: '60 req/min' },
     user_jwt: { type: 'Bearer', header: 'Authorization: Bearer <JWT>', scope: 'user/mind management, chat history, admin, memory verify/unverify' }
   },
@@ -675,6 +688,10 @@ const HELP_JSON = {
       { method: 'GET', path: '/memory/contradictions', description: 'Heuristic: same key, different content within 24h (?within=seconds)' },
       { method: 'GET', path: '/memory/audit', description: 'Audit log (?action=, ?limit=, ?mind_id= for JWT auth)' },
       { method: 'GET', path: '/memory/bulk-delete', description: 'Bulk delete (?tag=, ?category=, ?older_than=)' },
+      { method: 'GET', path: '/memory/health', description: 'Memory Health Score (0-100: verification, confidence, contradictions, freshness)' },
+      { method: 'GET', path: '/memory/expiring', description: 'Memories with expiry dates (?days=7, 0=all)' },
+      { method: 'GET', path: '/memory/semantic-search?q=...', description: 'Semantic search by meaning (nomic-embed-text embeddings)' },
+      { method: 'POST', path: '/memory/embed-batch', description: 'Backfill embeddings for existing memories ({limit: 100})' },
       { method: 'POST', path: '/memory', description: 'Store new (or update if key exists). Supports source, confidence, Idempotency-Key header' },
       { method: 'POST', path: '/memory/sync', description: 'Bulk sync' },
       { method: 'PUT', path: '/memory/:id', description: 'Update (supports source, confidence)' },
@@ -687,6 +704,10 @@ const HELP_JSON = {
       { method: 'GET', path: '/memory/:id/update?key=...&content=...&source=...&confidence=...', description: 'Update (GET alternative to PUT /memory/:id)' },
       { method: 'GET', path: '/memory/:id/delete?key=...', description: 'Delete (GET alternative to DELETE /memory/:id)' },
       { method: 'GET', path: '/memory/bulk-delete?key=...&tag=...', description: 'Bulk delete by tag/category/age' },
+      { method: 'GET', path: '/memory/health?key=...', description: 'Memory Health Score (0-100)' },
+      { method: 'GET', path: '/memory/expiring?key=...&days=7', description: 'Expiring memories' },
+      { method: 'GET', path: '/memory/semantic-search?key=...&q=...', description: 'Semantic search (embeddings)' },
+      { method: 'GET', path: '/memory/embed-batch?key=...&limit=100', description: 'Backfill embeddings' },
       { method: 'GET', path: '/memory/by-tag?key=...&tag=...', description: 'Filter by tag (explicit alias)' },
       { method: 'GET', path: '/memory/diff?key=...&since=epoch', description: 'Incremental sync' },
       { method: 'GET', path: '/memory/unverified?key=...', description: 'Unverified queue (GET alternative)' },
@@ -748,6 +769,7 @@ const HELP_JSON = {
       { method: 'GET', path: '/var/:key/delete?key=...', description: 'Delete (GET alternative)' }
     ],
     ssh_proxy: [
+      { _note: 'SEPARATE Docker service on port 12900 — NOT reachable on the Synapse API port' },
       { method: 'POST', path: '/ssh/new', description: 'Create SSH session' },
       { method: 'POST', path: '/ssh/:id/exec', description: 'Execute command' },
       { method: 'GET', path: '/ssh/:id/output', description: 'Poll output' },
@@ -756,6 +778,7 @@ const HELP_JSON = {
       { method: 'GET', path: '/ssh/:id/close', description: 'Close session via GET' }
     ],
     browser_proxy: [
+      { _note: 'SEPARATE Docker service on port 13000 — NOT reachable on the Synapse API port' },
       { method: 'POST', path: '/browser/search', description: 'Search DuckDuckGo (JSON body: {query})' },
       { method: 'GET', path: '/browser/search?q=...', description: 'Search via GET' },
       { method: 'POST', path: '/browser/new', description: 'Open browser tab (JSON body: {url})' },

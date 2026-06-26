@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed — Cycle G — Iteration 1 (Documentation & API Consistency, 2026-06-27)
+
+**Changed — `README.md`:**
+- **DOC-1 (P0)**: Technology stack description updated from "SQLite with FTS5" to "PostgreSQL 17 with pg_full_text" — the project was fully migrated to PostgreSQL in Cycle F.
+- **DOC-2 (P0)**: Docker setup section updated: `.env.example` now references `DATABASE_URL` (PostgreSQL connection string) instead of SQLite `DB_PATH`. Added note about PostgreSQL service in docker-compose.
+- **DOC-8 (P2)**: Added explicit note that README documents the **core Memory API** for LLM integration; the full endpoint list is available at `/endpoints` (machine-readable) and `/help` (human-readable).
+
+**Changed — `src/server.ts` (VALID_ENDPOINTS):**
+- **DOC-4 (P1)**: Removed `ssh_proxy` and `browser_proxy` endpoint categories — these are separate Docker services (ports 12900/13000), not Synapse endpoints. An LLM reading the list would get 404s trying to reach them on the Synapse port.
+- **DOC-6 (P1)**: Removed `/status` from `non_existent_paths` — it exists as a 307 redirect to `/health`.
+
+**Changed — `src/routes/help.ts`:**
+- **DOC-4 (P1)**: Marked SSH Proxy and Browser Proxy sections with "(separate service, port 12900/13000 — NOT on the Synapse port)" in all 3 output formats (HTML, text, JSON). Removed `ssh-proxy` from mind_key auth scope.
+- **DOC-7 (P1)**: Added 5 missing memory endpoints to all 3 help output formats: `/memory/health`, `/memory/expiring`, `/memory/semantic-search`, `POST /memory/embed-batch`, `GET /memory/embed-batch`.
+
+**Fixed — Stale SQLite comments (4 files):**
+- **DOC-3 (P1)**: Updated outdated SQLite references in code comments:
+  - `src/routes/tools.ts`: "(fast, in SQLite)" → removed SQLite reference
+  - `src/lib/embeddings.ts`: "stored in SQLite as BLOBs" → "stored in PostgreSQL"
+  - `src/routes/webhooks.ts`: "that lived here in the SQLite version" → updated
+  - `src/routes/compact.ts`: Legacy SQLite comment in parseTags() clarified (function still handles both for compatibility)
+
+**Changed — `src/routes/user.ts` + `src/admin/routes.ts` + `src/admin/admin-routes.ts`:**
+- **L-2**: Consolidated 4 separate `30 * 86400` session TTL definitions into a single `SESSION_TTL` constant in `src/lib/config.ts` (new file), with `process.env.SESSION_TTL_SECONDS` env var support (default: 2592000 = 30 days). All route files now import from `lib/config.js`.
+
+**Changed — `src/db/index.ts`:**
+- **L-6**: Admin email promotion on startup now reads from `process.env.ADMIN_EMAIL` with fallback to `michael@schaefer.zone`. No more hardcoded admin email in application code.
+
+**Added — `src/lib/config.ts` (new file):**
+- **L-2**: Shared configuration module — currently exports `SESSION_TTL` (env-configurable session timeout).
+
 ### Fixed — Cycle F — Iteration 1 (PostgreSQL Test Infrastructure Repair, 2026-06-27)
 
 The maintainer's SQLite→PostgreSQL migration (commits `583665b`/`7383e4d`) landed with broken test infrastructure. The async bcrypt conversion (commit `5daf395`, Cycle F E-3) was on top, but 69/217 tests were failing due to PG-specific issues. This iteration repairs the entire test layer without changing application behavior.
