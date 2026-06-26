@@ -12,10 +12,10 @@ stages:
 - deploy
 
 # PostgreSQL service for tests — Synapse v1.4.0+ uses PostgreSQL.
-# Each test fork creates a unique database via tests/setup.ts (using the
-# maintenance 'postgres' DB) so concurrent test files don't collide.
-# The postgres:17-alpine service is shared by both test:node and test:nodejs
-# (test:nodejs is overridden from master.yml to add the service + env vars).
+# Each test job gets its own postgres:17-alpine container (GitLab CI
+# services are per-job). test:node uses PGDATABASE=synapse_test_node,
+# test:nodejs uses PGDATABASE=synapse_test_nodejs — so they can run in
+# parallel without trampling each other's data.
 
 test:node:
   stage: test
@@ -43,10 +43,14 @@ test:node:
     PGPORT: "5432"
     PGUSER: synapse
     PGPASSWORD: synapse
-    PGDATABASE: synapse_test
+    PGDATABASE: synapse_test_node
   before_script:
   - apt-get update && apt-get install -y --no-install-recommends python3 make g++ && rm -rf /var/lib/apt/lists/*
   - "if [ -f package-lock.json ]; then\n  npm ci\nelse\n  npm install\nfi\n"
+  # Ensure the test database exists (POSTGRES_DB only creates 'postgres')
+  - |
+    apt-get update && apt-get install -y --no-install-recommends postgresql-client && rm -rf /var/lib/apt/lists/*
+    PGPASSWORD=synapse psql -h postgres -U synapse -d postgres -c "CREATE DATABASE synapse_test_node;" || true
   script:
   - npm run build
   - npm test
@@ -62,6 +66,8 @@ test:node:
 
 # Override test:nodejs from master.yml template — add PostgreSQL service
 # + env vars so the existing test infrastructure (tests/setup.ts) works.
+# Uses a DIFFERENT database name (synapse_test_nodejs) so this job can run
+# in parallel with test:node without both trampling the same database.
 test:nodejs:
   stage: test
   image: node:22-slim
@@ -86,10 +92,12 @@ test:nodejs:
     PGPORT: "5432"
     PGUSER: synapse
     PGPASSWORD: synapse
-    PGDATABASE: synapse_test
+    PGDATABASE: synapse_test_nodejs
   before_script:
-  - apt-get update && apt-get install -y --no-install-recommends python3 make g++ && rm -rf /var/lib/apt/lists/*
+  - apt-get update && apt-get install -y --no-install-recommends python3 make g++ postgresql-client && rm -rf /var/lib/apt/lists/*
   - "if [ -f package-lock.json ]; then\n  npm ci\nelse\n  npm install\nfi\n"
+  # Ensure the test database exists (POSTGRES_DB only creates 'postgres')
+  - PGPASSWORD=synapse psql -h postgres -U synapse -d postgres -c "CREATE DATABASE synapse_test_nodejs;" || true
   script:
   - npm run build
   - npm test
