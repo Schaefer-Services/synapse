@@ -25,7 +25,11 @@ test:node:
   needs: []
   services:
   - name: postgres:17-alpine
-    alias: postgres
+    alias: pgdb
+    variables:
+      POSTGRES_DB: postgres
+      POSTGRES_USER: synapse
+      POSTGRES_PASSWORD: synapse
     command:
     - "postgres"
     - "-c"
@@ -34,23 +38,23 @@ test:node:
     - "synchronous_commit=off"
     - "-c"
     - "full_page_writes=off"
-    # Speeds up tests dramatically — we don't need crash safety in CI.
   variables:
-    POSTGRES_DB: postgres
-    POSTGRES_USER: synapse
-    POSTGRES_PASSWORD: synapse
-    PGHOST: postgres
+    PGHOST: pgdb
     PGPORT: "5432"
     PGUSER: synapse
     PGPASSWORD: synapse
     PGDATABASE: synapse_test_node
   before_script:
-  - apt-get update && apt-get install -y --no-install-recommends python3 make g++ && rm -rf /var/lib/apt/lists/*
+  - apt-get update && apt-get install -y --no-install-recommends python3 make g++ postgresql-client && rm -rf /var/lib/apt/lists/*
   - "if [ -f package-lock.json ]; then\n  npm ci\nelse\n  npm install\nfi\n"
-  # Ensure the test database exists (POSTGRES_DB only creates 'postgres')
+  # Wait for postgres to be ready, then create the test database
   - |
-    apt-get update && apt-get install -y --no-install-recommends postgresql-client && rm -rf /var/lib/apt/lists/*
-    PGPASSWORD=synapse psql -h postgres -U synapse -d postgres -c "CREATE DATABASE synapse_test_node;" || true
+    for i in $(seq 1 30); do
+      if PGPASSWORD=synapse pg_isready -h pgdb -U synapse 2>/dev/null; then break; fi
+      echo "Waiting for postgres... ($i/30)"
+      sleep 1
+    done
+    PGPASSWORD=synapse psql -h pgdb -U synapse -d postgres -c "CREATE DATABASE synapse_test_node;" 2>/dev/null || true
   script:
   - npm run build
   - npm test
