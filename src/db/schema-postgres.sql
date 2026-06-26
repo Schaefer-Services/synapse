@@ -85,7 +85,7 @@ CREATE INDEX IF NOT EXISTS idx_memories_search              ON memories USING gi
 CREATE OR REPLACE FUNCTION memories_tsv_trigger() RETURNS trigger AS $$
 BEGIN
   NEW.search_vector :=
-    to_tsvector('english',
+    to_tsvector('simple',
       COALESCE(NEW.content, '') || ' ' ||
       COALESCE(NEW.tags::text, ''));
   RETURN NEW;

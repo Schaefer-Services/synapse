@@ -189,19 +189,19 @@ function translateSql(sql: string): string {
     '$1 DEFAULT',
   );
 
-  // search_vector @@ plainto_tsquery('english', $N)
+  // search_vector @@ plainto_tsquery('simple', $N)
   //   → EXISTS (SELECT 1 FROM memories_fts _fts WHERE _fts.rowid = m.rowid AND _fts MATCH ?)
   // This replaces the $N with ? directly so the total placeholder count stays
   // the same (the ts_rank replacement below removes the duplicate $N).
   s = s.replace(
-    /(\w+\.)?search_vector\s*@@\s*plainto_tsquery\s*\(\s*'english'\s*,\s*\$(\d+)\s*\)/gi,
+    /(\w+\.)?search_vector\s*@@\s*plainto_tsquery\s*\(\s*'simple'\s*,\s*\$(\d+)\s*\)/gi,
     'EXISTS (SELECT 1 FROM memories_fts _fts WHERE _fts.rowid = m.rowid AND _fts MATCH ?)',
   );
 
-  // ts_rank(m.search_vector, plainto_tsquery('english', $N)) → 0
+  // ts_rank(m.search_vector, plainto_tsquery('simple', $N)) → 0
   // Removes the duplicate $N reference so the total ? count balances.
   s = s.replace(
-    /ts_rank\s*\(\s*\w+\.?search_vector\s*,\s*plainto_tsquery\s*\(\s*'english'\s*,\s*\$\d+\s*\)\s*\)/gi,
+    /ts_rank\s*\(\s*\w+\.?search_vector\s*,\s*plainto_tsquery\s*\(\s*'simple'\s*,\s*\$\d+\s*\)\s*\)/gi,
     '0',
   );
 

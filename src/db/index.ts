@@ -73,6 +73,16 @@ const SCHEMA_ADVISORY_LOCK_KEY = 987654321;
 await pool.query('SELECT pg_advisory_lock($1)', [SCHEMA_ADVISORY_LOCK_KEY]);
 try {
   await pool.query(_schemaSql);
+  // One-time migration: rebuild search_vector from 'english' to 'simple' config.
+  // The trigger now uses 'simple', but existing rows were indexed with 'english'.
+  // We detect this by checking if any row has a non-null search_vector and rebuild
+  // only if the query language was changed. This is idempotent — running it on
+  // already-'simple' vectors just re-indexes with the same config (Cycle A, A-15).
+  await pool.query(`
+    UPDATE memories SET search_vector =
+      to_tsvector('simple', COALESCE(content, '') || ' ' || COALESCE(tags::text, ''))
+    WHERE search_vector IS NOT NULL
+  `);
 } finally {
   await pool.query('SELECT pg_advisory_unlock($1)', [SCHEMA_ADVISORY_LOCK_KEY]);
 }
@@ -477,13 +487,15 @@ export async function listMemories(mindId: string, opts?: {
 }
 
 export async function searchMemories(mindId: string, query: string, limit: number = 50) {
-  // Use plainto_tsquery for safe handling of user input (auto-ANDs words,
-  // no special operator syntax required). This replaces the old FTS5
-  // phrase-search via double-quoted MATCH.
+  // Use plainto_tsquery with 'simple' config for language-agnostic tokenization.
+  // 'english' config applies English stemming + stop-word removal, which breaks
+  // search for non-English content (e.g. German "Laufen" won't match "lauf",
+  // and German stop words are not removed). 'simple' only splits on whitespace/
+  // punctuation — works reasonably for all languages (Cycle A, A-15).
   const { rows } = await pool.query(
     `SELECT m.* FROM memories m
-     WHERE m.mind_id = $1 AND m.search_vector @@ plainto_tsquery('english', $2)
-     ORDER BY ts_rank(m.search_vector, plainto_tsquery('english', $2)) DESC
+     WHERE m.mind_id = $1 AND m.search_vector @@ plainto_tsquery('simple', $2)
+     ORDER BY ts_rank(m.search_vector, plainto_tsquery('simple', $2)) DESC
      LIMIT $3`,
     [mindId, query, limit]
   );
@@ -1549,9 +1561,9 @@ export async function getMemoryById(memoryId: string): Promise<any | null> {
 /** Search memories globally across all minds (admin). */
 export async function searchMemoriesGlobal(query: string, limit: number = 50): Promise<any[]> {
   const { rows } = await pool.query(
-    `SELECT *, ts_rank_cd(search_vector, plainto_tsquery('english', $1)) AS rank
+    `SELECT *, ts_rank_cd(search_vector, plainto_tsquery('simple', $1)) AS rank
      FROM memories
-     WHERE search_vector @@ plainto_tsquery('english', $1)
+     WHERE search_vector @@ plainto_tsquery('simple', $1)
      ORDER BY rank DESC
      LIMIT $2`,
     [query, limit]

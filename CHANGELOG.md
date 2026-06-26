@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — Cycle A — Iteration 2 (Onboarding Journey: Dashboard → Mind → Memory → Chat, 2026-06-27)
+
+**Fixed — `src/admin/routes.ts` (CRITICAL):**
+- **A-13**: `POST /minds/new` (first onboarding action!) had no try/catch. Database errors (connection reset, constraint violation) crashed to raw 500 with no user feedback. Added error handling with redirect to `/dashboard?error=mind_create_failed`.
+- **A-17 (LOW)**: Mind key page `copyText()` JS used single-quoted template interpolation for i18n strings — translations containing apostrophes (French, Italian) would break the JavaScript. Changed to `JSON.stringify()` for safe embedding.
+- **A-18 (LOW)**: Mind name validation only checked truthiness — whitespace-only names like `"   "` passed. Added `.trim()` to name and description.
+
+**Fixed — `src/routes/chat.ts` (HIGH):**
+- **A-14**: `sendMessage()` never checked `res.ok` after fetch. HTTP errors (401 expired session, 429 rate-limited, 500 server error) still showed the "waiting for AI" spinner permanently with no recovery. Added `!res.ok` check that dims the message and shows the HTTP status code.
+- **A-16 (MEDIUM)**: File upload error messages were hardcoded in German (`"Datei zu groß (max 10MB):"`). Replaced with i18n-aware `_FILE_TOO_LARGE` constant.
+- **A-19 (LOW)**: `Content-Disposition` header used unsanitized filename — potential HTTP header injection via `\r\n` in filenames. Added `replace(/[\r\n"]/g, '')`.
+
+**Fixed — `src/db/index.ts` + `src/db/schema-postgres.sql` (HIGH):**
+- **A-15**: Full-text search hardcoded `'english'` config for `to_tsvector`/`plainto_tsquery`. This broke search for all non-English content — English stop-word removal and stemming were applied to German, Chinese, Japanese, etc. Changed to `'simple'` config (language-agnostic tokenization, no stemming, no stop-word removal). Added one-time migration to rebuild existing `search_vector` columns from `'english'` to `'simple'`. Also updated `searchMemoriesGlobal()` (admin) and `sqlite-test-adapter.ts`.
+
+**Tests: 297/297 (8 files)**
+
 ### Fixed — Cycle A — Iteration 1 (Onboarding Journey Post-PG-Migration, 2026-06-27)
 
 **Fixed — `src/server.ts` (CRITICAL):**

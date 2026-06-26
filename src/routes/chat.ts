@@ -374,6 +374,9 @@ export default async function (app: FastifyInstance) {
   const WAITING_TEXT = ${JSON.stringify(t(lang, 'chat.waiting'))};
   const WAITING_HINT = ${JSON.stringify(t(lang, 'chat.waiting_hint'))};
   const TIMEOUT_TEXT = ${JSON.stringify(t(lang, 'chat.timeout').replace(/<[^>]+>/g, ''))};
+  const _ERR_SEND = ${JSON.stringify(t(lang, 'chat.err_send') || 'Error sending message')};
+  const _FILE_UPLOAD_LABEL = ${JSON.stringify(t(lang, 'chat.file_upload_label') || 'File Upload')};
+  const _FILE_TOO_LARGE = ${JSON.stringify(t(lang, 'chat.file_too_large') || 'File too large (max 10MB):')};
 
   function showWaiting() {
     removeEmptyState();
@@ -446,10 +449,7 @@ export default async function (app: FastifyInstance) {
   fileInput.addEventListener('change', function() {
     for (var i = 0; i < fileInput.files.length; i++) {
       var f = fileInput.files[i];
-      if (f.size > 10 * 1024 * 1024) {
-        alert('Datei zu groß (max 10MB): ' + f.name);
-        continue;
-      }
+      if (f.size > 10 * 1024 * 1024) { alert(_FILE_TOO_LARGE + ' ' + f.name); continue; }
       pendingFiles.push(f);
     }
     fileInput.value = '';
@@ -463,7 +463,7 @@ export default async function (app: FastifyInstance) {
     if (!e.dataTransfer || !e.dataTransfer.files) return;
     for (var i = 0; i < e.dataTransfer.files.length; i++) {
       var f = e.dataTransfer.files[i];
-      if (f.size > 10 * 1024 * 1024) { alert('Datei zu groß (max 10MB): ' + f.name); continue; }
+      if (f.size > 10 * 1024 * 1024) { alert(_FILE_TOO_LARGE + ' ' + f.name); continue; }
       pendingFiles.push(f);
     }
     renderQueue();
@@ -474,7 +474,7 @@ export default async function (app: FastifyInstance) {
     if (!e.clipboardData || !e.clipboardData.files) return;
     for (var i = 0; i < e.clipboardData.files.length; i++) {
       var f = e.clipboardData.files[i];
-      if (f.size > 10 * 1024 * 1024) { alert('Datei zu groß (max 10MB): ' + f.name); continue; }
+      if (f.size > 10 * 1024 * 1024) { alert(_FILE_TOO_LARGE + ' ' + f.name); continue; }
       pendingFiles.push(f);
     }
     renderQueue();
@@ -522,11 +522,17 @@ export default async function (app: FastifyInstance) {
     try {
       if (hasFiles) {
         const fd = new FormData();
-        fd.append('text', content || '📁 File Upload');
+        fd.append('text', content || _FILE_UPLOAD_LABEL);
         for (const f of pendingFiles) fd.append('files', f, f.name);
         if (currentReplyTo) fd.append('reply_to_id', String(currentReplyTo));
         attachBtn.classList.add('uploading');
         const res = await fetch('/chat/upload', { method: 'POST', body: fd });
+        if (!res.ok) {
+          msgEl.querySelector('.bubble').style.opacity = '0.5';
+          msgEl.querySelector('.meta').textContent = _ERR_SEND + ' (HTTP ' + res.status + ')';
+          attachBtn.classList.remove('uploading');
+          return;
+        }
         const data = await res.json();
         if (data.id) lastId = Math.max(lastId, data.id);
         attachBtn.classList.remove('uploading');
@@ -541,13 +547,18 @@ export default async function (app: FastifyInstance) {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body),
         });
+        if (!res.ok) {
+          msgEl.querySelector('.bubble').style.opacity = '0.5';
+          msgEl.querySelector('.meta').textContent = _ERR_SEND + ' (HTTP ' + res.status + ')';
+          return;
+        }
         const data = await res.json();
         if (data.id) lastId = Math.max(lastId, data.id);
         showWaiting();
       }
     } catch (e) {
       msgEl.querySelector('.bubble').style.opacity = '0.5';
-      msgEl.querySelector('.meta').textContent = 'Error sending message';
+      msgEl.querySelector('.meta').textContent = _ERR_SEND;
     }
     sendBtn.disabled = false;
     inputEl.focus();
@@ -934,7 +945,8 @@ export default async function (app: FastifyInstance) {
     if (!file) return reply.code(404).send({ error: 'not_found' });
 
     reply.header('Content-Type', file.mime_type);
-    reply.header('Content-Disposition', `attachment; filename="${file.filename}"`);
+    const safeName = (file.filename || 'download').replace(/[\r\n"]/g, '');
+    reply.header('Content-Disposition', `attachment; filename="${safeName}"`);
     return reply.send(file.file_data);
   });
 

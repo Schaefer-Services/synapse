@@ -305,10 +305,17 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
   // POST /minds/new (form)
   app.post('/minds/new', async (req, reply) => {
     const userId = (req as any).userId;
+    const lang = detectLang(req);
     const body = req.body as any;
-    if (!body?.name) return reply.redirect('/dashboard', 303);
-    const mind = await createMind(userId, body.name, body.description, detectLang(req));
-    return reply.redirect(`/minds/${mind.id}/key`, 303);
+    const name = body?.name?.trim();
+    if (!name) return reply.redirect('/dashboard', 303);
+    try {
+      const mind = await createMind(userId, name, body.description?.trim(), lang);
+      return reply.redirect(`/minds/${mind.id}/key`, 303);
+    } catch (e: any) {
+      console.error('[/minds/new]', e);
+      return reply.redirect('/dashboard?error=mind_create_failed', 303);
+    }
   });
 
   // GET /minds/:id/key – show the full mind key
@@ -346,8 +353,10 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
       <script>
         function copyText(text, btn) {
           var original = btn.textContent;
-          function ok() { btn.textContent = '${t(lang, 'mindkey.copied')}'; btn.style.background = 'var(--acc2)'; btn.style.color = '#0a0c10'; setTimeout(function(){ btn.textContent = original; btn.style.background = ''; btn.style.color = ''; }, 2200); }
-          function fail() { btn.textContent = '${t(lang, 'mindkey.copy_failed')}'; setTimeout(function(){ btn.textContent = original; }, 2200); }
+          var _copied = ${JSON.stringify(t(lang, 'mindkey.copied'))};
+          var _copyFailed = ${JSON.stringify(t(lang, 'mindkey.copy_failed'))};
+          function ok() { btn.textContent = _copied; btn.style.background = 'var(--acc2)'; btn.style.color = '#0a0c10'; setTimeout(function(){ btn.textContent = original; btn.style.background = ''; btn.style.color = ''; }, 2200); }
+          function fail() { btn.textContent = _copyFailed; setTimeout(function(){ btn.textContent = original; }, 2200); }
           if (navigator.clipboard && navigator.clipboard.writeText) {
             navigator.clipboard.writeText(text).then(ok, function() { fallbackCopy(text) ? ok() : fail(); });
           } else {
