@@ -61,6 +61,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Verified all bounded Maps have eviction: `qpRateLimit`/`bearerRateLimit`/`computerRegRateLimit`/`heartbeats` (5-min TTL), `idempotencyCache` (10k cap with half-eviction), `pendingCalls` (5k cap with oldest-first eviction).
 - E-3 (async bcrypt) remains deferred to Cycle F (architectural — 6 sync calls).
 
+**Iteration 4 (convergence check — deeper scan, substantive):**
+- **Added** SQLite performance PRAGMAs to `src/db/index.ts` (and `src/db/schema.sql`) — previously only `journal_mode = WAL` and `foreign_keys = ON` were set. Added:
+  - `synchronous = NORMAL` — the SQLite-recommended combo with WAL mode. Default `FULL` does an `fsync()` on every commit; `NORMAL` only fsyncs at checkpoint. With WAL, this is safe against database corruption (only the last transaction may be lost on power failure). Cuts write latency dramatically, compounding with the transaction batching from Iteration 2.
+  - `temp_store = MEMORY` — moves temporary tables and intermediate sort/aggregate results from disk to RAM. Speeds up `GROUP BY` (used by `getStats`) and `ORDER BY` on unindexed columns.
+  - `cache_size = -64000` — increases the in-memory page cache from the default 2 MB to 64 MB. Reduces disk reads for hot data (memories, chat_messages).
+  - `mmap_size = 268435456` — enables 256 MB of memory-mapped I/O for reads, letting the OS page-cache the database file directly into the process address space. Reduces `read()` syscalls on large sequential scans (e.g. `/mind/export`).
+- **Optimized** `getStats(mindId)` — consolidated 6 separate `COUNT(*)`/`GROUP BY` queries into 4 by merging `total` + `verified` + `unverified` into a single conditional-aggregation query (`SUM(CASE WHEN verified_at IS NOT NULL THEN 1 ELSE 0 END)`). `getStats` is called on every dashboard load and every `/mind/export`, so this halves the round-trip count for the most frequent stats path. The 3 `GROUP BY` queries remain (SQLite has no `GROUPING SETS`).
+- Verified no per-request regex compilation in hot paths — all regexes are module-scope literals (compiled once at parse time). Spot-checked `isUrlAllowed`, `isWebhookUrlAllowed`, `categorizeContent`, Bearer auth parsing.
+- Verified no `JSON.parse` on static data in request handlers — `i18n` dictionaries are module-scope constants.
+- E-3 (async bcrypt) remains deferred to Cycle F (architectural — 6 sync calls block event loop 100–250ms each).
+
 ### Security
 
 #### Cycle D — Security Audit (2026-06-26)

@@ -27,6 +27,17 @@ const JWT_SECRET = (_rawJwtSecret && _rawJwtSecret.length >= 32 && _rawJwtSecret
 const db = new Database(DB_PATH);
 db.pragma('journal_mode = WAL');
 db.pragma('foreign_keys = ON');
+// Performance PRAGMAs (Cycle E Iteration 4):
+// - synchronous=NORMAL is the SQLite-recommended combo with WAL. Default FULL
+//   fsyncs on every commit; NORMAL only fsyncs at checkpoint. Safe against
+//   corruption with WAL (only last txn may be lost on power failure).
+// - temp_store=MEMORY moves temp tables / intermediate sort results to RAM.
+// - cache_size=-64000 raises the page cache from 2MB default to 64MB.
+// - mmap_size=268435456 enables 256MB memory-mapped I/O for reads.
+db.pragma('synchronous = NORMAL');
+db.pragma('temp_store = MEMORY');
+db.pragma('cache_size = -64000');
+db.pragma('mmap_size = 268435456');
 
 const schema = readFileSync(join(__dirname, 'schema.sql'), 'utf-8');
 db.exec(schema);
@@ -663,19 +674,26 @@ export function deleteMemory(mindId: string, memoryId: string) {
 }
 
 export function getStats(mindId: string) {
-  const total = db.prepare('SELECT COUNT(*) as count FROM memories WHERE mind_id = ?').get(mindId) as any;
+  // Consolidated from 6 queries to 4 (Cycle E Iteration 4): total + verified +
+  // unverified merged into one conditional-aggregation query. The 3 GROUP BY
+  // queries remain (SQLite has no GROUPING SETS).
+  const totals = db.prepare(
+    `SELECT
+       COUNT(*) AS total,
+       SUM(CASE WHEN verified_at IS NOT NULL THEN 1 ELSE 0 END) AS verified,
+       SUM(CASE WHEN verified_at IS NULL THEN 1 ELSE 0 END) AS unverified
+     FROM memories WHERE mind_id = ?`
+  ).get(mindId) as any;
   const byCategory = db.prepare('SELECT category, COUNT(*) as count FROM memories WHERE mind_id = ? GROUP BY category').all(mindId) as any[];
   const byPriority = db.prepare('SELECT priority, COUNT(*) as count FROM memories WHERE mind_id = ? GROUP BY priority').all(mindId) as any[];
   const bySource = db.prepare('SELECT source, COUNT(*) as count FROM memories WHERE mind_id = ? GROUP BY source').all(mindId) as any[];
-  const verified = db.prepare('SELECT COUNT(*) as count FROM memories WHERE mind_id = ? AND verified_at IS NOT NULL').get(mindId) as any;
-  const unverified = db.prepare('SELECT COUNT(*) as count FROM memories WHERE mind_id = ? AND verified_at IS NULL').get(mindId) as any;
   return {
-    total: total.count,
+    total: totals.total,
     categories: Object.fromEntries(byCategory.map(r => [r.category, r.count])),
     priorities: Object.fromEntries(byPriority.map(r => [r.priority, r.count])),
     sources: Object.fromEntries(bySource.map(r => [r.source, r.count])),
-    verified: verified.count,
-    unverified: unverified.count,
+    verified: totals.verified,
+    unverified: totals.unverified,
   };
 }
 
