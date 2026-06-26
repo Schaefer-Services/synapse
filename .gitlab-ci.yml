@@ -23,38 +23,35 @@ test:node:
   tags:
   - linux
   needs: []
-  services:
-  - name: postgres:17-alpine
-    alias: pgdb
-    variables:
-      POSTGRES_DB: postgres
-      POSTGRES_USER: synapse
-      POSTGRES_PASSWORD: synapse
-    command:
-    - "postgres"
-    - "-c"
-    - "fsync=off"
-    - "-c"
-    - "synchronous_commit=off"
-    - "-c"
-    - "full_page_writes=off"
   variables:
-    PGHOST: pgdb
+    PGHOST: 127.0.0.1
     PGPORT: "5432"
     PGUSER: synapse
     PGPASSWORD: synapse
     PGDATABASE: synapse_test_node
   before_script:
-  - apt-get update && apt-get install -y --no-install-recommends python3 make g++ postgresql-client && rm -rf /var/lib/apt/lists/*
+  # Install build tools, postgresql server (for in-job DB), and client
+  - apt-get update && apt-get install -y --no-install-recommends python3 make g++ postgresql-15 postgresql-client-15 sudo && rm -rf /var/lib/apt/lists/*
   - "if [ -f package-lock.json ]; then\n  npm ci\nelse\n  npm install\nfi\n"
-  # Wait for postgres to be ready, then create the test database
+  # Start postgres in-job (no GitLab service mechanism — avoids health-check
+  # race conditions that were causing 'Address already in use' on socket bind).
+  # We use the postgres user, init a fresh data dir, and start the server
+  # listening on 127.0.0.1:5432 only.
   - |
-    for i in $(seq 1 30); do
-      if PGPASSWORD=synapse pg_isready -h pgdb -U synapse 2>/dev/null; then break; fi
-      echo "Waiting for postgres... ($i/30)"
-      sleep 1
-    done
-    PGPASSWORD=synapse psql -h pgdb -U synapse -d postgres -c "CREATE DATABASE synapse_test_node;" 2>/dev/null || true
+    # Initialize a fresh postgres data directory
+    mkdir -p /tmp/pgdata
+    chown postgres:postgres /tmp/pgdata
+    sudo -u postgres /usr/lib/postgresql/15/bin/initdb -D /tmp/pgdata --auth=trust --username=synapse >/dev/null 2>&1
+    # Configure: synapse superuser, no fsync (test-only)
+    echo "fsync = off" >> /tmp/pgdata/postgresql.conf
+    echo "synchronous_commit = off" >> /tmp/pgdata/postgresql.conf
+    echo "listen_addresses = '127.0.0.1'" >> /tmp/pgdata/postgresql.conf
+    # Start postgres
+    sudo -u postgres /usr/lib/postgresql/15/bin/pg_ctl -D /tmp/pgdata -l /tmp/pg.log start -w
+    # Create the synapse user + test database
+    sudo -u postgres psql -h 127.0.0.1 -U synapse -d postgres -c "CREATE DATABASE synapse_test_node;" 2>/dev/null || true
+    # Show ready status
+    sudo -u postgres pg_isready -h 127.0.0.1 -p 5432
   script:
   - npm run build
   - npm test
