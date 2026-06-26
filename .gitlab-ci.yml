@@ -57,15 +57,16 @@ test:node:
     # Initialize a fresh postgres data directory in /tmp (writable)
     mkdir -p /tmp/pgdata
     chown postgres:postgres /tmp/pgdata
-    sudo -u postgres /usr/lib/postgresql/15/bin/initdb -D /tmp/pgdata --auth=trust --username=synapse >/dev/null 2>&1
+    # Run initdb verbosely so failures are visible in CI logs
+    sudo -u postgres /usr/lib/postgresql/15/bin/initdb -D /tmp/pgdata --auth=trust --username=synapse
     # Configure: synapse superuser, no fsync (test-only)
     echo "fsync = off" >> /tmp/pgdata/postgresql.conf
     echo "synchronous_commit = off" >> /tmp/pgdata/postgresql.conf
     echo "listen_addresses = '127.0.0.1'" >> /tmp/pgdata/postgresql.conf
-    # Start postgres
-    sudo -u postgres /usr/lib/postgresql/15/bin/pg_ctl -D /tmp/pgdata -l /tmp/pg.log start -w
+    # Start postgres (verbose, fails the job if it can't start)
+    sudo -u postgres /usr/lib/postgresql/15/bin/pg_ctl -D /tmp/pgdata -l /tmp/pg.log start -w -t 30
     # Create the synapse user + test database
-    sudo -u postgres psql -h 127.0.0.1 -U synapse -d postgres -c "CREATE DATABASE synapse_test_node;" 2>/dev/null || true
+    sudo -u postgres psql -h 127.0.0.1 -U synapse -d postgres -c "CREATE DATABASE synapse_test_node;" || true
     # Show ready status
     sudo -u postgres pg_isready -h 127.0.0.1 -p 5432
   script:
