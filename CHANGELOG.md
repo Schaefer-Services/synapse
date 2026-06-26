@@ -39,6 +39,43 @@ The maintainer's SQLite→PostgreSQL migration (commits `583665b`/`7383e4d`) lan
 
 **Tests:** 217/217 passing (6 files: admin=55, db=60, routes=42, security=23, computers=22, chat=15). Duration ~17s (sequential execution).
 
+### Fixed — Cycle F — Iteration 2 (Edge-Case Tests + Null-Byte Sanitization, 2026-06-27)
+
+**Fixed — `src/db/index.ts`:**
+- **F-9**: Added `stripNullBytes()` sanitizer to `storeMemory()` — PostgreSQL TEXT columns reject null bytes (U+0000) with a cryptic "invalid byte sequence for encoding UTF8: 0x00" error. SQLite accepted them silently. Null bytes in text fields are always malicious or accidental (no legitimate use case). The sanitizer strips them from `content`, `key`, and `tags` before INSERT/UPDATE, providing defense in depth against truncation attacks in downstream C-string-based systems (search indexers, etc.).
+
+**Added — `tests/edge-cases.test.ts` (47 new tests):**
+Systematic edge-case testing across 8 categories:
+- **Empty mind behavior** (7 tests): listMemories, getStats, recallAsPrompt, searchMemories, getRelatedMemories, getContradictions, getGlobalStats — all account for the auto-created welcome memory.
+- **Large content** (3 tests): 100KB memory content, 10,000 tags, 100 memories bulk insert.
+- **Unicode/emoji/RTL/CJK/zero-width** (6 tests): Emoji in content/tags/display_name, Arabic RTL text, CJK characters, zero-width characters (U+200B/C/D).
+- **SQL injection resistance** (5 tests): Email, content, tags, mind name, search query — all safe via parameterized queries.
+- **XSS payload storage** (3 tests): Script tags, img onerror — stored as literal text (XSS protection at render time).
+- **Null bytes and control characters** (2 tests): Null bytes stripped (F-9), control chars (tab/newline/CR) preserved.
+- **JSON edge cases** (4 tests): Empty tags, default tags, special JSON chars in tags, 1000-char tag names.
+- **ID validation and boundary conditions** (4+3+2 tests): Non-existent IDs, empty string ID, confidence clamping (1.5→1, -0.5→0, NaN→default), priority/source defaults, upsert behavior.
+- **Category validation** (4 tests): Empty/undefined/SQL-injection categories rejected, all 8 valid categories accepted.
+
+**Tests:** 264/264 passing (7 files, ~21s).
+
+### Fixed — Cycle F — Iteration 3 (Memory API Tests + JSONB Double-Parse Bugs, 2026-06-27)
+
+**Fixed — F-10 (JSONB double-parse, 7 sites):**
+The SQLite→PostgreSQL migration left 7 `JSON.parse(tags)` calls that double-parse JSONB columns. SQLite stored tags as a JSON string (needs `JSON.parse`); PostgreSQL stores as native JSONB (auto-parsed to JS array by the `pg` library). Calling `JSON.parse()` on an already-parsed JS array crashes at runtime with "Unexpected token" — affecting `/memory/diff`, `/memory/expiring`, `/memory/export` (CSV+JSON), and the visualization graph/tag-frequency routes.
+
+- `src/routes/memory.ts` (4 sites): `/memory/diff` response mapper, `/memory/expiring` response mapper, `/memory/export` CSV tag join, `/memory/export` JSON response mapper. All changed from `JSON.parse(r.tags || '[]')` to `r.tags || []`.
+- `src/routes/visualization.ts` (3 sites): Tag filter in graph builder, node builder tag extraction, tag frequency counter. All changed from `JSON.parse(m.tags)` with try/catch to direct array access `m.tags || []`.
+- `src/routes/compact.ts` (1 site): `parseTags()` function — now polymorphic, accepts both string (SQLite legacy) and array (PG native) inputs.
+
+**Added — `tests/memory-api.test.ts` (27 new tests):**
+Test coverage for 15 previously-untested memory API endpoints, organized by auth method:
+- **requireUser (JWT auth)**: POST /memory/:id/verify, POST /memory/:id/unverify — 4 tests (success, unverify, 404 non-existent, 401 no auth).
+- **requireMind (Mind Key auth)**: PUT /memory/:id, DELETE /memory/:id, GET /memory/unverified, GET /memory/contradictions, GET /memory/:id/related, GET /memory/by-tag, GET /memory/diff, POST /memory/sync — 16 tests (success, 404, 401, empty array, bulk sync).
+- **requireMindOrUser (dual auth)**: GET /memory/audit — 3 tests (JWT with mind_id param, mind key, 401 no auth).
+- **Cross-user authorization**: 3 tests — user2 cannot verify, unverify, or update user1's memories (404 for verify/unverify since memory not in their minds; 404 for PUT with wrong mind key).
+
+**Tests:** 291/291 passing (8 files: admin=55, db=60, routes=42, security=23, computers=22, chat=15, edge-cases=47, memory-api=27). Duration ~20s.
+
 ### Added — Cycle A+ (Web Pages: privacy / support / privacy_appletv, 2026-06-26)
 
 - **Three new multi-language web pages: `/privacy`, `/support`, `/privacy_appletv`.** These replace the static HTML files that previously lived in the `synapse-chat` iOS repo's `/web` folder. Each page is served by a Fastify route (`src/routes/privacy.ts`, `support.ts`, `privacy_appletv.ts`) that resolves the user's language from `?lang=` query param > `Accept-Language` header > `en` fallback.
