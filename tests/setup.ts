@@ -93,15 +93,14 @@ try {
   // protocol stops at the first error in a multi-statement string.
   const statements = splitSqlStatements(schemaSql);
   for (const stmt of statements) {
-    const trimmed = stmt.trim();
-    if (!trimmed || trimmed.startsWith('--')) continue;
+    if (!stmt) continue;
     try {
-      await client.query(trimmed);
+      await client.query(stmt);
     } catch (e: any) {
       // CREATE TABLE IF NOT EXISTS is idempotent; CREATE INDEX IF NOT EXISTS
       // is too. Other "already exists" errors are also fine.
       if (e.code === '42P07' || e.code === '42710' || e.code === '42701') continue;
-      console.error('[tests/setup.ts] Schema statement failed:', trimmed.slice(0, 200), '\n  Error:', e.message);
+      console.error('[tests/setup.ts] Schema statement failed:', stmt.slice(0, 200), '\n  Error:', e.message);
       throw e;
     }
   }
@@ -148,19 +147,17 @@ function splitSqlStatements(sql: string): string[] {
   while (i < n) {
     const c = sql[i];
 
+    // Line comment: -- ... \n  → SKIP entirely (don't add to buffer)
     if (c === '-' && sql[i + 1] === '-') {
       const end = sql.indexOf('\n', i);
-      const stop = end === -1 ? n : end;
-      buf += sql.slice(i, stop);
-      i = stop;
+      i = end === -1 ? n : end + 1;
       continue;
     }
 
+    // Block comment: /* ... */  → SKIP entirely (don't add to buffer)
     if (c === '/' && sql[i + 1] === '*') {
       const end = sql.indexOf('*/', i + 2);
-      const stop = end === -1 ? n : end + 2;
-      buf += sql.slice(i, stop);
-      i = stop;
+      i = end === -1 ? n : end + 2;
       continue;
     }
 
@@ -224,7 +221,8 @@ function splitSqlStatements(sql: string): string[] {
     }
 
     if (c === ';') {
-      statements.push(buf + ';');
+      const trimmed = buf.trim();
+      if (trimmed) statements.push(trimmed + ';');
       buf = '';
       i++;
       continue;
@@ -235,7 +233,7 @@ function splitSqlStatements(sql: string): string[] {
   }
 
   if (buf.trim()) {
-    statements.push(buf);
+    statements.push(buf.trim());
   }
 
   return statements;
