@@ -8,6 +8,20 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getGlobalStats } from './db/index.js';
 import { attachRateLimitHeaders } from './lib/auth.js';
+
+// E2-4: Cache /health stats to avoid 3 COUNT(*) queries on every health check.
+let globalStatsCache: { data: any; ts: number } | null = null;
+const GLOBAL_STATS_TTL_MS = 10_000; // 10 seconds
+
+async function getCachedGlobalStats() {
+  const now = Date.now();
+  if (globalStatsCache && now - globalStatsCache.ts < GLOBAL_STATS_TTL_MS) {
+    return globalStatsCache.data;
+  }
+  const data = await getGlobalStats();
+  globalStatsCache = { data, ts: now };
+  return data;
+}
 import { detectLang, LANGUAGES } from './lib/i18n.js';
 
 import rootRoute from './routes/root.js';
@@ -105,7 +119,7 @@ await app.register(authRoute);
 
 // Health
 app.get('/health', async () => {
-  const stats = await getGlobalStats();
+  const stats = await getCachedGlobalStats();
   return {
     status: 'ok',
     ...stats,

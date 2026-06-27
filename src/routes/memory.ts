@@ -749,41 +749,37 @@ export default async function (app: FastifyInstance) {
 
     const now = Math.floor(Date.now() / 1000);
 
-    // Total count
-    const { rows: totalRows } = await pool.query('SELECT COUNT(*) as count FROM memories WHERE mind_id = $1', [mindId]);
-    const totalRow = totalRows[0] as any;
-
-    // Verified vs unverified
-    const { rows: verifiedRows } = await pool.query('SELECT COUNT(*) as count FROM memories WHERE mind_id = $1 AND verified_at IS NOT NULL', [mindId]);
-    const verifiedRow = verifiedRows[0] as any;
-    const { rows: unverifiedRows } = await pool.query('SELECT COUNT(*) as count FROM memories WHERE mind_id = $1 AND verified_at IS NULL', [mindId]);
-    const unverifiedRow = unverifiedRows[0] as any;
-
-    // Average confidence
-    const { rows: confRows } = await pool.query('SELECT AVG(confidence) as avg FROM memories WHERE mind_id = $1', [mindId]);
-    const confRow = confRows[0] as any;
+    // E2-10: Combined 8 sequential queries into 2 using conditional aggregation.
+    // Query 1: All scalar aggregates
+    const { rows: aggRows } = await pool.query(`
+      SELECT
+        COUNT(*) AS total,
+        COUNT(*) FILTER (WHERE verified_at IS NOT NULL) AS verified,
+        COUNT(*) FILTER (WHERE verified_at IS NULL) AS unverified,
+        AVG(confidence) AS avg_confidence,
+        MIN(created_at) AS oldest,
+        COUNT(*) FILTER (WHERE expires_at IS NOT NULL AND expires_at < $2) AS expired,
+        COUNT(*) FILTER (WHERE expires_at IS NOT NULL AND expires_at >= $2 AND expires_at < $3) AS expiring_soon
+      FROM memories WHERE mind_id = $1
+    `, [mindId, now, now + 7 * 86400]);
+    const agg = aggRows[0] as any;
 
     // Contradictions (same key, different content, updated in last 24h)
     const contradictions = (await getContradictions(mindId, 86400)).length;
 
-    // Expired memories (expires_at in the past, not yet cleaned up)
-    const { rows: expiredRows } = await pool.query('SELECT COUNT(*) as count FROM memories WHERE mind_id = $1 AND expires_at IS NOT NULL AND expires_at < $2', [mindId, now]);
-    const expiredRow = expiredRows[0] as any;
+    // Query 2: Category + source distributions in one query
+    const { rows: distRows } = await pool.query(`
+      SELECT category, source, COUNT(*) AS count
+      FROM memories WHERE mind_id = $1
+      GROUP BY category, source
+    `, [mindId]);
 
-    // Memories expiring in next 7 days
-    const { rows: expiringSoonRows } = await pool.query('SELECT COUNT(*) as count FROM memories WHERE mind_id = $1 AND expires_at IS NOT NULL AND expires_at >= $2 AND expires_at < $3', [mindId, now, now + 7 * 86400]);
-    const expiringSoonRow = expiringSoonRows[0] as any;
-
-    // Oldest memory age
-    const { rows: oldestRows } = await pool.query('SELECT MIN(created_at) as oldest FROM memories WHERE mind_id = $1', [mindId]);
-    const oldestRow = oldestRows[0] as any;
-    const oldestAgeDays = oldestRow.oldest ? Math.floor((now - oldestRow.oldest) / 86400) : 0;
-
-    // Category distribution
-    const { rows: byCategory } = await pool.query('SELECT category, COUNT(*) as count FROM memories WHERE mind_id = $1 GROUP BY category', [mindId]);
-
-    // Source distribution
-    const { rows: bySource } = await pool.query('SELECT source, COUNT(*) as count FROM memories WHERE mind_id = $1 GROUP BY source', [mindId]);
+    const categories: Record<string, number> = {};
+    const sources: Record<string, number> = {};
+    for (const r of distRows) {
+      if (r.category) categories[r.category] = (categories[r.category] || 0) + r.count;
+      if (r.source) sources[r.source] = (sources[r.source] || 0) + r.count;
+    }
 
     // === Health Score Calculation (0-100) ===
     // Components (each contributes to the final score):
@@ -792,10 +788,11 @@ export default async function (app: FastifyInstance) {
     //   3. Contradiction penalty (20 pts max, minus 5 per contradiction, min 0)
     //   4. Freshness (20 pts max) — newer memories score higher
     let score = 0;
-    const total = parseInt(totalRow.count, 10);
-    const verified = parseInt(verifiedRow.count, 10);
-    const unverified = parseInt(unverifiedRow.count, 10);
-    const avgConfidence = confRow.avg ? parseFloat(confRow.avg) : 0;
+    const total = parseInt(agg.total, 10);
+    const verified = parseInt(agg.verified, 10);
+    const unverified = parseInt(agg.unverified, 10);
+    const avgConfidence = agg.avg_confidence ? parseFloat(agg.avg_confidence) : 0;
+    const oldestAgeDays = agg.oldest ? Math.floor((now - agg.oldest) / 86400) : 0;
 
     // 1. Verification rate (40 pts): 100% verified = 40 pts, 0% = 0 pts
     const verifyRate = total > 0 ? verified / total : 0;
@@ -833,11 +830,11 @@ export default async function (app: FastifyInstance) {
       verification_rate: Math.round(verifyRate * 100),
       average_confidence: Math.round(avgConfidence * 100) / 100,
       contradictions,
-      expired: parseInt(expiredRow.count, 10),
-      expiring_soon: parseInt(expiringSoonRow.count, 10),
+      expired: parseInt(agg.expired, 10),
+      expiring_soon: parseInt(agg.expiring_soon, 10),
       oldest_memory_age_days: oldestAgeDays,
-      categories: Object.fromEntries(byCategory.map((r: any) => [r.category, parseInt(r.count, 10)])),
-      sources: Object.fromEntries(bySource.map((r: any) => [r.source, parseInt(r.count, 10)])),
+      categories,
+      sources,
       _meta: {
         hint: `🩺 Memory health: ${rating} (${healthScore}/100). Verified ${verified}/${total}, ${contradictions} contradictions, avg confidence ${Math.round(avgConfidence * 100)}%.`,
         scale: '0-100 (80+ excellent, 60+ good, 40+ fair, 20+ poor, <20 critical)',

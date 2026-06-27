@@ -79,6 +79,8 @@ CREATE INDEX IF NOT EXISTS idx_memories_mind_updated        ON memories(mind_id,
 CREATE INDEX IF NOT EXISTS idx_memories_unverified_updated  ON memories(mind_id, verified_at, updated_at DESC) WHERE verified_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_memories_mind_key_updated    ON memories(mind_id, key, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_memories_search              ON memories USING gin(search_vector);
+-- E2-13: Support compact/cleanup and health check queries on expires_at
+CREATE INDEX IF NOT EXISTS idx_memories_expires            ON memories(expires_at) WHERE expires_at IS NOT NULL;
 
 -- Keep search_vector in sync on INSERT/UPDATE.
 -- The migration script also does a one-shot rebuild after import.
@@ -175,6 +177,8 @@ CREATE TABLE IF NOT EXISTS audit_log (
 );
 CREATE INDEX IF NOT EXISTS idx_audit_mind        ON audit_log(mind_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_audit_action      ON audit_log(mind_id, action);
+-- E2-13: Support admin export/filter queries that sort by created_at without mind_id
+CREATE INDEX IF NOT EXISTS idx_audit_created     ON audit_log(created_at DESC);
 
 -- ===== Agent tasks ==================================================
 CREATE TABLE IF NOT EXISTS agent_tasks (
@@ -191,6 +195,8 @@ CREATE TABLE IF NOT EXISTS agent_tasks (
 );
 CREATE INDEX IF NOT EXISTS idx_tasks_mind        ON agent_tasks(mind_id, status);
 CREATE INDEX IF NOT EXISTS idx_tasks_status      ON agent_tasks(status, priority);
+-- E2-13: Support ORDER BY created_at DESC in admin/user task lists
+CREATE INDEX IF NOT EXISTS idx_tasks_created     ON agent_tasks(created_at DESC);
 
 -- ===== Cron jobs ====================================================
 CREATE TABLE IF NOT EXISTS cron_jobs (

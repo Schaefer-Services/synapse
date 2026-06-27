@@ -249,7 +249,7 @@ export default async function (app: FastifyInstance) {
     if (!ok) return;
     const mind = (req as any).mind;
 
-    const { rows: jobs } = await pool.query('SELECT * FROM cron_jobs WHERE mind_id = $1 ORDER BY next_run ASC', [mind.id]);
+    const { rows: jobs } = await pool.query('SELECT * FROM cron_jobs WHERE mind_id = $1 ORDER BY next_run ASC LIMIT 500', [mind.id]);
     const now = Math.floor(Date.now() / 1000);
 
     return {
@@ -328,7 +328,7 @@ export default async function (app: FastifyInstance) {
     if (!ok) return;
     const mind = (req as any).mind;
 
-    const { rows } = await pool.query('SELECT * FROM variables WHERE mind_id = $1 ORDER BY key', [mind.id]);
+    const { rows } = await pool.query('SELECT * FROM variables WHERE mind_id = $1 ORDER BY key LIMIT 500', [mind.id]);
     const vars: Record<string, string> = {};
     for (const r of rows) vars[r.key] = r.value;
     return reply.send({ variables: vars, count: rows.length });
@@ -656,7 +656,7 @@ export default async function (app: FastifyInstance) {
     const params: any[] = [mind.id];
     let nextParamIdx = 2;
     if (status) { sql += ` AND status = $${nextParamIdx}`; params.push(status); nextParamIdx++; }
-    sql += ` ORDER BY CASE priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 WHEN 'low' THEN 3 ELSE 2 END, created_at DESC`;
+    sql += ` ORDER BY CASE priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 WHEN 'low' THEN 3 ELSE 2 END, created_at DESC LIMIT 500`;
     const { rows: tasks } = await pool.query(sql, params);
     return { tasks, count: tasks.length };
   });

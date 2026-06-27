@@ -185,33 +185,29 @@ export default async function visualizationRoutes(app: FastifyInstance) {
     if (!ok) return;
     const mind = (req as any).mind;
 
-    // Safety LIMIT: prevents loading an entire mind's `tags` column into JS
-    // for the frequency-count loop below. Matches MAX_EXPORT_LIMIT. Real-world
-    // minds rarely exceed this; if they do, the response is approximate (top
-    // tags from the first 100k memories) rather than crashing with OOM.
-    const MAX_TAGS_SCAN = 100_000;
-    const { rows: memories } = await pool.query('SELECT tags FROM memories WHERE mind_id = $1 LIMIT $2', [mind.id, MAX_TAGS_SCAN]);
-    const tagFrequency = new Map<string, number>();
-    for (const m of memories) {
-      const tags = m.tags || [];
-      if (Array.isArray(tags)) {
-        for (const tag of tags) {
-          tagFrequency.set(tag, (tagFrequency.get(tag) || 0) + 1);
-        }
-      }
-    }
-
-    const sortedTags = Array.from(tagFrequency.entries())
-      .sort((a, b) => b[1] - a[1])
-      .map(([tag, count]) => ({ tag, count }));
+    // E2-9: SQL-side tag frequency count using unnest() instead of
+    // loading up to 100K full memory rows into JS.
+    const { rows } = await pool.query(
+      `SELECT tag, COUNT(*) AS count
+       FROM (
+         SELECT unnest(tags) AS tag
+         FROM memories
+         WHERE mind_id = $1 AND tags IS NOT NULL AND array_length(tags, 1) > 0
+       ) sub
+       GROUP BY tag
+       ORDER BY count DESC
+       LIMIT 500`,
+      [mind.id]
+    );
 
     return {
-      tags: sortedTags,
-      count: sortedTags.length,
-      // Kept as `total_memories` for backwards compat with existing clients.
-      // Semantically this is the count of scanned memories (capped at 100k).
-      total_memories: memories.length,
-      scanned_memories: memories.length,
+      tags: rows.map((r: any) => ({ tag: r.tag, count: Number(r.count) })),
+      count: rows.length,
+      // Backwards compat: scanned_memories is no longer available since
+      // we don't scan individual rows anymore. Set to -1 to signal
+      // "approximate" to callers.
+      total_memories: -1,
+      scanned_memories: -1,
     };
   });
 

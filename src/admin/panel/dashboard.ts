@@ -208,27 +208,15 @@ export default async function adminDashboardRoutes(app: FastifyInstance) {
     } catch { /* table may not exist yet */ }
 
     // Online users in the last 24 hours
-    const nowEpoch = Math.floor(Date.now() / 1000);
-    const oneDayAgo = nowEpoch - 86400;
-    let onlineUsers24h = 0;
-    try {
-      const { rows } = await pool.query(
-        'SELECT COUNT(DISTINCT user_id) as cnt FROM sessions WHERE last_active > $1',
-        [oneDayAgo],
-      );
-      onlineUsers24h = parseInt(rows[0]?.cnt, 10) || 0;
-    } catch {
-      // Fallback: count users with recent last_login
-      try {
-        const { rows } = await pool.query(
-          'SELECT COUNT(*) as cnt FROM users WHERE last_login > $1',
-          [oneDayAgo],
-        );
-        onlineUsers24h = parseInt(rows[0]?.cnt, 10) || 0;
-      } catch { /* ignore */ }
-    }
+    // E2-12: The SQLite `sessions` table was never migrated to PostgreSQL.
+    // Old queries against `sessions` and `users.last_login` wasted pool
+    // connections on every dashboard load (always failed, caught silently).
+    // Show N/A until session tracking is implemented for PG.
+    const onlineUsers24h = 'N/A';
+    const onlineUsers24hNote = ' (session tracking not yet migrated from SQLite)';
 
     // --- Recent signups (last 7 days) ---
+    const nowEpoch = Math.floor(Date.now() / 1000);
     const sevenDaysAgo = nowEpoch - 7 * 86400;
     let recentSignups: any[] = [];
     try {
@@ -612,23 +600,8 @@ export default async function adminDashboardRoutes(app: FastifyInstance) {
     }).join('');
 
     // --- Active sessions count ---
-    let activeSessions = 'unknown';
-    const oneHourAgo = Math.floor(Date.now() / 1000) - 3600;
-    try {
-      const { rows } = await pool.query(
-        'SELECT COUNT(DISTINCT user_id) as cnt FROM sessions WHERE last_active > $1',
-        [oneHourAgo],
-      );
-      activeSessions = String(parseInt(rows[0]?.cnt, 10) || 0);
-    } catch {
-      try {
-        const { rows } = await pool.query(
-          'SELECT COUNT(*) as cnt FROM users WHERE last_login > $1',
-          [oneHourAgo],
-        );
-        activeSessions = String(parseInt(rows[0]?.cnt, 10) || 0) + ' (estimated from last_login)';
-      } catch { /* ignore */ }
-    }
+    // E2-12: Same as above — sessions table doesn't exist in PG schema.
+    const activeSessions = 'N/A';
 
     // --- Recent errors from audit log ---
     let recentErrors: any[] = [];

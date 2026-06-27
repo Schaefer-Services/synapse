@@ -95,6 +95,11 @@ const ALLOWED_EXPORT_TABLES = new Set([
   'computers', 'cron_jobs', 'webhooks', 'variables', 'audit_log',
 ]);
 
+/** Allowed ORDER BY expressions for fetchTable (E2-14: prevent SQL injection via orderBy). */
+const SAFE_ORDER_BY = new Set([
+  'created_at ASC', 'created_at DESC', 'id ASC', 'id DESC',
+]);
+
 /** Run a raw SQL query and return rows. */
 async function rawQuery(sql: string, params?: any[]): Promise<any[]> {
   const result = await pool.query(sql, params);
@@ -102,18 +107,25 @@ async function rawQuery(sql: string, params?: any[]): Promise<any[]> {
 }
 
 /** Count rows in a table with optional filters. */
-async function countTable(table: string, extraWhere = ''): Promise<number> {
+async function countTable(table: string, extraWhere = '', params: any[] = []): Promise<number> {
   if (!ALLOWED_EXPORT_TABLES.has(table)) return 0;
   const sql = `SELECT COUNT(*) AS cnt FROM ${table} WHERE 1=1${extraWhere}`;
-  const rows = await rawQuery(sql);
+  const rows = await rawQuery(sql, params);
   return Number(rows[0]?.cnt ?? 0);
 }
 
-/** Fetch all rows from a table with optional filters. */
-async function fetchTable(table: string, extraWhere = '', orderBy = 'created_at DESC'): Promise<any[]> {
+/** E2-8: Safety cap for fetchTable — prevents OOM on large tables. */
+const FETCH_TABLE_LIMIT = 100_000;
+
+/** Fetch rows from a table with optional filters. */
+async function fetchTable(table: string, extraWhere = '', orderBy = 'created_at DESC', params: any[] = []): Promise<any[]> {
   if (!ALLOWED_EXPORT_TABLES.has(table)) return [];
-  const sql = `SELECT * FROM ${table} WHERE 1=1${extraWhere} ORDER BY ${orderBy}`;
-  return rawQuery(sql);
+  // E2-14: Reject unrecognised ORDER BY expressions
+  if (!SAFE_ORDER_BY.has(orderBy)) {
+    orderBy = 'created_at DESC';
+  }
+  const sql = `SELECT * FROM ${table} WHERE 1=1${extraWhere} ORDER BY ${orderBy} LIMIT ${FETCH_TABLE_LIMIT}`;
+  return rawQuery(sql, params);
 }
 
 // ---------------------------------------------------------------------------

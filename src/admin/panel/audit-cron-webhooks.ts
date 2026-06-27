@@ -230,7 +230,8 @@ export default async function adminAuditCronWebhooksRoutes(app: FastifyInstance)
       }
 
       const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
-      const { rows } = await pool.query(`SELECT * FROM cron_jobs ${where} ORDER BY id DESC`, params);
+      // E2-6: Added LIMIT 500 — unbounded query could load thousands of rows
+      const { rows } = await pool.query(`SELECT * FROM cron_jobs ${where} ORDER BY id DESC LIMIT 500`, params);
       cronRows = rows as any[];
     } catch {
       // Table may not exist yet in some environments
@@ -374,7 +375,8 @@ export default async function adminAuditCronWebhooksRoutes(app: FastifyInstance)
       }
 
       const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
-      const { rows } = await pool.query(`SELECT * FROM webhooks ${where} ORDER BY id DESC`, params);
+      // E2-6: Added LIMIT 500 — unbounded query could load thousands of rows
+      const { rows } = await pool.query(`SELECT * FROM webhooks ${where} ORDER BY id DESC LIMIT 500`, params);
       webhookRows = rows as any[];
     } catch {
       webhookRows = [];

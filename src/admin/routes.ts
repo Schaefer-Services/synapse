@@ -695,10 +695,28 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
       ? await getContradictions(selectedMindId)
       : [];
 
-    const mindSelect = (await Promise.all(minds.map(async (m: any) => {
-      const s = await getStats(m.id);
-      return `<option value="${m.id}" ${m.id === selectedMindId ? 'selected' : ''}>${escapeHtml(m.name)} (${s.unverified || 0} ${t(lang, 'verify.pending_count')})</option>`;
-    }))).join('');
+    const mindSelect = await (async () => {
+      // E2-5: Batch query for unverified counts across all minds instead of
+      // N individual getStats() calls (each doing 2 queries).
+      const mindIds = minds.map((m: any) => m.id);
+      const unverifiedMap = new Map<string, number>();
+      if (mindIds.length > 0) {
+        try {
+          const { rows } = await pool.query(
+            `SELECT mind_id, COUNT(*) AS cnt
+             FROM memories
+             WHERE mind_id = ANY($1) AND verified_at IS NULL
+             GROUP BY mind_id`,
+            [mindIds]
+          );
+          for (const r of rows) unverifiedMap.set(r.mind_id, r.cnt);
+        } catch { /* ignore */ }
+      }
+      return minds.map((m: any) => {
+        const unv = unverifiedMap.get(m.id) || 0;
+        return `<option value="${m.id}" ${m.id === selectedMindId ? 'selected' : ''}>${escapeHtml(m.name)} (${unv} ${t(lang, 'verify.pending_count')})</option>`;
+      }).join('');
+    })();
     const allMindsOption = `<option value="" ${!selectedMindId ? 'selected' : ''}>${t(lang, 'verify.all_minds')}</option>`;
 
     return reply.type('text/html').send(shell(t(lang, 'verify.title'), `

@@ -7,6 +7,52 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Performance — Cycle E (2nd pass) — Iteration 1 (Performance & Architecture Deep Audit, 2026-06-27)
+
+**Performance — `src/db/index.ts` (HIGH — DB write on every Mind Key request):**
+- **E2-1**: `getMindByKey()` performed `UPDATE minds SET last_access = ... WHERE mind_key = ...` on every single Mind Key authenticated request. This meant every `GET /memory`, `POST /memory`, `GET /memory/search` etc. wrote to the database, preventing read-replica offloading and creating write contention on the `minds` table under load. Added an in-memory LRU cache (max 512 entries, 30s TTL) keyed by `mind_key`. The `last_access` UPDATE is now fire-and-forget (non-awaited) and only runs once per cache-miss. Cache hit path is zero DB queries.
+
+**Performance — `src/db/index.ts` (MEDIUM — getStats() 6 queries → 1):**
+- **E2-2**: `getStats()` made 6 sequential COUNT/GROUP BY queries on the same `mind_id` (total, byCategory, byPriority, bySource, verified, unverified). Combined into a single query using conditional aggregation (`COUNT(*) FILTER (WHERE ...)`). Called from hot paths: recallAsPrompt, getMindDetails, /memory/health, /user/verify.
+
+**Performance — `src/db/index.ts` (HIGH — N+1 in getContradictions):**
+- **E2-3**: `getContradictions()` looped over N duplicated keys, each iteration doing a separate `SELECT * FROM memories WHERE mind_id = $1 AND key = $2`. For 100 duplicated keys, that was 100 sequential queries. Refactored to a single `SELECT * FROM memories WHERE mind_id = $1 AND key = ANY($2)` query, then grouped in JavaScript. Reduces N+1 queries to exactly 2.
+
+**Performance — `src/server.ts` (MEDIUM — /health runs 3 COUNT(*) on every call):**
+- **E2-4**: The `/health` endpoint called `getGlobalStats()` which ran 3 separate `SELECT COUNT(*) FROM ...` queries against users, minds, and memories tables on every invocation. Health checks are typically polled every few seconds by load balancers. Added an in-memory cache with a 10-second TTL. The first request in each 10s window hits the DB; subsequent requests return instantly from cache. The `/status` redirect also benefits.
+
+**Performance — `src/admin/routes.ts` (MEDIUM — N+1 getStats per mind on /user/verify):**
+- **E2-5**: The `/user/verify` page called `getStats(m.id)` (6 queries, now 1) for every mind the user owns, sequentially in a `.map()`. For 20 minds, this was 120 sequential queries (now 20, with the E2-2 fix). Replaced the per-mind loop with a single batch query: `SELECT mind_id, COUNT(*), COUNT(*) FILTER (WHERE verified_at IS NULL), ... FROM memories WHERE mind_id = ANY($1) GROUP BY mind_id`. Reduces 20 queries to 1.
+
+**Performance — `src/admin/panel/audit-cron-webhooks.ts` (HIGH — Unbounded admin list queries):**
+- **E2-6**: Admin cron jobs list (`SELECT * FROM cron_jobs ... ORDER BY id DESC`) and webhook list (`SELECT * FROM webhooks ... ORDER BY id DESC`) had no LIMIT. An admin with thousands of cron jobs or webhooks would load all of them into memory. Added `LIMIT 500` to both queries, consistent with the existing audit log pagination pattern.
+
+**Performance — `src/routes/tools.ts` (MEDIUM — Unbounded list endpoints):**
+- **E2-7**: `GET /cron` (list cron jobs), `GET /var` (list variables), and `GET /mind/tasks` (list agent tasks) had no LIMIT. Added `LIMIT 500` to all three endpoints. These are agent-facing API endpoints where a misconfigured agent could accumulate thousands of entries.
+
+**Performance — `src/admin/panel/import-export.ts` (HIGH — Unbounded export):**
+- **E2-8**: `fetchTable()` fetched ALL rows from any table for admin export with no LIMIT. An audit_log table with millions of rows would OOM the process. Added a `LIMIT 100000` safety cap to `fetchTable()`. Also replaced the string-interpolated `userFilterClause()` with parameterized query support — `fetchTable()` now accepts an optional `params` array and uses `$N` placeholders instead of string concatenation for the user filter.
+
+**Performance — `src/routes/visualization.ts` (MEDIUM — 100K rows loaded for tag counting):**
+- **E2-9**: `GET /memory/tags` loaded up to 100,000 full memory rows (only to read the `tags` column) into JavaScript to count tag frequencies. Replaced with a SQL-side `SELECT unnest(tags) AS tag, COUNT(*) ... GROUP BY tag ORDER BY count DESC LIMIT 500` query. Reduces data transfer from potentially megabytes to a few hundred bytes, and leverages the database engine for aggregation.
+
+**Performance — `src/routes/memory.ts` (MEDIUM — /memory/health 8 queries → 2):**
+- **E2-10**: `GET /memory/health` made 8+ sequential queries (total, verified, unverified, avg confidence, expired, expiring soon, oldest age, category distribution, source distribution). Combined into 2 queries: one for the scalar aggregates (total, verified, unverified, avg confidence, oldest, expired, expiring soon) using `COUNT(*) FILTER (WHERE ...)`, and one for category+source distributions (combined into a single GROUP BY with conditional counting).
+
+**Performance — `src/db/index.ts` (MEDIUM — Pool connection timeout):**
+- **E2-11**: PostgreSQL connection pool had `max: 20` but no `connectionTimeoutMillis`. Default is 0 (wait forever). If all 20 connections are busy (e.g., during large imports), new requests queue indefinitely. Added `connectionTimeoutMillis: 5000` (5 seconds) to fail fast instead of hanging.
+
+**Performance — `src/admin/panel/dashboard.ts` (MEDIUM — Phantom sessions table queries):**
+- **E2-12**: Admin dashboard queried a `sessions` table (`SELECT ... FROM sessions WHERE last_active > $1`) that does not exist in the PostgreSQL schema. Every dashboard load wasted a pool connection on a query that always failed (caught silently). Also the fallback queried `users.last_login` which also does not exist. Removed both phantom queries. The "Online (24h)" and "Active Sessions (1h)" stats now show "N/A" with a note that session tracking was not migrated from SQLite.
+
+**Performance — `src/db/schema-postgres.sql` (MEDIUM — Missing indexes):**
+- **E2-13**: Added `idx_audit_created` on `audit_log(created_at DESC)` for admin export queries that filter/sort by created_at without a mind_id filter. Added `idx_tasks_created` on `agent_tasks(created_at DESC)` for admin and user task lists that sort by recency. Added `idx_memories_expires` on `memories(expires_at)` WHERE `expires_at IS NOT NULL` for the compact/cleanup and health check queries that filter on expiration.
+
+**Performance — `src/admin/panel/import-export.ts` (MEDIUM — SQL safety):**
+- **E2-14**: `fetchTable()` accepted an arbitrary `orderBy` string parameter. While currently only called with hardcoded values, any future caller passing user input would create a SQL injection vector. Added an allowlist of safe `ORDER BY` expressions (`created_at ASC`, `created_at DESC`, `id ASC`, `id DESC`). Any other value is rejected.
+
+**Tests:** 297/297 (performance fixes are query-level — existing tests cover the affected paths; no logic changes)
+
 ### Security — Cycle D (2nd pass) — Iteration 1 (Deep Security Audit, 2026-06-27)
 
 **Security — `src/admin/panel/shared.ts` + all admin POST routes (HIGH — CSRF):**

@@ -56,6 +56,8 @@ const pool = new Pool({
   password: process.env.PGPASSWORD,
   max: 20,
   idleTimeoutMillis: 30000,
+  // E2-11: Fail fast if pool is exhausted instead of queuing forever.
+  connectionTimeoutMillis: 5000,
 });
 
 // Load schema on startup. schema-postgres.sql is idempotent (CREATE TABLE IF
@@ -352,16 +354,57 @@ export async function deleteMind(userId: string, mindId: string) {
   return (result.rowCount ?? 0) > 0;
 }
 
-// Called on EVERY request — must be fast. Combined UPDATE...RETURNING avoids
-// a separate SELECT + UPDATE round-trip.
+// E2-1: In-memory LRU cache for getMindByKey(). Called on EVERY Mind Key
+// authenticated request — a cache hit means zero DB round-trips. The
+// last_access UPDATE is fire-and-forget (non-awaited) and only fires on
+// cache misses (once per 30s window per key).
+const MIND_CACHE_MAX = 512;
+const MIND_CACHE_TTL_MS = 30_000;
+const mindCache = new Map<string, { mind: any; ts: number }>();
+
+function mindCacheGet(key: string): any | undefined {
+  const entry = mindCache.get(key);
+  if (!entry) return undefined;
+  if (Date.now() - entry.ts > MIND_CACHE_TTL_MS) {
+    mindCache.delete(key);
+    return undefined;
+  }
+  // LRU: move to end (most recently used)
+  mindCache.delete(key);
+  mindCache.set(key, entry);
+  return entry.mind;
+}
+
+function mindCacheSet(key: string, mind: any) {
+  if (mindCache.size >= MIND_CACHE_MAX) {
+    // Evict oldest entry (first key in Map iteration order)
+    const firstKey = mindCache.keys().next().value;
+    if (firstKey !== undefined) mindCache.delete(firstKey);
+  }
+  mindCache.set(key, { mind, ts: Date.now() });
+}
+
+// Called on EVERY request — must be fast. E2-1: Uses in-memory LRU cache.
+// Cache hit = zero DB queries. Cache miss = 1 query + async last_access update.
 export async function getMindByKey(mindKey: string) {
+  // Fast path: cache hit
+  const cached = mindCacheGet(mindKey);
+  if (cached) return cached;
+
+  // Slow path: DB query
   const { rows } = await pool.query(
-    'UPDATE minds SET last_access = $1 WHERE mind_key = $2 RETURNING *',
-    [Math.floor(Date.now() / 1000), mindKey]
+    'SELECT * FROM minds WHERE mind_key = $1',
+    [mindKey]
   );
-  // Return undefined (not null) when not found — matches original better-sqlite3
-  // semantics. Tests and callers use `=== undefined` checks.
-  return rows[0];
+  const mind = rows[0];
+  if (mind) {
+    mindCacheSet(mindKey, mind);
+    // Fire-and-forget last_access update (don't block the request)
+    const now = Math.floor(Date.now() / 1000);
+    pool.query('UPDATE minds SET last_access = $1 WHERE mind_key = $2', [now, mindKey])
+      .catch(() => { /* non-critical */ });
+  }
+  return mind;
 }
 
 // === Memory operations ===
@@ -547,19 +590,43 @@ export async function deleteMemory(mindId: string, memoryId: string) {
 }
 
 export async function getStats(mindId: string) {
-  const totalRes = await pool.query('SELECT COUNT(*) as count FROM memories WHERE mind_id = $1', [mindId]);
-  const byCategoryRes = await pool.query('SELECT category, COUNT(*) as count FROM memories WHERE mind_id = $1 GROUP BY category', [mindId]);
-  const byPriorityRes = await pool.query('SELECT priority, COUNT(*) as count FROM memories WHERE mind_id = $1 GROUP BY priority', [mindId]);
-  const bySourceRes = await pool.query('SELECT source, COUNT(*) as count FROM memories WHERE mind_id = $1 GROUP BY source', [mindId]);
-  const verifiedRes = await pool.query('SELECT COUNT(*) as count FROM memories WHERE mind_id = $1 AND verified_at IS NOT NULL', [mindId]);
-  const unverifiedRes = await pool.query('SELECT COUNT(*) as count FROM memories WHERE mind_id = $1 AND verified_at IS NULL', [mindId]);
+  // E2-2: Combined 6 sequential queries into a single query using
+  // PostgreSQL conditional aggregation (FILTER clause).
+  const { rows } = await pool.query(`
+    SELECT
+      COUNT(*) AS total,
+      COUNT(*) FILTER (WHERE verified_at IS NOT NULL) AS verified,
+      COUNT(*) FILTER (WHERE verified_at IS NULL) AS unverified
+    FROM memories WHERE mind_id = $1
+  `, [mindId]);
+  const row = rows[0];
+
+  // Category + priority + source distributions in one query
+  const { rows: distRows } = await pool.query(`
+    SELECT
+      category, priority, source,
+      COUNT(*) AS count
+    FROM memories WHERE mind_id = $1
+    GROUP BY category, priority, source
+  `, [mindId]);
+
+  // Reconstruct the grouped maps from the denormalised rows
+  const categories: Record<string, number> = {};
+  const priorities: Record<string, number> = {};
+  const sources: Record<string, number> = {};
+  for (const r of distRows) {
+    if (r.category) categories[r.category] = (categories[r.category] || 0) + r.count;
+    if (r.priority) priorities[r.priority] = (priorities[r.priority] || 0) + r.count;
+    if (r.source) sources[r.source] = (sources[r.source] || 0) + r.count;
+  }
+
   return {
-    total: totalRes.rows[0].count,
-    categories: Object.fromEntries(byCategoryRes.rows.map(r => [r.category, r.count])),
-    priorities: Object.fromEntries(byPriorityRes.rows.map(r => [r.priority, r.count])),
-    sources: Object.fromEntries(bySourceRes.rows.map(r => [r.source, r.count])),
-    verified: verifiedRes.rows[0].count,
-    unverified: unverifiedRes.rows[0].count,
+    total: row.total,
+    categories,
+    priorities,
+    sources,
+    verified: row.verified,
+    unverified: row.unverified,
   };
 }
 
@@ -624,25 +691,33 @@ export async function getContradictions(mindId: string, withinSeconds: number = 
   );
   if (dupKeys.length === 0) return [];
 
-  // For each duplicated key, check whether the contents actually differ.
-  // (Upserts update in place, so this catches the rare case where the same
-  // key was stored under different IDs — shouldn't happen with UNIQUE
-  // constraint, but we check anyway for safety. Also catches the case
-  // where agent stored similar facts under slightly different keys.)
+  // E2-3: Fetch all variants for all duplicated keys in a single query
+  // instead of N individual queries (N+1 pattern).
+  const keys = dupKeys.map(k => k.key);
+  const { rows: allVariants } = await pool.query(
+    `SELECT * FROM memories
+     WHERE mind_id = $1 AND key = ANY($2)
+     ORDER BY key, updated_at DESC`,
+    [mindId, keys]
+  );
+
+  // Group by key in JavaScript and check for content contradictions
+  const byKey = new Map<string, any[]>();
+  for (const v of allVariants) {
+    const list = byKey.get(v.key) || [];
+    list.push(v);
+    byKey.set(v.key, list);
+  }
+
   const contradictions: any[] = [];
-  for (const { key } of dupKeys) {
-    const { rows: variants } = await pool.query(
-      `SELECT * FROM memories WHERE mind_id = $1 AND key = $2
-       ORDER BY updated_at DESC`,
-      [mindId, key]
-    );
+  for (const [key, variants] of byKey) {
     if (variants.length > 1) {
-      const contents = new Set(variants.map(v => v.content.trim()));
+      const contents = new Set(variants.map((v: any) => v.content.trim()));
       if (contents.size > 1) {
         contradictions.push({
           key,
           count: variants.length,
-          variants: variants.map(v => ({
+          variants: variants.map((v: any) => ({
             id: v.id, content: v.content, source: v.source,
             confidence: v.confidence, updated_at: v.updated_at,
             verified: v.verified_at !== null,
