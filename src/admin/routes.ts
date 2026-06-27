@@ -319,9 +319,15 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
 
     // Error flash from redirect (e.g. ?error=mind_create_failed)
     const errorParam = (req.query as any).error;
-    const errorFlash = errorParam ? `
+    const errorMsg = errorParam ? (errorParam === 'mind_create_failed'
+      ? (lang === 'de' ? 'Fehler beim Erstellen des Mind. Bitte erneut versuchen.'
+        : lang === 'zh' ? '创建 Mind 失败，请重试。'
+        : lang === 'ja' ? 'Mindの作成に失敗しました。もう一度お試しください。'
+        : 'Failed to create mind. Please try again.')
+      : escapeHtml(errorParam)) : '';
+    const errorFlash = errorMsg ? `
       <div class="card warn" style="margin-bottom:16px" role="alert">
-        <strong>⚠️</strong> ${t(lang, 'dash.error_flash')}
+        <strong>⚠️</strong> ${errorMsg}
       </div>` : '';
 
     // Onboarding nudge for new users with 0 minds
@@ -365,8 +371,8 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
       </div>
       <h2>${t(lang, 'dash.create_mind')}</h2>
       <form method="POST" action="/user/minds/new" style="max-width:500px">
-        <p><label for="a11y-dash.name-label-2">${t(lang, 'dash.name_label')}</label><input id="a11y-dash.name-label-2" type="text" name="name" required></p>
-        <p><label for="a11y-dash.desc-label-2">${t(lang, 'dash.desc_label')}</label><input id="a11y-dash.desc-label-2" type="text" name="description"></p>
+        <p><label for="a11y-dash.name-label-2">${t(lang, 'dash.name_label')}</label><input id="a11y-dash.name-label-2" type="text" name="name" required maxlength="100"></p>
+        <p><label for="a11y-dash.desc-label-2">${t(lang, 'dash.desc_label')}</label><input id="a11y-dash.desc-label-2" type="text" name="description" maxlength="500"></p>
         <button type="submit">${t(lang, 'dash.create_mind')}</button>
       </form>
     `, userId, lang, await buildImpersonationBanner(req), await isAdmin(userId)));
@@ -384,7 +390,8 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
       return reply.redirect(`/user/minds/${mind.id}/key`, 303);
     } catch (e: any) {
       console.error('[/minds/new]', e);
-      return reply.redirect('/user/dashboard?error=mind_create_failed', 303);
+      const msg = e.message?.length < 100 ? e.message : 'mind_create_failed';
+      return reply.redirect(`/user/dashboard?error=${encodeURIComponent(msg)}`, 303);
     }
   });
 

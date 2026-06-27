@@ -344,19 +344,19 @@ export default async function (app: FastifyInstance) {
 </style>
 </head>
 <body>
-<a href="#input-bar" class="sr-only" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0">Skip to chat input</a>
+<a href="#input-bar" class="sr-only" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0">${escapeHtml(t(lang, 'chat.skip_to_input'))}</a>
 <header>
   <div class="brand">🧠 <span>Synapse</span> Chat</div>
   <span class="status-led" id="status-led" role="status" aria-label="Connection status"></span>
   <span class="status-text" id="status-text" aria-live="polite">${escapeHtml(t(lang, 'chat.last_seen'))}: ${escapeHtml(t(lang, 'chat.never'))}</span>
   <span class="badge" id="unread-badge" aria-live="polite" aria-atomic="true">0</span>
-  <button id="push-btn" aria-label="Enable push notifications">🔔 Push</button>
-  <a href="/user/dashboard">← Dashboard</a>
+  <button id="push-btn" aria-label="${escapeHtml(t(lang, 'chat.push_aria_label'))}">${escapeHtml(t(lang, 'chat.push_button'))}</button>
+  <a href="/user/dashboard">${escapeHtml(t(lang, 'chat.back_dashboard'))}</a>
 </header>
 <div id="messages" role="log" aria-live="polite" aria-relevant="additions">${history.length === 0 ? `<div class="chat-empty"><h2>${t(lang, 'chat.empty_title')}</h2><p>${t(lang, 'chat.empty_body')}</p><ol><li>${t(lang, 'chat.empty_step1')}</li><li>${t(lang, 'chat.empty_step2')}</li><li>${t(lang, 'chat.empty_step3')}</li></ol></div>` : messagesHtml}<div id="waiting-indicator"><div class="bubble"><span class="spinner"></span><span id="waiting-text">${t(lang, 'chat.waiting')}</span></div></div></div>
 <div id="quote-preview" class="quote-preview"><span id="quote-text"></span><span class="cancel" role="button" tabindex="0" aria-label="Cancel quote" onclick="cancelQuote()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();cancelQuote()}">&#10005;</span></div>
 <div id="input-bar">
-  <input type="file" id="file-input" multiple>
+  <input type="file" id="file-input" multiple accept="image/*,video/*,audio/*,.pdf,.txt,.json,.csv,.md,.doc,.docx,.xls,.xlsx,.svg,.png,.jpg,.jpeg,.gif,.webp">
   <button id="attach-btn" title="Attach file" aria-label="Attach file">📎</button>
   <label for="msg-input" class="sr-only" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0">${escapeHtml(t(lang, 'chat.placeholder'))}</label>
   <textarea id="msg-input" rows="1" placeholder="${escapeHtml(t(lang, 'chat.placeholder'))}" aria-label="${escapeHtml(t(lang, 'chat.placeholder'))}" autofocus></textarea>
@@ -388,7 +388,7 @@ export default async function (app: FastifyInstance) {
   const WAITING_HINT = ${JSON.stringify(t(lang, 'chat.waiting_hint'))};
   const TIMEOUT_TEXT = ${JSON.stringify(t(lang, 'chat.timeout').replace(/<[^>]+>/g, ''))};
   const _ERR_SEND = ${JSON.stringify(t(lang, 'chat.err_send') || 'Error sending message')};
-  const _FILE_UPLOAD_LABEL = ${JSON.stringify(t(lang, 'chat.file_upload_label') || 'File Upload')};
+  const _FILE_UPLOAD_LABEL = ${JSON.stringify(t(lang, 'chat.file_upload_label') || t(lang, 'chat.file_upload') || 'File Upload')};
   const _FILE_TOO_LARGE = ${JSON.stringify(t(lang, 'chat.file_too_large') || 'File too large (max 10MB):')};
   const _YOU_TEXT = ${JSON.stringify(t(lang, 'chat.you_text'))};
   const _AI_TEXT = ${JSON.stringify(t(lang, 'chat.ai_text'))};
@@ -703,11 +703,11 @@ export default async function (app: FastifyInstance) {
     var btn = document.getElementById('push-btn');
     if (!btn) return;
     if (pushSubscribed) {
-      btn.textContent = '🔔 Push ✓';
+      btn.textContent = t(lang, 'chat.push_button_active');
       btn.style.color = '#4ade80';
       btn.style.borderColor = '#4ade80';
     } else {
-      btn.textContent = '🔔 Push';
+      btn.textContent = t(lang, 'chat.push_button');
       btn.style.color = '';
       btn.style.borderColor = '';
     }
@@ -875,6 +875,15 @@ export default async function (app: FastifyInstance) {
       return reply.code(400).send({ error: 'no_files' });
     }
 
+    // A4-5: MIME type allowlist — reject dangerous file types
+    const ALLOWED_MIME_PREFIXES = ['image/', 'video/', 'audio/', 'text/', 'application/pdf', 'application/json', 'application/csv', 'application/msword', 'application/vnd.openxmlformats', 'application/vnd.ms-excel'];
+    for (const f of files) {
+      if (!ALLOWED_MIME_PREFIXES.some(p => (f.mimetype || '').startsWith(p))) {
+        for (const ff of files) await import('fs').then(fs => fs.promises.unlink(ff.filepath).catch(() => {}));
+        return reply.code(415).send({ error: 'unsupported_file_type', filename: f.filename, mime: f.mimetype });
+      }
+    }
+
     const fs = await import('fs');
     // Get actual file sizes via fs.stat (saveRequestFiles doesn't return size reliably)
     const filesWithSize: any[] = [];
@@ -963,7 +972,7 @@ export default async function (app: FastifyInstance) {
     if (!file) return reply.code(404).send({ error: 'not_found' });
 
     reply.header('Content-Type', file.mime_type);
-    const safeName = (file.filename || 'download').replace(/[\r\n"]/g, '');
+    const safeName = (file.filename || 'download').replace(/[\r\n"\\]/g, '');
     reply.header('Content-Disposition', `attachment; filename="${safeName}"`);
     return reply.send(file.file_data);
   });

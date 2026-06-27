@@ -863,11 +863,12 @@ export async function recallAsPrompt(mindId: string, mindName: string): Promise<
 
   // Trust indicators shown inline next to each memory.
   // ✓ = human-verified (ground truth)
-  // ~ = agent-inferred (lower confidence, treat with healthy skepticism)
+  // ~ = agent-inferred (no explicit confidence OR low confidence)
   // (no marker) = user/tool/system source, high default confidence
   function trustMarker(m: any): string {
     if (m.verified_at) return ' ✓';   // human-confirmed
-    if (m.source === 'agent' && (m.confidence ?? 1) < 0.8) return ' ~';  // inferred, low confidence
+    // Agent memories without explicit confidence or with low confidence get ~
+    if (m.source === 'agent' && (m.confidence == null || m.confidence < 0.8)) return ' ~';
     return '';
   }
 

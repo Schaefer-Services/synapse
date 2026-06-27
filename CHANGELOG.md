@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — Cycle A (4th pass) — Iteration 1 (User-Journey: Onboarding, 2026-06-27)
+
+- **Fixed** Duplicate-email registration caused confusing 3-hop redirect (register→dashboard→login→auth) with no user feedback — client now checks for token in response before redirecting (A4-1)
+- **Fixed** Registration client discarded server validation error details (fieldErrors) — now shows the first specific error message (A4-2)
+- **Fixed** Mind creation form missing maxlength attributes (name=100, description=500) — silent data loss on long input (A4-3)
+- **Fixed** Dashboard error flash always showed generic message regardless of error type — now passes specific error messages (A4-4)
+- **Fixed** Chat file upload had no MIME type restrictions on client or server — added accept attribute and server-side allowlist (A4-5)
+- **Fixed** Chat page had 5 hardcoded English strings not using i18n (push button, back link, sr-only label) (A4-6)
+- **Fixed** Chat referenced non-existent i18n keys — added 7 missing keys (skip_to_input, push_aria_label, push_button, back_dashboard, file_upload_label, file_too_large, push_button_active) to all 20 languages (A4-7)
+- **Fixed** Chat JS template had typo `chat.file_upload)` (trailing paren, wrong key) — now uses `chat.file_upload_label` with `chat.file_upload` fallback (A4-7b)
+- **Fixed** zh (Simplified Chinese) locale had Traditional Chinese text in chat.empty_step3 (A4-8)
+- **Fixed** Trust badge `~` ineffective for default agent memories — agent source without explicit confidence now shows `~` marker (A4-9)
+- **Fixed** Content-Disposition filename sanitization didn't strip backslashes — added to regex (A4-12)
+- **Fixed** `checkQpRateLimitDetailed()` in auth.ts lacked `NODE_ENV=test` bypass — module-level `qpRateLimit` Map accumulated across all test files in single-threaded vitest run, causing 429 rate-limit errors in later test files (memory-api.test.ts) (A4-13)
+
 ### Fixed — Cycle G (3rd pass) — Iteration 1 (Documentation & API Consistency, 2026-06-27)
 
 - **Fixed** README.md referenced non-existent `/verify` path — changed to `/user/verify` (G3-1)

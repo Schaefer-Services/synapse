@@ -57,6 +57,14 @@ function checkQpRateLimit(ip: string): boolean {
  * (analysis point #6) instead of a hidden 429 surprise.
  */
 function checkQpRateLimitDetailed(ip: string): RateLimitInfo {
+  // Disable in test mode to avoid flaky tests.
+  // The qpRateLimit Map is module-level and accumulates across all test
+  // files in a single-threaded vitest run. With a 60 req/min limit and
+  // hundreds of ?key= requests across the full suite, later test files
+  // (e.g. memory-api.test.ts) get rate-limited and fail with 429.
+  if (process.env.NODE_ENV === 'test') {
+    return { allowed: true, remaining: 999999, limit: 999999, resetAt: Date.now() + 60_000 };
+  }
   const now = Date.now();
   const entry = qpRateLimit.get(ip);
   if (!entry || now > entry.resetAt) {
