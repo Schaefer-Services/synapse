@@ -41,6 +41,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **Tests:** 297/297 (8 files, ~20s) — New tests for import ownership check, export offset, cron JSON.parse, graph edge cap
 
+### Fixed — Cycle B (2nd pass) — Iteration 2 (Power-User Journey, 2026-06-27)
+
+**Fixed — `src/routes/import.ts` (MEDIUM):**
+- **B-11 (IMP-03)**: Added client-side 10MB file size check before FileReader reads the entire file into memory. Previously only validated server-side via Zod after the full payload was already parsed.
+
+**Fixed — `src/routes/memory.ts` (MEDIUM):**
+- **B-12 (EXP-02)**: Sanitized mind name in CSV/JSON export `Content-Disposition` filename. Strips non-alphanumeric characters and truncates to 50 chars to prevent header injection via crafted mind names.
+
+**Fixed — `src/routes/sharing.ts` (LOW):**
+- **B-13 (SHR-03)**: Replaced `require('node:crypto').randomUUID()` (CJS) with ES import `import { randomUUID } from 'node:crypto'` for consistency.
+
+**Fixed — `src/routes/tools.ts` (MEDIUM):**
+- **B-14 (CRN-01)**: Added header validation for cron jobs. Blocks dangerous headers (`Host`, `Authorization`, `Cookie`, `Connection`, `Content-Length`) that could be used for request smuggling or credential injection when cron jobs call the Synapse API.
+- **B-16 (VAR-01)**: GET `/var/set` endpoint (LLM convenience) now validates `var_key` (1-200 chars) and `value` (≤50,000 chars) matching POST `/var` VarSchema. Previously accepted unlimited sizes.
+
+**Fixed — `src/routes/computers.ts` (MEDIUM):**
+- **B-15 (CMP-05)**: Applied the existing IP-based rate limit (5 req/min) to the direct email+password computer registration path. Previously only code-based registration was rate-limited.
+
+**Fixed — `src/routes/webhooks.ts` (LOW):**
+- **B-17 (WHB-01)**: Added `console.warn` logging when pending webhook calls are evicted due to backpressure (max 5000). Previously eviction was silent.
+
+**Tests:** 297/297 (8 files, ~20s)
+
 ### Fixed — Route Refactor Cleanup (stale redirects, 2026-06-27)
 
 The maintainer's route refactoring (commit `6f2106d`) moved user routes to `/user/*` but left 11 stale redirects pointing to the old `/dashboard` and `/login` paths. These caused 404 errors in production for: admin non-auth redirect, admin disabled-user redirect, chat auth redirect, import auth redirect, impersonation exit, and the auth guard public-page allowlist.

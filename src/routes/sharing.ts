@@ -18,6 +18,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { pool } from '../db/index.js';
 import { requireUser } from '../lib/auth.js';
+import { randomUUID } from 'node:crypto';
 
 // === Schema ===
 // (The mind_shares table is created by schema-postgres.sql on startup, so
@@ -83,7 +84,7 @@ export default async function sharingRoutes(app: FastifyInstance) {
 
     // Upsert share
     const now = Math.floor(Date.now() / 1000);
-    const shareId = require('node:crypto').randomUUID();
+    const shareId = randomUUID();
     try {
       await pool.query(
         'INSERT INTO mind_shares (id, mind_id, shared_with_user_id, acl, shared_by, created_at) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT(mind_id, shared_with_user_id) DO UPDATE SET acl = EXCLUDED.acl',

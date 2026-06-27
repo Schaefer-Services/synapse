@@ -121,6 +121,7 @@ export async function notifyWebhooks(mindId: string, event: WebhookEvent, data: 
       if (!eventMatches(event, hook.events)) continue;
       // Evict oldest calls if cap is reached (backpressure for bulk operations)
       if (pendingCalls.length >= MAX_PENDING_CALLS) {
+        console.warn('[webhooks] pending call evicted due to backpressure (max pending: 5000)');
         pendingCalls.shift();
       }
       pendingCalls.push({

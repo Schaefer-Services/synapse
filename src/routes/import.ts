@@ -511,6 +511,10 @@ export default async function (app: FastifyInstance) {
   fileInput.addEventListener('change', function(e) {
     var file = e.target.files[0];
     if (!file) return;
+    if (file.size > 10 * 1024 * 1024) {
+      alert(${JSON.stringify(impT(lang, 'file_too_large'))});
+      return;
+    }
     var reader = new FileReader();
     reader.onload = function(ev) {
       contentEl.value = ev.target.result;

@@ -962,7 +962,8 @@ export default async function (app: FastifyInstance) {
           r.created_at, r.updated_at, r.expires_at || ''
         ].map(escape).join(','));
       }
-      reply.header('Content-Disposition', `attachment; filename="synapse-${mindName}-${new Date().toISOString().slice(0, 10)}.csv"`);
+      const safeName = (mindName || 'mind').replace(/[^a-zA-Z0-9_\-.]/g, '_').substring(0, 50);
+      reply.header('Content-Disposition', `attachment; filename="${safeName}.csv"`);
       return reply.type('text/csv').send(lines.join('\n'));
     }
 

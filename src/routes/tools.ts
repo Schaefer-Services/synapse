@@ -210,6 +210,14 @@ export default async function (app: FastifyInstance) {
       });
     }
 
+    // Block dangerous headers in cron jobs
+    const BLOCKED_HEADERS = new Set(['host', 'authorization', 'cookie', 'connection', 'content-length']);
+    for (const key of Object.keys(parsed.data.headers || {})) {
+      if (BLOCKED_HEADERS.has(key.toLowerCase())) {
+        return reply.code(400).send({ error: `Header "${key}" is not allowed in cron jobs` });
+      }
+    }
+
     const id = randomUUID();
     const now = Math.floor(Date.now() / 1000);
     let nextRun: number;
@@ -391,6 +399,14 @@ export default async function (app: FastifyInstance) {
       return reply.code(400).send({ error: 'invalid_schedule', message: e.message });
     }
 
+    // Block dangerous headers in cron jobs
+    const BLOCKED_HEADERS = new Set(['host', 'authorization', 'cookie', 'connection', 'content-length']);
+    for (const key of Object.keys(parsed.data.headers || {})) {
+      if (BLOCKED_HEADERS.has(key.toLowerCase())) {
+        return reply.code(400).send({ error: `Header "${key}" is not allowed in cron jobs` });
+      }
+    }
+
     const id = randomUUID();
     await pool.query(`INSERT INTO cron_jobs (id, mind_id, name, schedule, endpoint, method, headers, body, next_run, created_at)
                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
@@ -447,6 +463,15 @@ export default async function (app: FastifyInstance) {
         error: 'missing_params',
         message: 'Use ?var_key=my+key&value=my+value (var_key required, value optional)',
       });
+    }
+
+    const varKey = String(query.var_key || '');
+    const varValue = String(query.value || '');
+    if (varKey.length > 200 || varKey.length === 0) {
+      return reply.code(400).send({ error: 'var_key must be 1-200 characters' });
+    }
+    if (varValue.length > 50000) {
+      return reply.code(400).send({ error: 'value must be at most 50000 characters' });
     }
 
     const now = Math.floor(Date.now() / 1000);
