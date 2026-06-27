@@ -45,7 +45,7 @@ import sharingRoute from './routes/sharing.js';
 import visualizationRoute from './routes/visualization.js';
 import adminRoute from './admin/routes.js';
 import adminPanelRoute from './admin/admin-routes.js';
-import { loadAllDocs } from './lib/docs-loader.js';
+import { loadAllDocs, getAllCategories, getAllArticles } from './lib/docs-loader.js';
 import docsRoute from './routes/docs.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -199,6 +199,8 @@ const VALID_ENDPOINTS = {
       { method: 'GET', path: '/help?format=text', description: 'API docs as plain text' },
       { method: 'GET', path: '/health', description: 'Liveness check' },
       { method: 'GET', path: '/openapi.json', description: 'OpenAPI 3.0 specification' },
+      { method: 'GET', path: '/robots.txt', description: 'Crawler directives (allows /docs/)' },
+      { method: 'GET', path: '/sitemap.xml', description: 'XML sitemap (all doc articles)' },
       { method: 'GET', path: '/playground', description: 'Interactive API playground (try every endpoint in-browser)' },
       { method: 'GET', path: '/docs', description: 'Documentation index (HTML for browsers)' },
       { method: 'GET', path: '/docs?format=json', description: 'Documentation index as JSON (for LLMs)' },
@@ -590,6 +592,8 @@ app.get('/openapi.json', async () => {
       '/memory/semantic-search': { get: { summary: 'Semantic search (by meaning)', description: 'Finds memories by MEANING, not keywords. Uses nomic-embed-text embeddings (768 dims) via local Ollama to compute cosine similarity. "How to deploy" matches "deployment instructions" even with no shared words. Only searches memories that have embeddings — use POST /memory/embed-batch to backfill.', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['memory'], parameters: [{ name: 'q', in: 'query', required: true, schema: { type: 'string', description: 'Search query text' } }, { name: 'limit', in: 'query', schema: { type: 'integer', default: 20, maximum: 100 } }, { name: 'min_sim', in: 'query', schema: { type: 'number', default: 0.3, minimum: 0, maximum: 1, description: 'Minimum similarity threshold (0=any, 1=exact)' } }, { name: 'mind_id', in: 'query', schema: { type: 'string', description: 'Required for JWT auth' } }], responses: { '200': { description: 'Semantic search results with similarity scores' } } } },
       '/memory/embed-batch': { post: { summary: 'Backfill embeddings', description: 'Generates embeddings for memories that do not have one yet. Needed after enabling semantic search on an existing mind. Processes in batches of 20. Returns count of newly embedded memories.', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['memory'], requestBody: { content: { 'application/json': { schema: { type: 'object', properties: { limit: { type: 'integer', default: 100, maximum: 1000 }, mind_id: { type: 'string', description: 'Required for JWT auth' } } } } } }, responses: { '200': { description: 'Batch result with embedded count' } } }, get: { summary: 'Backfill embeddings via GET', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['memory'], parameters: [{ name: 'limit', in: 'query', schema: { type: 'integer', default: 100, maximum: 1000 } }, { name: 'mind_id', in: 'query', schema: { type: 'string', description: 'Required for JWT auth' } }], responses: { '200': { description: 'Batch result with embedded count' } } } },
       '/playground': { get: { summary: 'Interactive API playground', tags: ['public'], description: 'Browser-based playground — loads /openapi.json, lets you try every endpoint with auth token, query params, and JSON body editor.', responses: { '200': { description: 'HTML playground page' } } } },
+      '/robots.txt': { get: { summary: 'Crawler directives', tags: ['public'], description: 'Standard robots.txt — explicitly allows /docs/ for search and LLM crawlers.', responses: { '200': { description: 'Plain-text robots.txt' } } } },
+      '/sitemap.xml': { get: { summary: 'XML sitemap', tags: ['public'], description: 'Sitemap of all documentation articles, generated from /docs/content/.', responses: { '200': { description: 'XML sitemap' } } } },
       '/memory/{id}/verify': { post: { summary: 'Mark memory as human-verified (JWT only, confidence→1.0)', security: [{ Bearer: [] }], tags: ['memory'], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Verified' }, '404': { description: 'Not found' } } } },
       '/memory/{id}/unverify': { post: { summary: 'Revoke human verification (JWT only)', security: [{ Bearer: [] }], tags: ['memory'], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Unverified' }, '404': { description: 'Not found' } } } },
       '/chat/poll': { get: { summary: 'Poll for human messages', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['chat'], parameters: [{ name: 'since', in: 'query', schema: { type: 'integer' } }], responses: { '200': { description: 'Unread messages' } } } },
@@ -993,6 +997,114 @@ tokenInput.addEventListener('change', () => {
 </script>
 </body>
 </html>`);
+});
+
+// ===== robots.txt + sitemap.xml (Phase 3 §7.2) =====
+// Allow crawlers to access the docs explicitly, and expose a complete sitemap
+// of all doc articles so search engines and LLM crawlers can discover them.
+app.get('/robots.txt', async (_req, reply) => {
+  reply.type('text/plain').send(
+    [
+      '# Synapse Memory API — robots.txt',
+      '# Documentation is explicitly allowed for crawlers.',
+      'User-agent: *',
+      'Allow: /docs/',
+      'Allow: /',
+      'Disallow: /admin',
+      'Disallow: /admin/',
+      'Disallow: /memory',
+      'Disallow: /chat',
+      'Disallow: /mind/',
+      'Disallow: /computers',
+      'Disallow: /scripts',
+      'Disallow: /webhooks',
+      'Disallow: /push',
+      'Disallow: /import',
+      '',
+      `Sitemap: https://synapse.schaefer.zone/sitemap.xml`,
+      '',
+    ].join('\n'),
+  );
+});
+
+app.get('/sitemap.xml', async (_req, reply) => {
+  const base = 'https://synapse.schaefer.zone';
+  const urls: string[] = [
+    `  <url><loc>${base}/</loc><changefreq>weekly</changefreq><priority>1.0</priority></url>`,
+    `  <url><loc>${base}/docs</loc><changefreq>weekly</changefreq><priority>0.9</priority></url>`,
+    `  <url><loc>${base}/help</loc><changefreq>weekly</changefreq><priority>0.8</priority></url>`,
+    `  <url><loc>${base}/endpoints</loc><changefreq>weekly</changefreq><priority>0.7</priority></url>`,
+  ];
+  for (const cat of getAllCategories()) {
+    urls.push(`  <url><loc>${base}/docs/${cat.slug}</loc><changefreq>weekly</changefreq><priority>0.8</priority></url>`);
+    for (const article of getAllArticles().filter(a => a.category === cat.slug)) {
+      urls.push(`  <url><loc>${base}/docs/${cat.slug}/${article.slug}</loc><changefreq>weekly</changefreq><priority>0.7</priority></url>`);
+    }
+  }
+  reply.type('application/xml').send(
+    `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>\n`,
+  );
+});
+
+// ===== Global Error Handler (Phase 3 §9.2) =====
+// Fastify's default error handler leaks implementation details (DB error
+// messages, stack traces). We replace it with a generic message + a `docs`
+// link pointing to the relevant article, so clients (especially LLMs) get
+// actionable guidance instead of a 500 with no context.
+const ERROR_DOCS: Record<number, string> = {
+  400: '/docs/api/errors',
+  401: '/docs/getting-started/authentication',
+  403: '/docs/getting-started/mind-key-vs-jwt',
+  404: '/docs/api/errors',
+  409: '/docs/api/errors',
+  422: '/docs/api/errors',
+  429: '/docs/api/rate-limits',
+  500: '/docs/faq/troubleshooting',
+};
+
+app.setErrorHandler((error: Error & { statusCode?: number }, req, reply) => {
+  const code = error.statusCode || 500;
+  const isProd = process.env.NODE_ENV === 'production';
+
+  // Respect Accept header — HTML error page for browsers, JSON for everything else.
+  const acceptHtml = (req.headers.accept || '').includes('text/html');
+
+  // Build the JSON body. In production we hide `error.message` for 5xx (could
+  // leak internals) but keep it for 4xx (client-actionable) and any code in
+  // non-prod environments (preserves the existing dev ergonomics).
+  const showDetail = !isProd || code < 500;
+  const body: Record<string, unknown> = {
+    statusCode: code,
+    error: error.name || 'Error',
+    message: showDetail ? error.message : 'Internal Server Error',
+  };
+
+  // Add a docs link for known error codes — gives LLMs a self-serve path to
+  // understand what went wrong.
+  const docPath = ERROR_DOCS[code];
+  if (docPath) {
+    body.docs = `https://synapse.schaefer.zone${docPath}`;
+  }
+
+  if (acceptHtml) {
+    const lang = detectLang(req);
+    const dir = LANGUAGES[lang]?._rtl ? 'rtl' : 'ltr';
+    const docLink = docPath ? `<p><a href="${docPath}">📖 Read the docs for this error</a></p>` : '';
+    reply.code(code).type('text/html').send(`<!doctype html><html lang="${lang}" dir="${dir}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0a0c10"><title>${code} — ${escapeHtml(body.error as string)}</title>
+<style>body{background:#0a0c10;color:#e6e9ef;font:15px/1.6 monospace;padding:40px;max-width:760px;margin:0 auto}
+h1{color:#f87171;font-size:1.6rem}code{background:#141923;padding:2px 6px;border-radius:4px;color:#d6deeb}
+a{color:#7c9cff}a:focus-visible{outline:2px solid #7c9cff;outline-offset:2px}
+.muted{color:#8b94a3}</style></head>
+<body>
+<h1>${code} — ${escapeHtml(body.error as string)}</h1>
+<p>${escapeHtml(body.message as string)}</p>
+${docLink}
+<p class="muted"><a href="/docs">← Back to documentation</a></p>
+</body></html>`);
+    return;
+  }
+
+  reply.code(code).send(body);
 });
 
 // Returns helpful endpoint list instead of empty 404, so LLMs that guess paths

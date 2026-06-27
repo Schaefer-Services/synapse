@@ -5,6 +5,21 @@ All notable changes to the Synapse project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.1] - 2026-06-27
+
+### Added — Phase 3 of the Synapse Documentation Plan
+
+- **Added** `app.setErrorHandler(...)` in `src/server.ts` — replaces Fastify's default error handler with one that:
+  - Returns a `docs` link in JSON error responses for known HTTP status codes (400, 401, 403, 404, 409, 422, 429, 500), pointing to the relevant article under `/docs/*`. LLMs that hit an error can now self-serve the explanation instead of guessing.
+  - Hides `error.message` for 5xx in production (could leak DB internals) but keeps it for 4xx (client-actionable) and in non-prod environments (preserves dev ergonomics).
+  - Renders a minimal HTML error page for browser requests (Accept: text/html), with a link to the relevant docs article.
+- **Added** `GET /robots.txt` — explicitly allows `/docs/` for crawlers, disallows admin and API write paths, and points to the sitemap.
+- **Added** `GET /sitemap.xml` — generates an XML sitemap dynamically from the in-memory docs cache. Includes the root, `/docs`, `/help`, `/endpoints`, every category page, and every article page.
+- **Added** `/robots.txt` and `/sitemap.xml` to the `/endpoints` machine-readable list and to the OpenAPI 3.0 spec (`/openapi.json`).
+- **Added** `getAllCategories` / `getAllArticles` import to `src/server.ts` from `./lib/docs-loader.js` — needed for the dynamic sitemap generation.
+
+This completes Phase 3 §7.2 (robots.txt + sitemap) and §9.2 (error handler with docs links) of the Synapse Documentation Plan. Together with the previously completed Phase 1 (docs-loader, docs route, server integration) and Phase 2 (41 markdown content files), the documentation system is now fully implemented.
+
 ## [Unreleased]
 
 ### Fixed — Cycle G (4th pass) — Pre-Clearance (Resume-Stack G3-4 remainder, 2026-06-27)
