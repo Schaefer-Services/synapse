@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — Cycle G (4th pass) — Pre-Clearance (Resume-Stack G3-4 remainder, 2026-06-27)
+
+- **Fixed** OpenAPI `ComputerCommand.result` sub-schema lacked `required: ['ok']` and `properties` — result object now properly declares `ok: boolean` as mandatory with `additionalProperties: true` (G3-4 remainder)
+
+### Fixed — Cycle G (4th pass) — Iteration 1 (Documentation & API Consistency, 2026-06-27)
+
+- **Fixed** Help page `/chat/status` auth described as "Mind Key" — actual uses `requireMindOrUser` (Mind Key OR JWT) in all 3 representations (G4-1)
+- **Fixed** Help page `/computers/register` body field documented as `install_code` — actual field name is `code` in all 3 representations (G4-2)
+- **Fixed** Help page `/computers/me/poll` `?wait=` max described as 60 — actual cap is 30 seconds in all 3 representations (G4-3)
+- **Fixed** Help page `/chat/poll` `?since=ID` query parameter undocumented in all 3 representations (G4-4)
+- **Fixed** Help page `/chat/poll` "auto-marks as read" mentioned in HTML but missing from TEXT and JSON (G4-5)
+- **Fixed** Help page `/memory/contradictions` `?within=seconds` parameter missing from HTML representation (G4-6)
+- **Fixed** Help page `/memory/audit` TEXT representation missing auth type and `?mind_id=` parameter (G4-7)
+- **Fixed** Help page `/memory/recall` description inconsistent across 3 representations — standardized to include "sorted by priority, includes trust badges ✓/~" (G4-8)
+- **Fixed** Help page `GET /chat/reply` missing from HTML main chat table and TEXT chat section (G4-9)
+- **Fixed** Help page `GET /support` endpoint undocumented in all 3 representations (G4-10)
+- **Fixed** Help page `GET /memory/embed-batch` GET variant missing from TEXT memory endpoints (G4-11)
+- **Fixed** Help page `DELETE /minds/:id` description missing "+ memories" in TEXT and JSON (G4-12)
+- **Fixed** Help page `GET /memory` description said "List" in TEXT/JSON but "List memories" in HTML — standardized (G4-13)
+
 ### Fixed — Cycle A (4th pass) — Iteration 1 (User-Journey: Onboarding, 2026-06-27)
 
 - **Fixed** Duplicate-email registration caused confusing 3-hop redirect (register→dashboard→login→auth) with no user feedback — client now checks for token in response before redirecting (A4-1)

@@ -549,7 +549,7 @@ app.get('/openapi.json', async () => {
             type: { type: 'string', enum: ['screenshot', 'shell'] },
             payload: { type: 'object', description: 'Command payload (parsed JSON)' },
             status: { type: 'string', enum: ['pending', 'running', 'done', 'error'], description: 'pending=queued, running=dispatched to agent, done=ok:true, error=ok:false' },
-            result: { type: 'object', nullable: true, description: 'Result posted by agent via POST /computers/me/commands/{cid}/result. Always contains ok:boolean plus additional fields.' },
+            result: { type: 'object', nullable: true, required: ['ok'], properties: { ok: { type: 'boolean', description: 'true=command succeeded, false=command failed' } }, additionalProperties: true, description: 'Result posted by agent via POST /computers/me/commands/{cid}/result. Always contains ok:boolean plus additional fields.' },
             created_at: { type: 'integer', description: 'Unix epoch seconds' },
             dispatched_at: { type: 'integer', nullable: true, description: 'Unix epoch seconds' },
             completed_at: { type: 'integer', nullable: true, description: 'Unix epoch seconds' },
