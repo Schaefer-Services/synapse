@@ -338,6 +338,12 @@ Use <code>dry_run: true</code> to preview without storing.</p>
   <tr><td><span class="method GET">GET</span></td><td><code>/openapi.json</code></td><td>OpenAPI 3.0 specification</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/playground</code></td><td>Interactive API playground (try every endpoint in-browser)</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/support</code></td><td>Support / contact form</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/robots.txt</code></td><td>Crawler directives (allows /docs/)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/sitemap.xml</code></td><td>XML sitemap (all doc articles)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/docs</code></td><td>Documentation index (HTML, ?format=json, ?format=text&scope=all)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/docs/search?q=QUERY</code></td><td>Search articles (?format=json for JSON)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/docs/:category</code></td><td>Category page (HTML or ?format=json)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/docs/:category/:slug</code></td><td>Article (HTML, ?format=text, ?format=json, ?format=llm)</td></tr>
 </table>
 
 <h2>Memory Categories</h2>
@@ -561,7 +567,14 @@ Script Store (curl | bash ready, Mind Key or JWT):
 - GET /help?format=json - JSON
 - GET /health - Liveness
 - GET /openapi.json - OpenAPI 3.0 specification
+- GET /playground - Interactive API playground (try every endpoint in-browser)
 - GET /support - Support / contact form
+- GET /robots.txt - Crawler directives (allows /docs/)
+- GET /sitemap.xml - XML sitemap (all doc articles)
+- GET /docs - Documentation index (HTML, ?format=json, ?format=text&scope=all)
+- GET /docs/search?q=QUERY - Search articles (?format=json for JSON)
+- GET /docs/:category - Category page (HTML or ?format=json)
+- GET /docs/:category/:slug - Article (HTML, ?format=text, ?format=json, ?format=llm)
 
 ## Limited HTTP Tools (DeepSeek etc.)
 If your tool can only open URLs (no custom headers, no POST/PUT/DELETE):
@@ -846,7 +859,13 @@ const HELP_JSON = {
       { method: 'GET', path: '/health', description: 'Liveness check' },
       { method: 'GET', path: '/openapi.json', description: 'OpenAPI 3.0 specification' },
       { method: 'GET', path: '/playground', description: 'Interactive API playground' },
-      { method: 'GET', path: '/support', description: 'Support / contact form' }
+      { method: 'GET', path: '/support', description: 'Support / contact form' },
+      { method: 'GET', path: '/robots.txt', description: 'Crawler directives (allows /docs/)' },
+      { method: 'GET', path: '/sitemap.xml', description: 'XML sitemap (all doc articles)' },
+      { method: 'GET', path: '/docs', description: 'Documentation index (HTML, ?format=json, ?format=text&scope=all)' },
+      { method: 'GET', path: '/docs/search?q=QUERY', description: 'Search articles (?format=json for JSON)' },
+      { method: 'GET', path: '/docs/:category', description: 'Category page (HTML or ?format=json)' },
+      { method: 'GET', path: '/docs/:category/:slug', description: 'Article (HTML, ?format=text, ?format=json, ?format=llm)' }
     ]
   },
   webhook_events: [

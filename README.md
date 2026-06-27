@@ -18,7 +18,7 @@ LLM dient. Neben dem simplen Store-/Recall-/Search-Workflow unterstützt die API
 Kategorien, Tags, Prioritäten, Vertrauenswerte (`source`, `confidence`,
 `verification`), Volltextsuche, inkrementelle Syncs, Webhooks, Cron-Skripte,
 Computer-Fernsteuerung sowie eine vollständige Admin-Oberfläche. Die aktuelle
-Version (`1.5.0`) läuft produktiv unter `https://synapse.schaefer.zone` und wird
+Version (`1.5.1`) läuft produktiv unter `https://synapse.schaefer.zone` und wird
 via Docker Swarm ausgerollt.
 
 ## Features

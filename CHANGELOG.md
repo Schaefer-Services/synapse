@@ -22,6 +22,15 @@ This completes Phase 3 §7.2 (robots.txt + sitemap) and §9.2 (error handler wit
 
 ## [Unreleased]
 
+### Fixed — Cycle G (4th pass) — Iteration 2 (Documentation & API Consistency, 2026-06-28)
+
+- **Fixed** Version mismatch: `package.json` and CHANGELOG say 1.5.1, but `/endpoints` version, OpenAPI `info.version`, and README version string still said 1.5.0 — all 3 updated to 1.5.1 (G6-1)
+- **Fixed** 7 `/docs` endpoints completely missing from help.ts (all 3 representations: HTML, TEXT, JSON) — added `/docs`, `/docs?format=json`, `/docs?format=text&scope=all`, `/docs/search?q=QUERY`, `/docs/:category`, `/docs/:category/:slug` to the public endpoints section (G6-2)
+- **Fixed** 7 `/docs` endpoints missing from OpenAPI spec — added paths with parameters, descriptions, and response schemas (G6-3)
+- **Fixed** `/robots.txt` and `/sitemap.xml` missing from help.ts (all 3 representations) — added to public endpoints section (G6-4)
+- **Fixed** `/status` (307 redirect to /health) missing from OpenAPI spec — added path entry (G6-5)
+- **Fixed** `/support` endpoint missing from OpenAPI spec — added path entry (G6-6)
+
 ### Fixed — Cycle G (4th pass) — Iteration 1 (Documentation & API Consistency, 2026-06-27)
 
 - **Fixed** G4-1 regression: JSON representation `/chat/status` auth still said "Mind Key" — changed to "Mind Key or JWT" (G5-1)
