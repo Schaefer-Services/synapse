@@ -27,7 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Fixed** README.md referenced non-existent `/verify` path — changed to `/user/verify` (G3-1)
 - **Fixed** Help HTML Cron example used `interval_sec` field (does not exist) — changed to `schedule` (G3-2)
 - **Fixed** Help page (HTML+text+JSON) described computer command result body as `{output, exit_code?, error?}` — actual API expects `{ok: boolean, ...}` (G3-3)
-- **Fixed** OpenAPI `ComputerCommandResult` schema had `required: ['output']` — changed to `{ok: boolean}` matching actual `postCommandResult()` behavior (G3-4)
+- **Fixed** OpenAPI `ComputerCommand` schema had wrong status enum (`completed`/`failed` → actual: `done`/`error`), `result` typed as `string` (actual: JSON object with `ok:boolean`), phantom `error`/`exit_code` fields (not DB columns), missing `user_id`/`dispatched_at` fields (G3-4)
 - **Fixed** OpenAPI `Memory.confidence` had misleading `default: 1.0` — removed default, added description explaining source-derived defaults (G3-5)
 - **Added** missing `POST /logout` to README endpoint table (G3-6)
 - **Added** missing `/status` endpoint (307 redirect to /health) to Help page (G3-7)

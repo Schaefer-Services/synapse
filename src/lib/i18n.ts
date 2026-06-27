@@ -1369,7 +1369,7 @@ const zh: Dict = {
   'chat.empty_body': '你在这里发送的消息会被你的 AI 在下次会话时取走（它轮询 <code>/chat/poll</code>）。这不是实时聊天——把它想象成你和你 AI 之间的留言板。',
   'chat.empty_step1': '1. 在下方发送一条消息 ↓',
   'chat.empty_step2': '2. 你的 AI 下次运行时读取它',
-  'chat.empty_step3': '3. AI 會回覆——回覆會顯示在這裡',
+  'chat.empty_step3': '3. AI 会回复——回复会显示在这里',
   'chat.waiting': '等待 AI…',
   'chat.waiting_hint': '你的消息已发送。AI 会在下次会话时回复。',
   'chat.timeout': '还没有 AI 回复——这是正常的。确保你的 AI 在轮询 <code>/chat/poll</code>。',
