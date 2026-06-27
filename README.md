@@ -99,7 +99,7 @@ Legend: ✓ = human-verified ground truth · ~ = agent-inferred, low confidence
 | POST | `/minds` | JWT | Create Mind → Mind Key |
 | GET | `/minds` | JWT | List Minds |
 | DELETE | `/minds/:id` | JWT | Delete Mind + memories |
-| GET | `/memory` | Mind Key | Recall all memories |
+| GET | `/memory` | Mind Key | List memories (filter by category/tag/limit/offset) |
 | GET | `/memory/recall` | Mind Key | Recall as LLM prompt text |
 | GET | `/memory/search?q=` | Mind Key | Full-text search |
 | GET | `/memory/stats` | Mind Key | Statistics (incl. verified/unverified counts) |

@@ -184,6 +184,7 @@ const VALID_ENDPOINTS = {
   endpoints: {
     public: [
       { method: 'GET', path: '/', description: 'Landing page (READ THIS FIRST)' },
+      { method: 'GET', path: '/status', description: 'Redirects 307 to /health (conventional alias)' },
       { method: 'GET', path: '/endpoints', description: 'This list (machine-readable)' },
       { method: 'GET', path: '/help', description: 'Full API documentation' },
       { method: 'GET', path: '/help?format=json', description: 'API docs as JSON' },
@@ -315,9 +316,7 @@ const VALID_ENDPOINTS = {
       { method: 'GET', path: '/minds/shared', description: 'List all minds shared WITH the current user (JWT)' },
     ],
     computers_user: [
-      { method: 'POST', path: '/computers/install-code', description: 'WebUI form: generate install code + redirect (JWT cookie)' },
       { method: 'POST', path: '/computers/install-code/json', description: 'JSON: generate install code (Mind Key or JWT)' },
-      { method: 'GET', path: '/computers', description: 'WebUI: HTML page listing computers (JWT cookie)' },
       { method: 'GET', path: '/computers/list', description: 'JSON: list your registered computers (Mind Key or JWT)' },
       { method: 'GET', path: '/computers/:id', description: 'Get one computer (Mind Key or JWT)' },
       { method: 'DELETE', path: '/computers/:id', description: 'Delete computer (revokes token, Mind Key or JWT)' },
@@ -344,7 +343,7 @@ const VALID_ENDPOINTS = {
     '/prompt/* (no prompt endpoints exist)', '/config/* (no config endpoints exist)',
     '/api/v1/*, /api/v2/*, /v1/*, /v2/* (no versioned API paths)',
     '/synapse/* (no /synapse prefix)',
-    '/ping, /info (use /health instead — /status redirects 307→/health)',
+    '/ping, /info (use /health instead — /status is a 307 redirect to /health)',
   ],
 };
 
@@ -491,6 +490,34 @@ app.get('/openapi.json', async () => {
             completed_at: { type: 'integer', nullable: true },
           },
         },
+        Computer: {
+          type: 'object',
+          properties: {
+            id: { type: 'string', format: 'uuid' },
+            name: { type: 'string' },
+            hostname: { type: 'string' },
+            os: { type: 'string', nullable: true },
+            arch: { type: 'string', nullable: true },
+            disabled: { type: 'boolean', default: false },
+            last_seen: { type: 'integer', nullable: true, description: 'Unix epoch seconds' },
+            created_at: { type: 'integer' },
+          },
+        },
+        ComputerCommand: {
+          type: 'object',
+          properties: {
+            id: { type: 'string' },
+            computer_id: { type: 'string', format: 'uuid' },
+            type: { type: 'string', enum: ['screenshot', 'shell'] },
+            payload: { type: 'object', nullable: true },
+            status: { type: 'string', enum: ['pending', 'completed', 'failed'] },
+            result: { type: 'string', nullable: true },
+            error: { type: 'string', nullable: true },
+            exit_code: { type: 'integer', nullable: true },
+            created_at: { type: 'integer' },
+            completed_at: { type: 'integer', nullable: true },
+          },
+        },
       },
     },
     paths: {
@@ -597,6 +624,19 @@ app.get('/openapi.json', async () => {
       '/minds/{id}/shares': { get: { summary: 'List all shares for a mind', security: [{ Bearer: [] }], tags: ['minds'], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'List of shares' }, '403': { description: 'Forbidden' } } } },
       '/minds/{id}/shares/{shareId}': { put: { summary: 'Update share ACL', security: [{ Bearer: [] }], tags: ['minds'], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { name: 'shareId', in: 'path', required: true, schema: { type: 'string' } }], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['acl'], properties: { acl: { type: 'string', enum: ['read', 'write', 'admin'] } } } } } }, responses: { '200': { description: 'Share updated' }, '404': { description: 'Not found' } } }, delete: { summary: 'Revoke a share', security: [{ Bearer: [] }], tags: ['minds'], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { name: 'shareId', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Share revoked' }, '404': { description: 'Not found' } } } },
       '/minds/shared': { get: { summary: 'List all minds shared WITH the current user', security: [{ Bearer: [] }], tags: ['minds'], responses: { '200': { description: 'List of shared minds' } } } },
+      // === Computers (v1.4.0) ===
+      '/computers/install-code/json': { post: { summary: 'Generate install code (JSON)', security: [{ Bearer: [] }], tags: ['computers'], requestBody: { content: { 'application/json': { schema: { type: 'object', properties: { computer_name: { type: 'string' } } } } } }, responses: { '200': { description: 'Install code generated' } } } },
+      '/computers/list': { get: { summary: 'List registered computers', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['computers'], responses: { '200': { description: 'List of computers' } } } },
+      '/computers/{id}': { get: { summary: 'Get one computer', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['computers'], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Computer info', content: { 'application/json': { schema: { $ref: '#/components/schemas/Computer' } } } }, '404': { description: 'Not found' } } }, delete: { summary: 'Delete computer (revokes token)', security: [{ Bearer: [] }], tags: ['computers'], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Deleted' }, '404': { description: 'Not found' } } } },
+      '/computers/{id}/delete': { get: { summary: 'Delete computer via GET', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['computers'], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Deleted' } } } },
+      '/computers/{id}/disable': { post: { summary: 'Disable computer (revokes token, keeps record)', security: [{ Bearer: [] }], tags: ['computers'], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Disabled' }, '404': { description: 'Not found' } } } },
+      '/computers/{id}/commands': { post: { summary: 'Queue a command', security: [{ Bearer: [] }], tags: ['computers'], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['type'], properties: { type: { type: 'string', enum: ['screenshot', 'shell'] }, payload: { type: 'object' } } } } } }, responses: { '200': { description: 'Command queued', content: { 'application/json': { schema: { $ref: '#/components/schemas/ComputerCommand' } } } } } }, get: { summary: 'List recent commands', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['computers'], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { name: 'limit', in: 'query', schema: { type: 'integer', default: 50 } }], responses: { '200': { description: 'List of commands' } } } },
+      '/computers/{id}/command': { get: { summary: 'Queue command via GET', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['computers'], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { name: 'type', in: 'query', schema: { type: 'string' } }, { name: 'x', in: 'query', schema: { type: 'integer' } }, { name: 'y', in: 'query', schema: { type: 'integer' } }], responses: { '200': { description: 'Command queued' } } } },
+      '/computers/{id}/commands/{cid}': { get: { summary: 'Get command status + result', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['computers'], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { name: 'cid', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Command with result', content: { 'application/json': { schema: { $ref: '#/components/schemas/ComputerCommand' } } } }, '404': { description: 'Not found' } } } },
+      '/computers/{id}/screenshot': { get: { summary: 'One-shot screenshot (queue + wait, 30s timeout)', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['computers'], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Screenshot result (base64 image or URL)' }, '408': { description: 'Timeout' } } } },
+      '/computers/register': { post: { summary: 'Redeem install code to get computer_token', tags: ['computers'], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['install_code'], properties: { install_code: { type: 'string' }, hostname: { type: 'string' }, os: { type: 'string' }, arch: { type: 'string' } } } } } }, responses: { '200': { description: 'Computer registered + token' }, '400': { description: 'Invalid install code' } } } },
+      '/computers/me/poll': { get: { summary: 'Long-poll for commands (agent-facing)', description: 'Computer Token auth via Authorization header', tags: ['computers'], parameters: [{ name: 'wait', in: 'query', schema: { type: 'integer', default: 60, description: 'Max seconds to wait' } }], responses: { '200': { description: 'Pending command or empty array' } } } },
+      '/computers/me/commands/{cid}/result': { post: { summary: 'Post command result (agent-facing)', description: 'Computer Token auth via Authorization header', tags: ['computers'], parameters: [{ name: 'cid', in: 'path', required: true, schema: { type: 'string' } }], requestBody: { content: { 'application/json': { schema: { type: 'object', required: ['output'], properties: { output: { type: 'string' }, exit_code: { type: 'integer' }, error: { type: 'string' } } } } } }, responses: { '200': { description: 'Result recorded' } } },
     },
     tags: [
       { name: 'public', description: 'Public endpoints (no auth)' },
@@ -612,6 +652,7 @@ app.get('/openapi.json', async () => {
       { name: 'push', description: 'Web Push notifications (JWT auth)' },
       { name: 'import', description: 'Chat import to memories (Mind Key or JWT auth)' },
       { name: 'minds', description: 'Mind management + sharing (JWT auth)' },
+      { name: 'computers', description: 'Remote machine control (Mind Key/JWT/Computer Token auth)' },
     ],
   };
 });

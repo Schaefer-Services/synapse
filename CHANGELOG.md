@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed — Cycle G (2nd pass) — Iteration 1 (Documentation & API Consistency, 2026-06-27)
+
+**Changed — `src/routes/help.ts` (HIGH — 3 missing endpoints added to all 3 formats: HTML, JSON, text):**
+- **G2-1 (H-1)**: Added `PUT /mind/task/:id` — Update task (title/description/priority/status/due_at). Was in /endpoints and OpenAPI but missing from /help. LLMs reading /help could not discover task updates.
+- **G2-2 (H-2)**: Added `GET /mind/export` — Full mind export as JSON or CSV. Was in /endpoints and OpenAPI but missing from /help.
+- **G2-3 (H-4)**: Added all 16 Computer endpoints (13 user-facing + 3 agent-facing) to /help in all 3 formats (HTML, JSON, text). Computers section with `computers_user` and `computers_agent` subsections. Entire computers feature was invisible to LLMs reading /help.
+
+**Changed — `src/server.ts` (HIGH — 3 documentation fixes):**
+- **G2-4 (H-3)**: Added all 16 Computer endpoints to OpenAPI spec (`/openapi.json`). New `computers` tag. New `Computer` schema. All user-facing endpoints (list, get, delete, disable, commands, screenshot) and agent-facing endpoints (register, poll, result).
+- **G2-5 (H-5)**: Removed phantom `GET /computers` from VALID_ENDPOINTS. No such route exists — the HTML page is at `/user/computers`, the JSON list is at `/computers/list`.
+- **G2-6 (H-6)**: Moved `/status` out of `non_existent_paths` into `public` endpoints array with "307→/health" description. `/status` exists as a redirect; grouping it with truly non-existent paths like `/ping` was misleading.
+
+**Changed — `README.md` (MEDIUM — 1 fix):**
+- **G2-7 (M-1)**: Fixed `GET /memory` description from "Recall all memories" to "List memories (filter by category/tag/limit/offset)". The recall-as-prompt endpoint is `GET /memory/recall`.
+
+**Fixed — `src/routes/help.ts` (MEDIUM — 1 fix):**
+- **G2-8 (M-2)**: Fixed `POST /cron` description in JSON format from "Create task" to "Create cron job". Cron jobs are scheduled HTTP callbacks, not mind tasks.
+
+**Fixed — `src/server.ts` (MEDIUM — 1 fix):**
+- **G2-9 (M-3)**: Verified OpenAPI `/memory/{id}/verify` and `/memory/{id}/unverify` security was already JWT-only (no QueryKey). No change needed — confirmed correct.
+
 ### Fixed — Cycle F (2nd pass) — Iteration 2 (Tests & Edge-Cases, 2026-06-27)
 
 **Fixed — `src/db/index.ts` (HIGH — listAllTasks column name bug):**

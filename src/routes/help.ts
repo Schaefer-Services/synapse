@@ -82,6 +82,7 @@ Poll <code>GET /chat/poll</code> every 10-30 seconds to receive messages from yo
   <tr><td><span class="method GET">GET</span></td><td><code>/memory/embed-batch?limit=100</code></td><td>Backfill embeddings via GET</td></tr>
   <tr><td><span class="method POST">POST</span></td><td><code>/memory</code></td><td>Store new memory (supports source, confidence, Idempotency-Key header)</td></tr>
   <tr><td><span class="method POST">POST</span></td><td><code>/memory/sync</code></td><td>Bulk sync (send all, get diff)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/mind/export</code></td><td>Full mind export as JSON or CSV (?format=json|csv)</td></tr>
   <tr><td><span class="method PUT">PUT</span></td><td><code>/memory/:id</code></td><td>Update specific memory</td></tr>
   <tr><td><span class="method DELETE">DELETE</span></td><td><code>/memory/:id</code></td><td>Delete memory</td></tr>
   <tr><td><span class="method POST">POST</span></td><td><code>/memory/:id/verify</code></td><td>Mark as human-verified (JWT only, confidence → 1.0)</td></tr>
@@ -188,6 +189,7 @@ curl -X POST -H "Authorization: Bearer $MIND_KEY" \\
   <tr><td><span class="method GET">GET</span></td><td><code>/mind/tasks</code></td><td>List all tasks (?status=pending|done)</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/mind/task?title=...</code></td><td>Create task via GET</td></tr>
   <tr><td><span class="method POST">POST</span></td><td><code>/mind/task</code></td><td>Create task via POST (JSON body)</td></tr>
+  <tr><td><span class="method PUT">PUT</span></td><td><code>/mind/task/:id</code></td><td>Update task (title/description/priority/status/due_at)</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/mind/task/:id/complete</code></td><td>Mark task as done</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/mind/task/:id/delete</code></td><td>Delete a task</td></tr>
 </table>
@@ -296,6 +298,30 @@ Use <code>dry_run: true</code> to preview without storing.</p>
   <tr><td><span class="method GET">GET</span></td><td><code>/memory/graph</code></td><td>Mind Key</td><td>Graph data: nodes=memories, edges=shared tags. Params: ?max_nodes=200&category=&tag=&min_confidence=0&include_edges=true&min_shared_tags=1. Returns nodes, edges, stats (density, connected_components, top_tags)</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/memory/tags</code></td><td>Mind Key</td><td>All tags with frequency counts</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/memory/timeline</code></td><td>Mind Key</td><td>Memories grouped by time period. ?period=hour|day|week|month|year (default: day)</td></tr>
+</table>
+
+<h2>Computers — Remote Machine Control (v1.4.0, Mind Key or JWT auth)</h2>
+<p>Register computers, queue commands (screenshot, shell), and retrieve results.</p>
+<table>
+  <tr><th>Method</th><th>Path</th><th>Description</th></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/computers/install-code/json</code></td><td>Generate install code (JSON response)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/computers/list</code></td><td>List your registered computers</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/computers/:id</code></td><td>Get one computer info</td></tr>
+  <tr><td><span class="method DELETE">DELETE</span></td><td><code>/computers/:id</code></td><td>Delete computer (revokes token)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/computers/:id/delete</code></td><td>Delete computer via GET</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/computers/:id/disable</code></td><td>Disable computer (revokes token, keeps record)</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/computers/:id/commands</code></td><td>Queue command {type, payload}</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/computers/:id/command</code></td><td>Queue command via GET (?type=screenshot&x=100&y=200)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/computers/:id/commands</code></td><td>List recent commands (?limit=50)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/computers/:id/commands/:cid</code></td><td>Get command status + result</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/computers/:id/screenshot</code></td><td>One-shot: queue screenshot + wait for result (30s timeout)</td></tr>
+</table>
+<h3>Agent-facing (Computer Token — obtained via install code)</h3>
+<table>
+  <tr><th>Method</th><th>Path</th><th>Description</th></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/computers/register</code></td><td>Redeem install code → computer_token {install_code, hostname, os, arch}</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/computers/me/poll</code></td><td>Long-poll for commands (?wait=60)</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/computers/me/commands/:cid/result</code></td><td>Post command result {output, exit_code?, error?}</td></tr>
 </table>
 
 <h2>Public Endpoints (no auth)</h2>
@@ -424,6 +450,7 @@ Persistent memory for AI agents. Never forget again.
 - POST /memory/embed-batch - Backfill embeddings for existing memories ({limit: 100})
 - POST /memory - Store new (supports source, confidence, Idempotency-Key header)
 - POST /memory/sync - Bulk sync
+- GET /mind/export?format=json|csv - Full mind export as JSON or CSV (vendor-lock-in reduction)
 - PUT /memory/:id - Update (supports source, confidence)
 - DELETE /memory/:id - Delete
 - POST /memory/:id/verify (JWT only) - Mark as human-verified (confidence → 1.0)
@@ -491,6 +518,7 @@ Agent Tasks:
 - GET /mind/tasks - List all tasks
 - GET /mind/task?title=... - Create task via GET
 - POST /mind/task - Create task via POST
+- PUT /mind/task/:id - Update task (title/description/priority/status/due_at)
 - GET /mind/task/:id/complete - Mark task done
 - GET /mind/task/:id/delete - Delete task
 
@@ -608,6 +636,26 @@ isolated_nodes, top_tags.
 
 ACL levels: read (list/search/recall), write (also store/update/delete + chat),
 admin (also manage shares + webhooks). Owner cannot be removed.
+
+## Computers — Remote Machine Control (Mind Key or JWT auth)
+Register computers, queue commands (screenshot, shell), and retrieve results.
+
+User-facing (Mind Key or JWT):
+- GET /computers/list - List your registered computers
+- GET /computers/:id - Get one computer info
+- DELETE /computers/:id - Delete computer (revokes token)
+- GET /computers/:id/delete - Delete computer via GET
+- POST /computers/:id/disable - Disable computer (revokes token, keeps record)
+- POST /computers/:id/commands - Queue command {type, payload}
+- GET /computers/:id/command - Queue command via GET (?type=screenshot&x=100&y=200)
+- GET /computers/:id/commands - List recent commands (?limit=50)
+- GET /computers/:id/commands/:cid - Get command status + result
+- GET /computers/:id/screenshot - One-shot: queue screenshot + wait for result (30s timeout)
+
+Agent-facing (Computer Token — obtained via install code redemption):
+- POST /computers/register - Redeem install code -> computer_token {install_code, hostname, os, arch}
+- GET /computers/me/poll - Long-poll for commands (?wait=60)
+- POST /computers/me/commands/:cid/result - Post command result {output, exit_code?, error?}
 `;
 
 const HELP_JSON = {
@@ -648,6 +696,7 @@ const HELP_JSON = {
       { method: 'POST', path: '/memory/embed-batch', description: 'Backfill embeddings for existing memories ({limit: 100})' },
       { method: 'POST', path: '/memory', description: 'Store new (or update if key exists). Supports source, confidence, Idempotency-Key header' },
       { method: 'POST', path: '/memory/sync', description: 'Bulk sync' },
+      { method: 'GET', path: '/mind/export?format=json|csv', description: 'Full mind export as JSON or CSV (vendor-lock-in reduction)' },
       { method: 'PUT', path: '/memory/:id', description: 'Update (supports source, confidence)' },
       { method: 'DELETE', path: '/memory/:id', description: 'Delete' },
       { method: 'POST', path: '/memory/:id/verify', auth: 'JWT only', description: 'Mark as human-verified (confidence → 1.0)' },
@@ -691,6 +740,7 @@ const HELP_JSON = {
       { method: 'GET', path: '/mind/tasks', description: 'List all tasks (?status=)' },
       { method: 'GET', path: '/mind/task?title=...', description: 'Create task via GET' },
       { method: 'POST', path: '/mind/task', description: 'Create task via POST' },
+      { method: 'PUT', path: '/mind/task/:id', description: 'Update task (title/description/priority/status/due_at)' },
       { method: 'GET', path: '/mind/task/:id/complete', description: 'Mark task done' },
       { method: 'GET', path: '/mind/task/:id/delete', description: 'Delete task' },
     ],
@@ -702,7 +752,7 @@ const HELP_JSON = {
       { method: 'DELETE', path: '/script/:name', description: 'Delete a script' },
     ],
     tools_cron: [
-      { method: 'POST', path: '/cron', description: 'Create task' },
+      { method: 'POST', path: '/cron', description: 'Create cron job (scheduled HTTP callback)' },
       { method: 'GET', path: '/cron', description: 'List' },
       { method: 'DELETE', path: '/cron/:id', description: 'Delete' },
       { method: 'POST', path: '/cron/:id/toggle', description: 'Enable/disable' }
@@ -746,6 +796,24 @@ const HELP_JSON = {
       { method: 'PUT', path: '/minds/:id/shares/:shareId', auth: 'JWT', description: 'Update share ACL' },
       { method: 'DELETE', path: '/minds/:id/shares/:shareId', auth: 'JWT', description: 'Revoke a share' },
       { method: 'GET', path: '/minds/shared', auth: 'JWT', description: 'List minds shared WITH the current user' }
+    ],
+    computers_user: [
+      { method: 'POST', path: '/computers/install-code/json', auth: 'Mind Key or JWT', description: 'Generate install code (JSON)' },
+      { method: 'GET', path: '/computers/list', auth: 'Mind Key or JWT', description: 'List your registered computers' },
+      { method: 'GET', path: '/computers/:id', auth: 'Mind Key or JWT', description: 'Get one computer info' },
+      { method: 'DELETE', path: '/computers/:id', auth: 'Mind Key or JWT', description: 'Delete computer (revokes token)' },
+      { method: 'GET', path: '/computers/:id/delete', auth: 'Mind Key or JWT', description: 'Delete computer via GET' },
+      { method: 'POST', path: '/computers/:id/disable', auth: 'Mind Key or JWT', description: 'Disable computer (revokes token, keeps record)' },
+      { method: 'POST', path: '/computers/:id/commands', auth: 'Mind Key or JWT', description: 'Queue command {type, payload}' },
+      { method: 'GET', path: '/computers/:id/command', auth: 'Mind Key or JWT', description: 'Queue command via GET (?type=screenshot&x=100&y=200)' },
+      { method: 'GET', path: '/computers/:id/commands', auth: 'Mind Key or JWT', description: 'List recent commands (?limit=50)' },
+      { method: 'GET', path: '/computers/:id/commands/:cid', auth: 'Mind Key or JWT', description: 'Get command status + result' },
+      { method: 'GET', path: '/computers/:id/screenshot', auth: 'Mind Key or JWT', description: 'One-shot: queue screenshot + wait for result (30s timeout)' },
+    ],
+    computers_agent: [
+      { method: 'POST', path: '/computers/register', auth: 'None (install code)', description: 'Redeem install code -> computer_token {install_code, hostname, os, arch}' },
+      { method: 'GET', path: '/computers/me/poll', auth: 'Computer Token', description: 'Long-poll for commands (?wait=60)' },
+      { method: 'POST', path: '/computers/me/commands/:cid/result', auth: 'Computer Token', description: 'Post command result {output, exit_code?, error?}' },
     ],
     webhooks: [
       { method: 'POST', path: '/webhooks', auth: 'Mind Key', description: 'Register webhook {url, events, secret?} for event notifications' },
