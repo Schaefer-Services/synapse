@@ -5,6 +5,12 @@ All notable changes to the Synapse project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.2] - 2026-06-27
+
+### Fixed — Docker image was missing /docs/content/ → docs endpoints returned empty
+
+- **Fixed** `Dockerfile` was not `COPY`ing the `docs/` directory into the image. As a result, `loadAllDocs()` ran at server start but found no content directory, and all `/docs/*` endpoints (HTML index, JSON index, `?format=text&scope=all`, sitemap.xml) returned empty results in production. Added `COPY docs/ ./docs/` to the Dockerfile so the documentation is bundled with the image. The `docs-loader.ts` already had `__dirname`-based path resolution, so it finds the docs directory automatically once it exists in the image.
+
 ## [1.5.1] - 2026-06-27
 
 ### Added — Phase 3 of the Synapse Documentation Plan

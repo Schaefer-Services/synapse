@@ -30,6 +30,7 @@ COPY tsconfig.json tsconfig.scripts.json ./
 COPY src/ ./src/
 COPY scripts/ ./scripts/
 COPY public/ ./public/
+COPY docs/ ./docs/
 # Force cache invalidation on source changes by touching the build stamp
 ARG BUILD_STAMP=default
 RUN echo "BUILD_STAMP=${BUILD_STAMP}" > /app/build-stamp.txt
