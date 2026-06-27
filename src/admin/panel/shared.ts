@@ -90,47 +90,36 @@ export function verifySameOrigin(req: FastifyRequest, reply: FastifyReply): bool
   // Skip in test environment (test requests have no Origin/Referer)
   if (process.env.NODE_ENV === 'test') return true;
 
-  // Build expected origin from request
-  const protocol = req.protocol; // 'http' or 'https'
-  const host = req.headers.host || '';
-  const expectedOrigin = `${protocol}://${host}`;
+  // Extract the expected hostname from the Host header (strip port)
+  const host = (req.headers.host || '').replace(/:\d+$/, '');
+  if (!host) {
+    reply.code(403).send({ error: 'csrf_rejected', message: 'Missing Host header.' });
+    return false;
+  }
 
   // Check Origin header (set by browsers on all cross-origin and same-origin POSTs)
-  const origin = req.headers.origin;
-  if (origin) {
-    // Browsers sometimes omit the port for default ports (80/443)
-    if (origin === expectedOrigin) return true;
-    // Also allow origin without port when the request has a default port
-    const originNoPort = origin.replace(/:(80|443)$/, '');
-    const expectedNoPort = expectedOrigin.replace(/:(80|443)$/, '');
-    if (originNoPort === expectedNoPort) return true;
+  const origin = req.headers.origin || req.headers.referer || '';
+  if (!origin) {
+    reply.code(403).send({ error: 'csrf_rejected', message: 'Missing Origin/Referer header.' });
+    return false;
+  }
 
+  // Parse the Origin/Referer URL to extract just the hostname
+  let originHost = '';
+  try {
+    originHost = new URL(origin).hostname;
+  } catch {
+    originHost = origin.replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/:\d+$/, '');
+  }
+
+  // Compare hostnames (case-insensitive) — protocol-agnostic to survive
+  // behind TLS-terminating reverse proxies where req.protocol may be 'http'
+  if (originHost.toLowerCase() !== host.toLowerCase()) {
     reply.code(403).send({ error: 'csrf_rejected', message: 'Origin mismatch.' });
     return false;
   }
 
-  // Fallback: check Referer header
-  const referer = req.headers.referer;
-  if (referer) {
-    try {
-      const refererUrl = new URL(referer);
-      const refererOrigin = `${refererUrl.protocol}//${refererUrl.host}`;
-      if (refererOrigin === expectedOrigin) return true;
-
-      const refererNoPort = refererOrigin.replace(/:(80|443)$/, '');
-      const expectedNoPort2 = expectedOrigin.replace(/:(80|443)$/, '');
-      if (refererNoPort === expectedNoPort2) return true;
-    } catch {
-      // Invalid Referer URL — reject
-    }
-
-    reply.code(403).send({ error: 'csrf_rejected', message: 'Referer mismatch.' });
-    return false;
-  }
-
-  // Neither Origin nor Referer — reject (could be a curl/script CSRF attempt)
-  reply.code(403).send({ error: 'csrf_rejected', message: 'Missing Origin/Referer header.' });
-  return false;
+  return true;
 }
 
 // ---------------------------------------------------------------------------

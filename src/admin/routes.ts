@@ -204,32 +204,44 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
 
   // CSRF guard for user-facing mutating requests (D2-1)
   // Protects all POST/PUT/DELETE to /user/* (form-based cookie auth).
-  // The /auth, /forgot-password, /reset-password routes are excluded because
-  // they are the initial login flow (no session cookie yet).
+  // Excluded: auth flow endpoints (no session cookie yet).
+  // Strategy: compare the HOSTNAME of Origin/Referer against the Host header.
+  // We intentionally do NOT compare the protocol (http vs https) because
+  // behind a TLS-terminating reverse proxy (nginx), req.protocol may be
+  // 'http' even though the browser sees 'https'. With trustProxy=true,
+  // Fastify should set req.protocol correctly, but hostname-only comparison
+  // is more robust against proxy misconfigurations.
   app.addHook('onRequest', async (req, reply) => {
     if (req.method !== 'POST' && req.method !== 'PUT' && req.method !== 'DELETE' && req.method !== 'PATCH') return;
     // Exclude auth flow endpoints (no session yet)
-    if (req.url.startsWith('/auth') || req.url.startsWith('/forgot-password') || req.url.startsWith('/reset-password')) return;
-    // For user routes, apply same-origin check
-    const protocol = req.protocol;
-    const host = req.headers.host || '';
-    const expectedOrigin = `${protocol}://${host}`;
+    if (req.url.startsWith('/user/forgot-password') ||
+        req.url.startsWith('/user/reset-password') ||
+        req.url.startsWith('/forgot-password') ||
+        req.url.startsWith('/reset-password') ||
+        req.url.startsWith('/auth')) return;
+    // Extract the expected hostname from the Host header
+    const host = (req.headers.host || '').replace(/:\d+$/, ''); // strip port
+    if (!host) {
+      if (process.env.NODE_ENV === 'test') return;
+      return reply.code(403).send({ error: 'csrf_rejected', message: 'Missing Host header.' });
+    }
+    // Get Origin or Referer from the browser
     const origin = req.headers.origin || req.headers.referer || '';
     if (!origin) {
-      // In test mode, allow without Origin
       if (process.env.NODE_ENV === 'test') return;
       return reply.code(403).send({ error: 'csrf_rejected', message: 'Missing Origin/Referer.' });
     }
-    let matchOrigin = origin;
-    if (origin.startsWith('http')) {
-      try { matchOrigin = new URL(origin).origin; } catch { /* use as-is */ }
+    // Parse the Origin/Referer URL to extract just the hostname
+    let originHost = '';
+    try {
+      originHost = new URL(origin).hostname;
+    } catch {
+      // Not a valid URL, might be a partial origin
+      originHost = origin.replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/:\d+$/, '');
     }
-    if (matchOrigin !== expectedOrigin) {
-      const expectedNoPort = expectedOrigin.replace(/:(80|443)$/, '');
-      const matchNoPort = matchOrigin.replace(/:(80|443)$/, '');
-      if (matchNoPort !== expectedNoPort) {
-        return reply.code(403).send({ error: 'csrf_rejected', message: 'Origin mismatch.' });
-      }
+    // Compare hostnames (case-insensitive)
+    if (originHost.toLowerCase() !== host.toLowerCase()) {
+      return reply.code(403).send({ error: 'csrf_rejected', message: 'Origin mismatch.' });
     }
   });
 
@@ -241,7 +253,9 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
         req.url.startsWith('/register?') || req.url.startsWith('/login?') ||
         req.url.startsWith('/user/register?') || req.url.startsWith('/user/login?') ||
         req.url.startsWith('/auth') || req.url.startsWith('/forgot-password') ||
-        req.url.startsWith('/reset-password')) return;
+        req.url.startsWith('/user/forgot-password') ||
+        req.url.startsWith('/reset-password') ||
+        req.url.startsWith('/user/reset-password')) return;
     const cookie = (req as any).cookies?.[SESSION_COOKIE];
     if (!cookie) return reply.redirect('/user/login', 303);
     const payload = verifyToken(cookie);
