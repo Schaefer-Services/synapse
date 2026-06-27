@@ -138,3 +138,52 @@ Web-Push-Subscriptions werden in der Datenbank gespeichert und sind damit
 replikationsfähig; VAPID-Keys müssen über Umgebungsvariablen einheitlich
 verteilt sein, damit alle Replikate dieselben Push-Notifications
 auslösen können.
+
+
+## Monitoring & Health
+
+Der Endpunkt `GET /health` liefert ein JSON-Objekt mit dem Status `ok`,
+der aktuellen Serverzeit, der Anzahl registrierter Minds, der Anzahl
+gespeicherter Erinnerungen sowie der PostgreSQL-Pool-Statistik
+(`total`, `idle`, `waiting`). Der Docker-Swarm-Healthcheck ruft diesen
+Endpunkt alle 30 Sekunden auf und markiert den Container nach drei
+aufeinanderfolgenden Fehlern als `unhealthy`, was den Swarm veranlasst,
+den Container neu zu starten. Extern wird `/health` vom nginx-Reverse-Proxy
+auf `https://synapse.schaefer.zone/health` ohne Authentifizierung
+weitergeleitet, sodass externe Uptime-Monitoring-Dienste (UptimeRobot,
+BetterStack) den Status prüfen können.
+
+Logs werden im JSON-Format auf stdout geschrieben und vom Docker-Daemon
+pro Service gesammelt; auf dem Swarm-Manager lassen sie sich über
+`docker service logs schaefer_memory-api` abfragen. Für die langfristige
+Speicherung werden die Logs über Filebeat an einen zentralen
+ELK-Stack weitergeleitet, der im schaeferms-Infra-Netzwerk läuft.
+Vorgehensweise bei Incident: (1) Health-Status prüfen, (2) letzte 200
+Log-Zeilen des Services ziehen, (3) bei Datenbankfehlern
+`docker exec -it postgres psql -U synapse -d synapse -c "SELECT count(*)
+FROM memories"` ausführen, um die Erreichbarkeit der DB zu validieren,
+(4) bei Bedarf den Service auf den letzten stabilen Tag zurückrollen
+(`docker service update --image ...:$SHA schaefer_memory-api`).
+
+## Backup & Restore
+
+Die Persistenz ist auf zwei Volumes aufgeteilt: das NFS-Mount
+`/mnt/rackstationms/cluster/memory-api` nimmt Datei-Uploads und
+Recovery-Dumps auf, das Volume `/mnt/rackstationms/cluster/postgres`
+hält das relationale Datenbank-Cluster. Beide Volumes liegen auf der
+Synology RackStation und werden dort täglich inkrementell per Synology
+Snapshot-Manager gesichert; wöchentlich erfolgt ein Vollbackup auf ein
+externes Backup-Target. Für einen Restore wird der betroffene Container
+gestoppt, das Volume zurückgespielt und der Container neu gestartet.
+
+Für logische PostgreSQL-Backups steht das Skript
+`tools/pg_dump_synapse.sh` zur Verfügung (im Infra-Repo), das
+`pg_dump --format=custom` ausführt und das Resultat mit GPG verschlüsselt
+ablegt. Ein Restore läuft dann über `pg_restore --clean --if-exists
+--dbname=synapse <dump.gpg>`. Für Teilrestores einzelner Minds kann der
+`/admin/export`-Endpunkt genutzt werden, der ein JSON-Dump eines Minds
+erzeugt, das über `/admin/import` in eine andere Synapse-Instanz
+eingespielt werden kann. Die Recovery-Dump-Logik im `entrypoint.sh`
+erlaubt es zudem, eine `recovery_dump.json` unter `/app/data/` abzulegen,
+die beim allerersten Start des Containers automatisch importiert wird;
+dieser Pfad wird für Migrationen von SQLite nach PostgreSQL genutzt.

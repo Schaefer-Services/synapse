@@ -283,3 +283,58 @@ werden als Merge Request nach `main` gestellt; der Default-Branch ist
 Privatprojekt von Michael Schäfer. Siehe `LICENSE` für Details. Beiträge und
 Merge Requests sind willkommen, solange sie die bestehende Architektur und die
 Trust-Modell-Semantik respektieren.
+
+
+## Dokumentation
+
+Tiefere Einblicke liefert die `documentation/`-Sammlung im Repository. Die
+Dokumentation ist in drei Module unterteilt, die unterschiedliche Leser:innen
+ansprechen: `architecture.md` beschreibt die Schichten, das Trust-Modell und
+die Mehrmandantenfähigkeit auf konzeptioneller Ebene; `deployment.md`
+behandelt die Produktivumgebung, das lokale Setup mit Docker Compose und die
+Erstinitialisierung inklusive Recovery-Dump; `development.md` richtet sich an
+Beitragende und erklärt das Repository-Layout, die NPM-Skripte, die
+Testsuite und den Merge-Request-Workflow. Ergänzend gibt es unter `docs/`
+eine umfangreiche Content-Sammlung (Getting-Started-Guides, API-Reference,
+Konzepte, FAQs, MCP-Integrationen und LLM-Cookbook-Rezepte), die in der
+externen Doku-Seite gerendert wird.
+
+| Datei | Inhalt |
+|---|---|
+| `documentation/architecture.md` | Schichten, Trust-Modell, Multi-Tenancy |
+| `documentation/deployment.md` | Produktivsetup, CI/CD, Erstinitalisierung, Rollback |
+| `documentation/development.md` | Setup, NPM-Skripte, Tests, Code-Struktur, Migrationen |
+| `docs/content/` | Markdown-Content für externe Doku-Seite (Nextra-basiert) |
+| `synapse-progress.md` | Laufendes Changelog mit Meilensteinen und Releases |
+
+## FAQ
+
+**Wie bekomme ich einen Mind Key?** Nach der Registrierung unter `/register`
+und dem Login unter `/login` lässt sich über `POST /minds` ein Mind anlegen;
+die Antwort enthält den 64-Zeichen-Key, der künftig als
+`Authorization: Bearer <key>` mitgeschickt wird. **Was passiert bei
+Datenverlust?** Aus dem NFS-Volume der RackStation können
+PostgreSQL-Basebackups recovered werden; zusätzlich akzeptiert der
+`entrypoint.sh` eine `recovery_dump.json` unter `/app/data/`, die beim
+Erststart automatisch importiert wird. **Kann ich mehrere LLMs an einen Mind
+hängen?** Ja, das ist der Regelfall; der Mind Key teilt sich dann einfach
+zwischen Agenten, und das Trust-Modell sorgt über das `source`-Feld dafür,
+dass tool-generierte Erinnerungen nicht mit user-bestätigten verwechselt
+werden. **Läuft Synapse auf ARM?** Ja, der `build:docker`-Job baut explizit
+`linux/amd64` und `linux/arm64` via QEMU-Emulation; getestet wird auf einem
+Apple-Silicon-Host und einem AMD64-VPS.
+
+## Roadmap
+
+Die weitere Entwicklung konzentriert sich auf vier Stränge: (1) Ausbau der
+semantischen Suche über Embedding-Vektoren, sodass `/memory/search` neben
+der lexikalischen FTS5-Suche auch cosine-Similarity über pgvector
+zurückliefern kann; (2) Erweiterung des Admin-Panels um Rollen und
+granulare Berechtigungen, damit mehrere Operator:innen unterschiedliche
+Minds verwalten können, ohne volle Admin-Rechte zu besitzen; (3)鞥
+Stabilisierung der MCP-Integration, die aktuell schon Claude Desktop,
+Cursor, Continue und Claude Code unterstützt, aber noch keine
+Streaming-Responses liefert; (4) Ausbau der Webhook-Automation mit
+bedingten Trigger-Patterns, sodass Erinnerungen nur dann gefeuert werden,
+wenn bestimmte Category-Tag-Kombinationen erfüllt sind. Konkrete Releases
+werden in `CHANGELOG.md` und `synapse-progress.md` nachverfolgt.

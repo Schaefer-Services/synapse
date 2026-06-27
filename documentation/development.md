@@ -124,3 +124,56 @@ geworfen (`throw { statusCode: 400, message: 'invalid body' }`), damit der
 globale Error-Handler eine konsistente JSON-Antwort erzeugt. Variablen-
 Naming folgt camelCase für Variablen und Funktionen, PascalCase für Typen
 und Interfaces, UPPER_SNAKE_CASE für Konstanten.
+
+
+## Debugging
+
+Für die Fehlersuche im lokalen Setup hat sich folgende Vorgehensweise
+bewährt: (1) `LOG_LEVEL=debug npm run dev` starten, dann liefert Fastify
+jeden eingehenden Request inklusive Methode, Pfad und Status-Code;
+(2) bei Datenbankfehlern die PostgreSQL-Logs abfragen
+(`docker logs postgres` oder `tail -f /tmp/pg.log` im CI-Job); (3) für
+spezifische Queries in `src/db/index.ts` den `pg`-Pool-Debug-Modus
+aktivieren, indem man `PGDEBUG=1` setzt, was jede Query als `console.log`
+auf stderr schreibt. Bei Rate-Limit-Fehlern in der CI (HTTP 429) hilft
+ein Blick in die `@fastify/rate-limit`-Konfiguration in `src/server.ts`,
+weil die Limits im Test-Modus gelockert werden sollten.
+
+Für das Debuggen von Computer-Aktionen (SSH/Browser) empfiehlt sich ein
+manuelles Starten der Hilfsdienste: `docker compose up ssh-proxy
+browser-proxy chrome-shell` startet nur die Proxy-Schicht, und über
+`curl http://localhost:12900/health` bzw. `curl http://localhost:13000/health`
+lässt sich prüfen, ob sie ansprechbar sind. Chrome-CDP-Debugging
+funktioniert über `chromedp/headless-shell`, der auf Port 9222 lauscht;
+ein `curl http://chrome-shell:9222/json/version` sollte die
+Chrome-Version zurückliefern. Für Webhook-Debugging gibt es den Endpunkt
+`POST /webhooks/test`, der einen Probe-POST an eine übergebene URL macht
+und die Antwort als JSON zurückgibt, ohne dass ein Webhook registriert
+werden muss.
+
+## Code-Stil
+
+Der Codebase folgt den TypeScript-Strict-Defaults aus `tsconfig.json`
+(`strict: true`, `noImplicitAny: true`, `strictNullChecks: true`).
+Imports sollen nach Möglichkeit Type-Only sein (`import type { ... }`),
+sobald ein Typ nur in Type-Positionen referenziert wird; dies erlaubt
+dem TypeScript-Compiler, den Import im Build-Output wegzulassen und
+reduziert die Bundle-Größe. Funktionen sollen explizit return-typed sein,
+insbesondere in `src/db/index.ts`, weil dort komplexere Rückgabetypen
+wie `Promise<MemoryRow | null>` auftreten. Für Fehlermeldungen gilt:
+immer `throw new Error('kontext: nachricht')`, niemals bare Strings,
+damit Stack-Traces erhalten bleiben und die Logs korrekt strukturiert
+sind.
+
+Naming-Konventionen: Dateien in `src/routes/` bekommen den
+Domänennamen klein geschrieben (`memory.ts`, `chat.ts`); Export-Default
+ist immer ein async-Fastify-Plugin. Variablen werden `camelCase`
+geschrieben, Konstanten `UPPER_SNAKE_CASE`. SQL-Queries liegen als
+Template-Strings in `src/db/index.ts` und werden über die
+`pg`-Parameter-Syntax interpoliert (`pool.query('SELECT * FROM memories
+WHERE mind_id = $1', [mindId])`), niemals über String-Konkatenation.
+Zod-Schemas werden direkt am Routen-Definitionsort als `const schema =
+z.object({ ... })` angelegt und via `schema: { body: schema }` an die
+Fastify-Route gehängt. Kommentare werden sparsam eingesetzt, vorzugsweise
+für Business-Logik, die nicht offensichtlich ist; offensichtliche
+Code-Selbst-Dokumentation wird vorgezogen.

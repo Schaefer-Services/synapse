@@ -114,3 +114,60 @@ Schema-Änderung, weil `category` als `TEXT` ohne `CHECK`-Constraint
 gespeichert wird. Für neue Hilfsdienste kann das Docker-Compose-File um
 weitere Services ergänzt werden; synapse spricht diese dann über interne
 HTTP-Aufrufe an, ohne dass sich die öffentliche API ändert.
+
+
+## Datenmodell
+
+Das PostgreSQL-Schema in `src/db/schema-postgres.sql` definiert elf Tabellen,
+die über Foreign Keys eng verzahnt sind. Im Zentrum steht die Tabelle
+`memories`, die pro Zeile eine Erinnerung speichert: `id` (UUID),
+`mind_id` (FK nach `minds`), `category`, `key`, `content`, `priority`,
+`source`, `confidence` (Float), `tags` (TEXT[]), `metadata` (JSONB),
+`verified_at`, `created_at`, `updated_at` sowie eine `tsvector`-Spalte
+`search_vector`, die über einen Trigger aus `key` und `content` befüllt wird.
+Die Tabellen `minds` und `users` sind über `owner_id` verkoppelt; ein User
+kann viele Minds besitzen, ein Mind gehört genau einem User. Chat-Verläufe
+liegen in `chat_messages` mit FK nach `minds`, Tasks in `tasks`, Cron-Skripte
+in `scripts`, Webhooks in `webhooks`, Push-Subscriptions in
+`push_subscriptions` und Computer-Aktionen in `computer_actions`. Die Tabelle
+`audit_log` protokolliert jede schreibende Operation mit Actor, Action,
+Target und Timestamp, `cron_webhooks` schließlich speichert die
+Audit-Trail-Einträge für externe Cron-Trigger.
+
+Indexierung ist bewusst sparsam gehalten, um Schreibperformance zu schonen:
+B-Tree-Indizes liegen auf `memories(mind_id, category)`,
+`memories(mind_id, key)` und `memories(mind_id, created_at DESC)`. Für die
+Volltextsuche existiert ein GIN-Index auf `search_vector`. Der
+`tags`-Array-Spalte ist ebenfalls ein GIN-Index vorgelagert, sodass
+`tag @> ARRAY['...']`-Queries performant bleiben. JSONB-Indizes wurden
+bewusst weggelassen, weil `metadata` eher gelesen als gefiltert wird;
+sollte ein Anwendungsfall eine JSONB-Spalte zum Filterkriterium machen,
+lässt sich ein `CREATE INDEX ... USING gin (metadata jsonb_path_ops)`
+nachträglich anlegen. Alle Queries gegen `memories` werden in
+`src/db/index.ts` zentral gekapselt, sodass Schema-Änderungen nur an einer
+Stelle nachgezogen werden müssen.
+
+## Sicherheit
+
+Die Authentifizierung erfolgt auf zwei Wegen: (1) LLM-Agenten authentifizieren
+sich mit dem 64-Zeichen Mind Key im `Authorization: Bearer`-Header; der Key
+wird bei der Mind-Erstellung kryptograph-zufällig erzeugt und als bcrypt-Hash
+in `minds.key_hash` gespeichert. (2) Menschen authentifizieren sich mit
+E-Mail/Passwort über `/login` und erhalten ein JWT (Standard 30 Tage, via
+`SESSION_TTL_SECONDS` konfigurierbar), das in einem `httpOnly`-Cookie
+abgelegt wird. Passwörter werden mit bcrypt (Cost 10) gehasht;
+Passwort-Resets laufen über einen Single-Use-Token, der per E-Mail über den
+Nodemailer-SMTP-Transport versendet wird und nach 15 Minuten verfällt.
+
+Sicherheitsrelevante HTTP-Header werden in einem `onSend`-Hook global
+gesetzt: `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`,
+`X-Frame-Options: DENY` und eine restriktive `Permissions-Policy`. Rate
+Limiting läuft über `@fastify/rate-limit` mit unterschiedlich strikten
+Limits pro Endpunkt-Klasse: schreibende Endpunkte wie `POST /memory` sind
+auf 60 Requests/Minute pro IP begrenzt, lesende auf 240/Minute, die
+Registrierung auf 5/Stunde, um Spam-Accounts zu unterbinden. Die PostgreSQL
+selbst ist nur im internen Docker-Netzwerk erreichbar und wird nach außen
+überhaupt nicht exponiert. Backups liegen verschlüsselt auf der Synology
+RackStation und werden wöchentlich rotiert. Sensible Umgebungsvariablen
+wie `JWT_SECRET` und `POSTGRES_PASSWORD` werden als Docker Secrets bzw.
+Stack-Env-Variablen injiziert und tauchen nie im Image auf.
