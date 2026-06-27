@@ -320,10 +320,10 @@ export default async function (app: FastifyInstance) {
   app.get('/auth', async (req, reply) => {
     const lang = (req.query as any).lang || detectLang(req);
     const smtpOk = isSmtpConfigured();
-    const rawRedirect = String((req.query as any).redirect || '/dashboard');
+    const rawRedirect = String((req.query as any).redirect || '/user/dashboard');
     // Security: only allow relative paths starting with single / (not //)
     const redirect = (rawRedirect.startsWith('/') && !rawRedirect.startsWith('//'))
-      ? rawRedirect : '/dashboard';
+      ? rawRedirect : '/user/dashboard';
     const initialTab = (req.query as any).tab === 'register' ? 'register'
                      : (req.query as any).tab === 'forgot' ? 'forgot'
                      : 'login';

@@ -383,7 +383,7 @@ export default async function adminDashboardRoutes(app: FastifyInstance) {
 
     if (!resolvedAdminId) {
       // No impersonation in progress — bounce to dashboard
-      return reply.redirect('/dashboard', 303);
+      return reply.redirect('/user/dashboard', 303);
     }
 
     // Safety: verify the original admin still exists and is still an admin.
@@ -392,7 +392,7 @@ export default async function adminDashboardRoutes(app: FastifyInstance) {
     if (!(await isAdmin(resolvedAdminId))) {
       reply.clearCookie(ADMIN_IMPERSONATE_COOKIE, { path: '/' });
       reply.clearCookie(SESSION_COOKIE, { path: '/' });
-      return reply.redirect('/login', 303);
+      return reply.redirect('/user/login', 303);
     }
 
     // Log the end of impersonation (best-effort)
@@ -449,8 +449,8 @@ export default async function adminDashboardRoutes(app: FastifyInstance) {
       // If performImpersonation already sent a response (error), stop here
       if (reply.sent) return;
 
-      // Redirect to /dashboard (user's view)
-      return reply.redirect('/dashboard', 303);
+      // Redirect to /user/dashboard (user's view)
+      return reply.redirect('/user/dashboard', 303);
     },
   );
 
@@ -470,8 +470,8 @@ export default async function adminDashboardRoutes(app: FastifyInstance) {
       // If performImpersonation already sent a response (error), stop here
       if (reply.sent) return;
 
-      // Redirect to /dashboard so the admin sees the user's view
-      return reply.redirect('/dashboard', 303);
+      // Redirect to /user/dashboard so the admin sees the user's view
+      return reply.redirect('/user/dashboard', 303);
     },
   );
 

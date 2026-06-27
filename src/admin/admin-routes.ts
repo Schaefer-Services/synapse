@@ -13,7 +13,7 @@
  *   - onRequest hook verifies `memory_session` JWT cookie
  *   - Disabled users are bounced to /login
  *   - Every handler calls `requireAdmin()` from shared.js
- *   - Non-admins are redirected to /dashboard
+ *   - Non-admins are redirected to /user/dashboard
  */
 import type { FastifyPluginAsync } from 'fastify';
 import {
@@ -41,13 +41,13 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
   // not propagate into this sibling plugin.
   app.addHook('onRequest', async (req, reply) => {
     const cookie = (req as any).cookies?.[SESSION_COOKIE];
-    if (!cookie) return reply.redirect('/login', 303);
+    if (!cookie) return reply.redirect('/user/login', 303);
     const payload = verifyToken(cookie);
-    if (!payload) return reply.redirect('/login', 303);
+    if (!payload) return reply.redirect('/user/login', 303);
     // Disabled-user lockout.
     if (await isUserDisabled(payload.userId)) {
       reply.clearCookie(SESSION_COOKIE, { path: '/' });
-      return reply.redirect('/login?error=disabled', 303);
+      return reply.redirect('/auth?tab=login&error=disabled', 303);
     }
     (req as any).userId = payload.userId;
   });

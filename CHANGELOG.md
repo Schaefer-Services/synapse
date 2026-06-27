@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — Route Refactor Cleanup (stale redirects, 2026-06-27)
+
+The maintainer's route refactoring (commit `6f2106d`) moved user routes to `/user/*` but left 11 stale redirects pointing to the old `/dashboard` and `/login` paths. These caused 404 errors in production for: admin non-auth redirect, admin disabled-user redirect, chat auth redirect, import auth redirect, impersonation exit, and the auth guard public-page allowlist.
+
+**Fixed — `src/admin/routes.ts`:**
+- Default redirect fallback `/dashboard` → `/user/dashboard` (login route)
+- Auth guard public-page allowlist: added `/user/login` and `/user/register` (with query param variants)
+- Disabled-user redirect: `/user/login?error=disabled` → `/auth?tab=login&error=disabled` (direct, preserves error param)
+
+**Fixed — `src/admin/panel/shared.ts`:**
+- `requireAdmin()` guard redirect: `/dashboard` → `/user/dashboard`
+
+**Fixed — `src/admin/panel/dashboard.ts`:**
+- Impersonation exit (no active impersonation): `/dashboard` → `/user/dashboard`
+- Impersonation start (2 routes): `/dashboard` → `/user/dashboard`
+- Revoked-admin-privilege logout: `/login` → `/user/login`
+
+**Fixed — `src/admin/admin-routes.ts`:**
+- Auth hook redirects: `/login` → `/user/login` (2 sites)
+- Disabled-user redirect: `/login?error=disabled` → `/auth?tab=login&error=disabled`
+
+**Fixed — `src/routes/chat.ts`:**
+- Auth redirects: `/login?redirect=/chat` → `/user/login?redirect=/chat` (2 sites)
+- Disabled-user redirect: `/login?error=disabled` → `/auth?tab=login&error=disabled`
+
+**Fixed — `src/routes/import.ts`:**
+- Auth redirects: `/login?redirect=/import` → `/user/login?redirect=/import` (2 sites)
+
+**Tests:** 297/297 (8 files) — Updated 7 test assertions in admin.test.ts and security.test.ts
+
 ### Fixed — Cycle A (2nd pass) — Iteration 2 (i18n Gap-Fill & Redirect Bug, 2026-06-27)
 
 **Fixed — `src/routes/human.ts` (CRITICAL):**

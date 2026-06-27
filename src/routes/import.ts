@@ -399,10 +399,10 @@ export default async function (app: FastifyInstance) {
   // GET /import - Import UI (cookie auth, like /chat)
   app.get('/import', async (req: any, reply) => {
     const cookie = req.cookies?.['memory_session'];
-    if (!cookie) return reply.redirect('/login?redirect=/import', 303);
+    if (!cookie) return reply.redirect('/user/login?redirect=/import', 303);
     const { verifyToken } = await import('../db/index.js');
     const payload = verifyToken(cookie);
-    if (!payload) return reply.redirect('/login?redirect=/import', 303);
+    if (!payload) return reply.redirect('/user/login?redirect=/import', 303);
 
     // Get user's minds for the dropdown
     const lang = detectLang(req);

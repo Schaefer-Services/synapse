@@ -53,13 +53,13 @@ export function flashMessage(type: 'ok' | 'err' | 'warn' | 'info', message: stri
 
 /**
  * Admin guard. Returns true if the current session belongs to an admin,
- * otherwise redirects to /dashboard and returns false. Handlers must
+ * otherwise redirects to /user/dashboard and returns false. Handlers must
  * `return` immediately when this returns false.
  */
 export async function requireAdmin(req: FastifyRequest, reply: FastifyReply): Promise<boolean> {
   const userId = (req as any).userId as string | undefined;
   if (!userId || !(await isAdmin(userId))) {
-    return reply.redirect('/dashboard', 303) as any as false;
+    return reply.redirect('/user/dashboard', 303) as any as false;
   }
   return true;
 }

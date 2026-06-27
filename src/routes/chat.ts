@@ -184,14 +184,14 @@ export default async function (app: FastifyInstance) {
   app.get('/chat', async (req, reply) => {
     const lang = detectLang(req);
     const cookie = (req as any).cookies?.['memory_session'];
-    if (!cookie) return reply.redirect('/login?redirect=/chat', 303);
+    if (!cookie) return reply.redirect('/user/login?redirect=/chat', 303);
     const { verifyToken } = await import('../db/index.js');
     const payload = verifyToken(cookie);
-    if (!payload) return reply.redirect('/login?redirect=/chat', 303);
+    if (!payload) return reply.redirect('/user/login?redirect=/chat', 303);
     // Disabled-user lockout: consistent with admin auth guard
     if (await isUserDisabled(payload.userId)) {
       reply.clearCookie('memory_session', { path: '/' });
-      return reply.redirect('/login?error=disabled', 303);
+      return reply.redirect('/auth?tab=login&error=disabled', 303);
     }
     (req as any).userId = payload.userId;
 

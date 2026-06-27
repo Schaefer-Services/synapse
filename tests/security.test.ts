@@ -25,50 +25,50 @@ describe('Security: Open Redirect (C-1)', async () => {
   it('blocks //evil.com redirect (protocol-relative URL)', async () => {
     const res = await app.inject({
       method: 'GET',
-      url: '/login?redirect=//evil.com',
+      url: '/user/login?redirect=//evil.com',
     });
-    // Should redirect to /dashboard, NOT to //evil.com
+    // Should redirect to /user/dashboard, NOT to //evil.com
     expect(res.statusCode).toBe(303);
     expect(res.headers.location).not.toContain('evil.com');
-    // Should contain the safe default (URL-encoded /dashboard)
-    expect(res.headers.location).toContain('%2Fdashboard');
+    // Should contain the safe default (URL-encoded /user/dashboard)
+    expect(res.headers.location).toContain('%2Fuser%2Fdashboard');
   });
 
   it('blocks https://evil.com redirect (absolute URL)', async () => {
     const res = await app.inject({
       method: 'GET',
-      url: '/login?redirect=https://evil.com',
+      url: '/user/login?redirect=https://evil.com',
     });
     expect(res.statusCode).toBe(303);
-    expect(res.headers.location).toContain('%2Fdashboard');
+    expect(res.headers.location).toContain('%2Fuser%2Fdashboard');
   });
 
-  it('allows valid relative /dashboard redirect', async () => {
+  it('allows valid relative /user/dashboard redirect', async () => {
     const res = await app.inject({
       method: 'GET',
-      url: '/login?redirect=/dashboard',
+      url: '/user/login?redirect=/user/dashboard',
     });
     expect(res.statusCode).toBe(303);
     expect(res.headers.location).toContain('/auth');
-    expect(res.headers.location).toContain(encodeURIComponent('/dashboard'));
+    expect(res.headers.location).toContain(encodeURIComponent('/user/dashboard'));
   });
 
   it('allows valid relative /minds/abc redirect', async () => {
     const res = await app.inject({
       method: 'GET',
-      url: '/login?redirect=/minds/abc',
+      url: '/user/login?redirect=/minds/abc',
     });
     expect(res.statusCode).toBe(303);
     expect(res.headers.location).toContain(encodeURIComponent('/minds/abc'));
   });
 
-  it('defaults to /dashboard when redirect is missing', async () => {
+  it('defaults to /user/dashboard when redirect is missing', async () => {
     const res = await app.inject({
       method: 'GET',
-      url: '/login',
+      url: '/user/login',
     });
     expect(res.statusCode).toBe(303);
-    expect(res.headers.location).toContain(encodeURIComponent('/dashboard'));
+    expect(res.headers.location).toContain(encodeURIComponent('/user/dashboard'));
   });
 });
 

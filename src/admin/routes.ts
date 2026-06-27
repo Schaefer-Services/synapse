@@ -178,9 +178,9 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
 
   // GET /login → redirect to /auth
   app.get('/user/login', async (req, reply) => {
-    const rawRedirect = String((req.query as any).redirect || '/dashboard');
+    const rawRedirect = String((req.query as any).redirect || '/user/dashboard');
     const redirect = (rawRedirect.startsWith('/') && !rawRedirect.startsWith('//'))
-      ? rawRedirect : '/dashboard';
+      ? rawRedirect : '/user/dashboard';
     return reply.redirect(`/auth?redirect=${encodeURIComponent(redirect)}`, 303);
   });
 
@@ -194,7 +194,9 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
   app.addHook('onRequest', async (req, reply) => {
     // Allow public pages
     if (req.url === '/register' || req.url === '/login' ||
+        req.url === '/user/register' || req.url === '/user/login' ||
         req.url.startsWith('/register?') || req.url.startsWith('/login?') ||
+        req.url.startsWith('/user/register?') || req.url.startsWith('/user/login?') ||
         req.url.startsWith('/auth') || req.url.startsWith('/forgot-password') ||
         req.url.startsWith('/reset-password')) return;
     const cookie = (req as any).cookies?.[SESSION_COOKIE];
@@ -203,11 +205,11 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
     if (!payload) return reply.redirect('/user/login', 303);
     // Disabled-user lockout: an admin who locked a user must not be able to
     // keep using their existing session. We clear the cookie and bounce them
-    // to /login so the next login attempt sees the disabled error. This runs
+    // to /auth so the next login attempt sees the disabled error. This runs
     // AFTER verifyToken (so we have a userId) and BEFORE any route handler.
     if (await isUserDisabled(payload.userId)) {
       reply.clearCookie(SESSION_COOKIE, { path: '/' });
-      return reply.redirect('/user/login?error=disabled', 303);
+      return reply.redirect('/auth?tab=login&error=disabled', 303);
     }
     (req as any).userId = payload.userId;
   });

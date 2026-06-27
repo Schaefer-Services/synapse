@@ -327,10 +327,10 @@ describe('Admin Panel route guards', async () => {
   beforeAll(async () => { app = await buildApp(); });
   afterAll(async () => { await app.close(); });
 
-  it('redirects unauthenticated requests to /login', async () => {
+  it('redirects unauthenticated requests to /user/login', async () => {
     const res = await app.inject({ method: 'GET', url: '/admin/panel' });
     expect(res.statusCode).toBe(303);
-    expect(res.headers.location).toBe('/login');
+    expect(res.headers.location).toBe('/user/login');
   });
 
   it('redirects non-admin authenticated users to /dashboard', async () => {
@@ -340,7 +340,7 @@ describe('Admin Panel route guards', async () => {
       cookies: { memory_session: loginCookie(u.id) },
     });
     expect(res.statusCode).toBe(303);
-    expect(res.headers.location).toBe('/dashboard');
+    expect(res.headers.location).toBe('/user/dashboard');
   });
 
   it('admits admin users to /admin/panel', async () => {
@@ -353,7 +353,7 @@ describe('Admin Panel route guards', async () => {
     expect(res.body).toContain('Admin Panel');
   });
 
-  it('blocks disabled users from /admin/panel (bounces to /login?error=disabled)', async () => {
+  it('blocks disabled users from /admin/panel (bounces to /auth?error=disabled)', async () => {
     const u = await createUserAdmin(uniqueEmail('admin-disabled'), 'pw123456', 'Admin', true);
     await setUserDisabled(u.id, true);
     const res = await app.inject({
@@ -361,15 +361,15 @@ describe('Admin Panel route guards', async () => {
       cookies: { memory_session: loginCookie(u.id) },
     });
     expect(res.statusCode).toBe(303);
-    expect(res.headers.location).toContain('/login');
+    expect(res.headers.location).toContain('/auth');
     // Restore for cleanup
     await setUserDisabled(u.id, false);
   });
 
-  it('shows admin nav link for admin users on /dashboard', async () => {
+  it('shows admin nav link for admin users on /user/dashboard', async () => {
     const u = await createUserAdmin(uniqueEmail('admin-navlink'), 'pw123456', 'Admin', true);
     const res = await app.inject({
-      method: 'GET', url: '/dashboard',
+      method: 'GET', url: '/user/dashboard',
       cookies: { memory_session: loginCookie(u.id) },
     });
     expect(res.statusCode).toBe(200);
@@ -650,7 +650,7 @@ describe('Admin Panel: impersonation', async () => {
       cookies: adminCookies,
     });
     expect(res.statusCode).toBe(303);
-    expect(res.headers.location).toBe('/dashboard');
+    expect(res.headers.location).toBe('/user/dashboard');
 
     // Check the set-cookie headers: both admin_impersonate and a new memory_session
     const setCookies = (res as any).cookies as any[];
@@ -720,7 +720,7 @@ describe('Admin Panel: impersonation', async () => {
       cookies: { memory_session: loginCookie(admin.id) },
     });
     expect(res.statusCode).toBe(303);
-    expect(res.headers.location).toBe('/dashboard');
+    expect(res.headers.location).toBe('/user/dashboard');
   });
 
   it('refuses to impersonate a disabled user', async () => {
@@ -755,7 +755,7 @@ describe('Admin Panel: impersonation', async () => {
       cookies: { memory_session: loginCookie(nonAdmin.id) },
     });
     expect(res.statusCode).toBe(303);
-    expect(res.headers.location).toBe('/dashboard');
+    expect(res.headers.location).toBe('/user/dashboard');
   });
 });
 
@@ -768,15 +768,15 @@ describe('Disabled-user lockout on regular admin UI routes', async () => {
   beforeAll(async () => { app = await buildApp(); });
   afterAll(async () => { await app.close(); });
 
-  it('a disabled user is bounced from /dashboard to /login?error=disabled', async () => {
+  it('a disabled user is bounced from /user/dashboard to /auth?error=disabled', async () => {
     const u = await createUser(uniqueEmail('locked-out'), 'pw123456');
     await setUserDisabled(u.id, true);
     const res = await app.inject({
-      method: 'GET', url: '/dashboard',
+      method: 'GET', url: '/user/dashboard',
       cookies: { memory_session: loginCookie(u.id) },
     });
     expect(res.statusCode).toBe(303);
-    expect(res.headers.location).toContain('/login');
+    expect(res.headers.location).toContain('/auth');
     // Restore
     await setUserDisabled(u.id, false);
   });
