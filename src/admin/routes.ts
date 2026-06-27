@@ -597,7 +597,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
   });
 
   // GET /memories/:id/edit
-  app.get<{ Params: { id: string } }>('/memories/:id/edit', async (req, reply) => {
+  app.get<{ Params: { id: string } }>('/user/memories/:id/edit', async (req, reply) => {
     const userId = (req as any).userId;
     const lang = detectLang(req);
     const minds = await listMinds(userId);
@@ -627,7 +627,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
   });
 
   // POST /memories/:id/update
-  app.post<{ Params: { id: string } }>('/memories/:id/update', async (req, reply) => {
+  app.post<{ Params: { id: string } }>('/user/memories/:id/update', async (req, reply) => {
     const userId = (req as any).userId;
     const minds = await listMinds(userId);
     const mindId = (req.query as any).mind;
@@ -646,7 +646,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
   });
 
   // POST /memories/:id/delete
-  app.post<{ Params: { id: string } }>('/memories/:id/delete', async (req, reply) => {
+  app.post<{ Params: { id: string } }>('/user/memories/:id/delete', async (req, reply) => {
     const userId = (req as any).userId;
     const minds = await listMinds(userId);
     const mindId = (req.query as any).mind;
@@ -663,7 +663,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
   });
 
   // POST /memories/:id/verify — mark as human-verified ground truth
-  app.post<{ Params: { id: string } }>('/memories/:id/verify', async (req, reply) => {
+  app.post<{ Params: { id: string } }>('/user/memories/:id/verify', async (req, reply) => {
     const userId = (req as any).userId;
     const minds = await listMinds(userId);
     const mindId = (req.query as any).mind;
@@ -683,7 +683,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
   });
 
   // POST /memories/:id/unverify — revoke human verification
-  app.post<{ Params: { id: string } }>('/memories/:id/unverify', async (req, reply) => {
+  app.post<{ Params: { id: string } }>('/user/memories/:id/unverify', async (req, reply) => {
     const userId = (req as any).userId;
     const minds = await listMinds(userId);
     const mindId = (req.query as any).mind;
@@ -1183,7 +1183,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
   });
 
   // POST /tasks/:id/status – Change task status
-  app.post<{ Params: { id: string } }>('/tasks/:id/status', async (req, reply) => {
+  app.post<{ Params: { id: string } }>('/user/tasks/:id/status', async (req, reply) => {
     const userId = (req as any).userId;
     const minds = await listMinds(userId);
     const mindId = (req.query as any).mind;
@@ -1204,7 +1204,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
   });
 
   // GET /tasks/:id/edit – Edit task form
-  app.get<{ Params: { id: string } }>('/tasks/:id/edit', async (req, reply) => {
+  app.get<{ Params: { id: string } }>('/user/tasks/:id/edit', async (req, reply) => {
     const userId = (req as any).userId;
     const lang = detectLang(req);
     const minds = await listMinds(userId);
@@ -1257,7 +1257,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
   });
 
   // POST /tasks/:id/update – Save edited task
-  app.post<{ Params: { id: string } }>('/tasks/:id/update', async (req, reply) => {
+  app.post<{ Params: { id: string } }>('/user/tasks/:id/update', async (req, reply) => {
     const userId = (req as any).userId;
     const minds = await listMinds(userId);
     const mindId = (req.query as any).mind;
@@ -1275,7 +1275,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
   });
 
   // POST /tasks/:id/delete – Delete task
-  app.post<{ Params: { id: string } }>('/tasks/:id/delete', async (req, reply) => {
+  app.post<{ Params: { id: string } }>('/user/tasks/:id/delete', async (req, reply) => {
     const userId = (req as any).userId;
     const minds = await listMinds(userId);
     const mindId = (req.query as any).mind;
@@ -1474,7 +1474,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
   });
 
   // GET /scripts/:name/edit — edit a script
-  app.get<{ Params: { name: string } }>('/scripts/:name/edit', async (req, reply) => {
+  app.get<{ Params: { name: string } }>('/user/scripts/:name/edit', async (req, reply) => {
     const userId = (req as any).userId;
     const lang = detectLang(req);
     const script = (await pool.query(`SELECT * FROM agent_scripts WHERE user_id = $1 AND name = $2`, [userId, req.params.name])).rows[0] as any;
@@ -1496,7 +1496,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
   });
 
   // POST /scripts/:name/edit — save edited script
-  app.post<{ Params: { name: string } }>('/scripts/:name/edit', async (req, reply) => {
+  app.post<{ Params: { name: string } }>('/user/scripts/:name/edit', async (req, reply) => {
     const userId = (req as any).userId;
     const body = req.body as any;
     if (!body?.content) return reply.redirect('/user/scripts', 303);
@@ -1509,7 +1509,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
   });
 
   // GET /scripts/:name/view — view script content (read-only)
-  app.get<{ Params: { name: string } }>('/scripts/:name/view', async (req, reply) => {
+  app.get<{ Params: { name: string } }>('/user/scripts/:name/view', async (req, reply) => {
     const userId = (req as any).userId;
     const lang = detectLang(req);
     const script = (await pool.query(`SELECT * FROM agent_scripts WHERE user_id = $1 AND name = $2`, [userId, req.params.name])).rows[0] as any;
@@ -1526,7 +1526,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
   });
 
   // POST /scripts/:name/delete — delete a script
-  app.post<{ Params: { name: string } }>('/scripts/:name/delete', async (req, reply) => {
+  app.post<{ Params: { name: string } }>('/user/scripts/:name/delete', async (req, reply) => {
     const userId = (req as any).userId;
     await pool.query(`DELETE FROM agent_scripts WHERE user_id = $1 AND name = $2`, [userId, req.params.name]);
     return reply.redirect('/user/scripts', 303);
@@ -1768,7 +1768,7 @@ python install.py --synapse ${proto}://${host} --code ${escapeHtml(installCode)}
   });
 
   // GET /computers/:id/view — computer detail + command history + send command UI
-  app.get<{ Params: { id: string } }>('/computers/:id/view', async (req, reply) => {
+  app.get<{ Params: { id: string } }>('/user/computers/:id/view', async (req, reply) => {
     const userId = (req as any).userId;
     const lang = detectLang(req);
     const computer = await getComputer(userId, req.params.id);
@@ -1843,7 +1843,7 @@ python install.py --synapse ${proto}://${host} --code ${escapeHtml(installCode)}
   });
 
   // POST /computers/:id/command — WebUI form: queue a command
-  app.post<{ Params: { id: string } }>('/computers/:id/command', async (req, reply) => {
+  app.post<{ Params: { id: string } }>('/user/computers/:id/command', async (req, reply) => {
     const userId = (req as any).userId;
     const body = req.body as any;
     try {
@@ -1867,14 +1867,14 @@ python install.py --synapse ${proto}://${host} --code ${escapeHtml(installCode)}
   // POST /computers/:id/disable-ui (WebUI form action — redirects to /computers)
   // NOTE: The JSON API endpoint POST /computers/:id/disable is registered in
   // routes/computers.ts. We use a different path here to avoid Fastify duplicate-route error.
-  app.post<{ Params: { id: string } }>('/computers/:id/disable-ui', async (req, reply) => {
+  app.post<{ Params: { id: string } }>('/user/computers/:id/disable-ui', async (req, reply) => {
     const userId = (req as any).userId;
     await disableComputer(userId, req.params.id);
     return reply.redirect('/user/computers', 303);
   });
 
   // POST /computers/:id/delete-ui (WebUI form action — redirects to /computers)
-  app.post<{ Params: { id: string } }>('/computers/:id/delete-ui', async (req, reply) => {
+  app.post<{ Params: { id: string } }>('/user/computers/:id/delete-ui', async (req, reply) => {
     const userId = (req as any).userId;
     await deleteComputer(userId, req.params.id);
     return reply.redirect('/user/computers', 303);
