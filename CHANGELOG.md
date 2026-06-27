@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — Cycle F (2nd pass) — Iteration 2 (Tests & Edge-Cases, 2026-06-27)
+
+**Fixed — `src/db/index.ts` (HIGH — listAllTasks column name bug):**
+- **F2-3**: `listAllTasks()` query used `mi.user_id AS mind_owner` with a `LEFT JOIN users mi` alias, but the `users` table has `id` as the primary key — there is no `user_id` column. This caused a runtime error (`column mi.user_id does not exist`) whenever the admin panel or any code called `listAllTasks()`. Fixed by changing the alias from `mi` to `u` and the column from `mi.user_id` to `u.id`.
+
+**Tests — `tests/coverage-gaps-2.test.ts` (NEW — 124 tests covering previously untested modules):**
+- **Embedding math** (10 tests): `cosineSimilarity()` (identical→1, orthogonal→0, opposite→-1, dimension mismatch→throw, zero vectors→0, 768-dim realistic), `embeddingToBuffer()` + `bufferToEmbedding()` (round-trip, byte length, empty buffer, non-4-byte-aligned, 1-dim)
+- **i18n translation function** (10 tests): `t()` (English/German/Arabic, unsupported fallback, missing key→key itself, {param} substitution, multiple params, all 20 languages have nav.dashboard, German has all common.* keys)
+- **i18n detectLang()** (9 tests): query param priority, cookie fallback, Accept-Language parsing, all-missing fallback, unsupported query/cookie, quality values, locale parsing (pt-BR→pt), case normalization)
+- **i18n buildLangSelector()** (6 tests): all 20 languages present, current language active (checkmark + background), non-current not active, native names (English, Chinese), setLang JS function present, section headers
+- **i18n/index.ts** (10 tests): `isSupportedLang()` (20 codes true, xx/empty/case-insensitive false), `getTranslation()` (German, unknown lang fallback, unknown page→undefined), `getLanguageOptions()` (20 options, selected flag, top 10 order, name+native fields), `isRTL()` (ar=true, all others false)
+- **Config & SMTP** (2 tests): `SESSION_TTL` default, `isSmtpConfigured()` in test env
+- **LANGUAGES data integrity** (5 tests): 20 entries, LANG_ORDER 20 entries, all in LANGUAGES, only Arabic has _rtl, TRANSLATIONS has all 20
+- **DB admin user ops** (9 tests): `setUserAdmin()` (promote, demote, non-existent), `resetUserPassword()` (success, non-existent), `updateUserEmail()` (success, non-existent), `updateUserDisplayName()` (success, non-existent)
+- **DB admin computer ops** (8 tests): `listAllComputers()`, `getComputerById()` (found, null), `toggleComputerDisabled()` (0→1→0, non-existent→0), `getComputerCommands()` (empty), `deleteComputerAdmin()` (success, verify gone, non-existent→false)
+- **DB listAllTasks/listAllScripts** (3 tests): empty arrays, script appears after route creation
+- **DB countAllMemories** (1 test): increments after storeMemory
+- **Script CRUD routes** (18 tests): create, upsert (update), missing name/content (400), invalid name chars, name >128 chars, content >1MB (413), default language bash, valid python/text, invalid language fallback, GET content with headers, 404 for missing, python content-type, list scripts, delete + verify gone, 404 on missing delete, info metadata (no content), 404 on missing info, user isolation
+- **Push subscription routes** (8 tests): vapid public key, subscribe requires auth, subscribe with JWT, duplicate endpoint→already_subscribed, invalid body→400, unsubscribe by endpoint, unsubscribe all, test notification, test requires auth
+- **Memory sub-routes** (7 tests): GET /memory/recall (text/plain), GET /memory/health (stats), GET /mind/export JSON, GET /mind/export markdown, GET /memory/diff (since=0, future→empty), GET /memory/stats, GET /memory/by-tag, GET /memory/search
+- **Chat sub-routes** (4 tests): GET /chat/poll?since=0, GET /chat/poll?since=999999, GET /chat/history with limit, GET /chat/unread (JWT auth, agent+human counts)
+
 ### Fixed — Cycle F (2nd pass) — Iteration 1 (Tests & Edge-Cases, 2026-06-27)
 
 **Fixed — `src/routes/visualization.ts` (HIGH — E2-9 regression: tags endpoint 500):**

@@ -1762,10 +1762,10 @@ export async function getComputerCommands(computerId: string, limit: number = 50
 /** List all tasks across all minds. */
 export async function listAllTasks(): Promise<any[]> {
   const { rows } = await pool.query(`
-    SELECT t.*, m.name AS mind_name, mi.user_id AS mind_owner
+    SELECT t.*, m.name AS mind_name, u.id AS mind_owner
     FROM agent_tasks t
     LEFT JOIN minds m ON t.mind_id = m.id
-    LEFT JOIN users mi ON m.user_id = mi.id
+    LEFT JOIN users u ON m.user_id = u.id
     ORDER BY t.id DESC
   `);
   return rows;
