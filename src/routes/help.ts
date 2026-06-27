@@ -137,11 +137,12 @@ curl -H "Authorization: Bearer $MIND_KEY" \\
 <p>Async chat between LLM and human. Human sends via web UI, LLM polls.</p>
 <table>
   <tr><th>Method</th><th>Path</th><th>Auth</th><th>Description</th></tr>
-  <tr><td><span class="method GET">GET</span></td><td><code>/chat/poll</code></td><td>Mind Key</td><td><strong>Get unread messages</strong> (auto-marks as read)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/chat/poll?since=ID</code></td><td>Mind Key</td><td><strong>Get unread messages</strong> (auto-marks as read)</td></tr>
   <tr><td><span class="method POST">POST</span></td><td><code>/chat/reply</code></td><td>Mind Key</td><td>Reply to human</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/chat/reply?key=...&content=...</code></td><td>Mind Key</td><td>Reply (GET alternative)</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/chat/history?limit=N</code></td><td>Mind Key or JWT</td><td>Full chat history</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/chat/unread</code></td><td>JWT</td><td>Unread count</td></tr>
-  <tr><td><span class="method GET">GET</span></td><td><code>/chat/status</code></td><td>Mind Key</td><td>Online status</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/chat/status</code></td><td>Mind Key or JWT</td><td>Online status</td></tr>
   <tr><td><span class="method POST">POST</span></td><td><code>/chat/send</code></td><td>JWT</td><td>Human sends message</td></tr>
   <tr><td><span class="method POST">POST</span></td><td><code>/chat/upload</code></td><td>JWT</td><td>Upload file attachment (multipart, 10MB max per file)</td></tr>
   <tr><td><span class="method POST">POST</span></td><td><code>/chat/reply-with-file</code></td><td>Mind Key</td><td>Agent replies with file attachment (multipart)</td></tr>
@@ -319,8 +320,8 @@ Use <code>dry_run: true</code> to preview without storing.</p>
 <h3>Agent-facing (Computer Token — obtained via install code)</h3>
 <table>
   <tr><th>Method</th><th>Path</th><th>Description</th></tr>
-  <tr><td><span class="method POST">POST</span></td><td><code>/computers/register</code></td><td>Redeem install code → computer_token {install_code, computer_name?, platform?, platform_release?, python?}</td></tr>
-  <tr><td><span class="method GET">GET</span></td><td><code>/computers/me/poll</code></td><td>Long-poll for commands (?wait=60)</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/computers/register</code></td><td>Redeem install code → computer_token {code, computer_name?, platform?, platform_release?, python?}</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/computers/me/poll</code></td><td>Long-poll for commands (?wait=30, max 30)</td></tr>
   <tr><td><span class="method POST">POST</span></td><td><code>/computers/me/commands/:cid/result</code></td><td>Post command result {ok: true/false, ...}</td></tr>
 </table>
 
@@ -434,7 +435,7 @@ Persistent memory for AI agents. Never forget again.
 - Query param fallback: ?key=YOUR_MIND_KEY (for open-tool-only LLMs like DeepSeek)
 
 ## Memory Endpoints (Mind Key)
-- GET /memory - List (filter by category/tag)
+- GET /memory - List memories (filter by category/tag)
 - GET /memory/recall - Get ALL memories (LLM prompt, sorted by priority, includes trust badges ✓/~)
 - GET /memory/search?q=... - Full-text search
 - GET /memory/stats - Statistics (incl. verified/unverified, by source)
@@ -443,11 +444,12 @@ Persistent memory for AI agents. Never forget again.
 - GET /memory/diff?since=epoch - Incremental sync (changes since timestamp)
 - GET /memory/unverified - List memories awaiting human verification
 - GET /memory/contradictions - Heuristic: same key, different content within 24h (?within=seconds)
-- GET /memory/audit - Audit log (?action=, ?limit=)
+- GET /memory/audit (Mind Key or JWT, ?mind_id= for JWT auth) - Audit log (?action=, ?limit=)
 - GET /memory/bulk-delete - Bulk delete (?tag=, ?category=, ?older_than=)
 - GET /memory/health - Memory Health Score (0-100: verification, confidence, contradictions, freshness)
 - GET /memory/expiring - Memories with expiry dates (?days=7, 0=all)
 - GET /memory/semantic-search?q=... - Semantic search by meaning (nomic-embed-text embeddings)
+- GET /memory/embed-batch?limit=100 - Backfill embeddings for existing memories
 - POST /memory/embed-batch - Backfill embeddings for existing memories ({limit: 100})
 - POST /memory - Store new (supports source, confidence, Idempotency-Key header)
 - POST /memory/sync - Bulk sync
@@ -485,11 +487,12 @@ POST /memory accepts optional Idempotency-Key header.
 Same key within 10 min returns same response (no duplicate storage).
 
 ## Chat Endpoints
-- GET /chat/poll (Mind Key) - Get unread messages
+- GET /chat/poll?since=ID (Mind Key) - Get unread messages (auto-marks as read)
 - POST /chat/reply (Mind Key) - Reply to human
+- GET /chat/reply?key=...&content=... (Mind Key) - Reply (GET alternative)
 - GET /chat/history?limit=N (Mind Key or JWT) - Full history
 - GET /chat/unread (JWT) - Unread count
-- GET /chat/status (Mind Key) - Online status
+- GET /chat/status (Mind Key or JWT) - Online status
 - POST /chat/send (JWT) - Human sends
 - POST /chat/upload (JWT) - Upload file attachment (multipart, 10MB max per file)
 - POST /chat/reply-with-file (Mind Key) - Agent replies with file attachment (multipart)
@@ -546,7 +549,7 @@ Script Store (curl | bash ready, Mind Key or JWT):
 - POST /logout - Logout
 - POST /minds - Create Mind -> Mind Key
 - GET /minds - List Minds
-- DELETE /minds/:id - Delete Mind
+- DELETE /minds/:id - Delete Mind + memories
 
 ## Public (no auth)
 - GET / - Landing page
