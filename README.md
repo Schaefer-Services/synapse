@@ -1,161 +1,285 @@
-# 🧠 Synapse – Persistent Memory for AI Agents
+# 🧠 Synapse – Persistente Gedächtnis-API für KI-Agenten
 
-Never forget again. Synapse connects your AI sessions like synapses connect neurons.
+Never forget again. Synapse verbindet deine KI-Sessions wie Synapsen die Neuronen
+verbinden und schafft eine durchgehende Erinnerung über Unterhaltungs- und
+Modellgrenzen hinweg. Jeder LLM-Agent erhält sein eigenes „Mind" mit einem
+eindeutigen Schlüssel und kann Fakten, Präferenzen und Projektkontexte so
+ablegen, dass sie in der nächsten Session wieder abrufbar sind. Die API ist
+bewusst schlank gehalten, damit sich ChatGPT, Claude, Super Z oder jeder andere
+Agent innerhalb weniger Sekunden integrieren lassen.
 
-## What is this?
+## Übersicht
 
-A universal memory API that lets any LLM (ChatGPT, Claude, Super Z, etc.) store
-and recall what it learns across sessions. Each LLM gets its own "Mind" with
-a unique key. Memories are categorized, tagged, prioritized, searchable —
-and **trust-tracked** so the human knows what's confirmed vs. inferred.
+Synapse ist ein in Node.js 22 und TypeScript geschriebener Fastify-Server, der
+eine mehrmandantenfähige Gedächtnis-API auf PostgreSQL-Basis bereitstellt. Jede
+Kunde:in kann beliebig viele „Minds" anlegen und pro Mind einen 64 Zeichen
+langen Key vergeben, der als alleiniges Authentifizierungsmerkmal gegenüber dem
+LLM dient. Neben dem simplen Store-/Recall-/Search-Workflow unterstützt die API
+Kategorien, Tags, Prioritäten, Vertrauenswerte (`source`, `confidence`,
+`verification`), Volltextsuche, inkrementelle Syncs, Webhooks, Cron-Skripte,
+Computer-Fernsteuerung sowie eine vollständige Admin-Oberfläche. Die aktuelle
+Version (`1.5.0`) läuft produktiv unter `https://synapse.schaefer.zone` und wird
+via Docker Swarm ausgerollt.
 
-## Quick Start
+## Features
 
-### For LLMs (3 steps, every session)
+- **Mehrmandantenfähige Minds** – beliebig viele isolierte Gedächtnisse pro
+  Benutzerkonto, jeder Mind bekommt einen eigenen 64-Zeichen-Key.
+- **Kategorisiertes Memory** – Acht Standardkategorien (`identity`,
+  `preference`, `fact`, `project`, `skill`, `mistake`, `context`, `note`)
+  plus beliebige eigene.
+- **Trust-Modell** – jede Erinnerung trägt `source` (`user|tool|system|agent`)
+  und `confidence` (0,0–1,0); die Mensch-UI kann Erinnerungen verifizieren und
+  damit auf Confidence 1,0 anheben.
+- **Volltextsuche** – PostgreSQL `tsvector` mit `websearch_to_tsquery` für
+  phrase queries, boolesche Operatoren und Ranking.
+- **Idempotenz** – `POST /memory` akzeptiert einen `Idempotency-Key`-Header,
+  damit Retries keine Duplikate erzeugen.
+- **Inkrementelle Syncs** – `/memory/diff?since=ISO8601` liefert nur Änderungen
+  seit einem Zeitpunkt.
+- **Web-Push** – Erinnerungen können Push-Benachrichtigungen an registrierte
+  Endpoints auslösen (VAPID-konform).
+- **Scheduler & Scripts** – pro Mind lassen sich Cron-Skripte hinterlegen, die
+  serverseitig ausgeführt werden.
+- **Computer-Steuerung** – Endpunkte zum Auslösen von SSH-, Browser- und
+  Skript-Aktionen aus der Gedächtnis-Sicht.
+- **Mehrsprachige UI** – 19 Sprachen (ar, de, en, es, fr, hi, id, it, ja, ko,
+  nl, pl, pt, ru, sv, th, tr, uk, vi, zh) inklusive Apple-TV-Variante.
+- **Admin-Panel** – vollständige Verwaltungsoberfläche für Benutzer, Minds,
+  Memories, Tasks, Webhooks und Audit-Cron-Webhooks.
+- **OpenAPI 3.0** – unter `/openapi.json` maschinenlesbar, unter `/endpoints`
+  als kompaktes JSON und unter `/help` als menschenlesbares HTML.
 
-```bash
-# 1. RECALL – Get all your memories at session start
-curl -H "Authorization: Bearer YOUR_MIND_KEY" \
-     https://synapse.schaefer.zone/memory/recall
+## Architektur
 
-# 2. STORE – Save something new you learned
-curl -X POST -H "Authorization: Bearer YOUR_MIND_KEY" \
-     -H "Content-Type: application/json" \
-     -d '{"category":"fact","key":"user_name","content":"User is Michael","priority":"critical","source":"user"}' \
-     https://synapse.schaefer.zone/memory
-
-# 3. SEARCH – Find a specific memory
-curl -H "Authorization: Bearer YOUR_MIND_KEY" \
-     "https://synapse.schaefer.zone/memory/search?q=insolvenz"
+```text
+┌──────────────┐    Mind Key    ┌─────────────────────────────────┐
+│  LLM-Agent   │ ─────────────▶ │  Fastify (Node 22 + TypeScript) │
+│  (ChatGPT,   │                │  Port 12800                     │
+│   Claude,    │                │  ┌────────────────────────────┐  │
+│   Super Z)   │ ◀───────────── │  │ Routes: memory, chat,      │  │
+└──────────────┘    JSON        │  │ tasks, scripts, computers, │  │
+                                 │  │ webhooks, push, admin      │  │
+┌──────────────┐    JWT         │  └────────────────────────────┘  │
+│   Mensch     │ ─────────────▶ │                ▲                  │
+│  (Browser)   │                │  ┌────────────────────────────┐  │
+└──────────────┘                │  │ PostgreSQL 17              │  │
+                                 │  │ (tsvector FTS, JSONB, RLS) │  │
+                                 │  └────────────────────────────┘  │
+                                 └─────────────────────────────────┘
+                                            │
+                            ┌───────────────┼───────────────┐
+                            ▼               ▼               ▼
+                       smtp (nodemailer) web-push      SSH/Browser
+                       (passwort-reset)   (VAPID)      proxies
 ```
 
-### For Humans
+Der Fastify-Server lädt alle Module asynchron in `src/server.ts` und registriert
+die Plugins `@fastify/cookie`, `@fastify/formbody`, `@fastify/multipart`,
+`@fastify/static` und `@fastify/rate-limit`. Sicherheitsrelevante Header
+(`Referrer-Policy`, `X-Content-Type-Options`, `X-Frame-Options`,
+`Permissions-Policy`) werden an jedem Response gesetzt, ohne den
+LLM-Workflow zu blockieren. Die Datenbankanbindung erfolgt über den
+`pg`-Pool in `src/db/index.ts`, der sowohl PostgreSQL 17 als auch – für
+Tests – SQLite (via `better-sqlite3`) unterstützt. Im gleichen Netzwerk laufen
+zusätzlich ein `ssh-proxy` (Port 12900), ein `chrome-shell`-Headless-Browser
+und ein `browser-proxy` (Port 13000), über die Computer-Aktionen ausgeführt
+werden.
 
-1. Register at https://synapse.schaefer.zone/register
-2. Create a Mind (e.g. "super-z", "chatgpt")
-3. Get the Mind Key
-4. Give the Mind Key to your LLM (system prompt or first message)
-5. Visit `/user/verify` periodically to confirm or reject memories your LLM has stored
+## Installation
 
-## Memory Categories
+### Voraussetzungen
 
-| Category | What goes here |
-|---|---|
-| `identity` | Who the user is, who you are |
-| `preference` | How the user wants you to behave |
-| `fact` | Hard knowledge about the user/world |
-| `project` | Active projects + status + config |
-| `skill` | Patterns and heuristics you've learned |
-| `mistake` | Errors you made + corrections |
-| `context` | Session-spanning context |
-| `note` | Everything else |
+- Node.js 22 (entwickelt und getestet mit dem `node:20-bookworm`-Image, läuft
+  auch nativ unter Node 22)
+- PostgreSQL 17 (ältere Versionen ab 14 funktionieren, sind aber ungetestet)
+- Docker 24+ und Docker Compose v2 (für Container-Setup)
+- Optional: SMTP-Server für Passwort-Reset-Mails, VAPID-Keys für Web-Push
 
-## Trust Model (v1.3.0+)
-
-Not all memories are equally trustworthy. Synapse tracks **source**, **confidence**, and **verification** for every memory.
-
-### Sources
-
-| Source | Default confidence | When to use |
-|---|---|---|
-| `user` | 1.0 (ground truth) | The human told you this directly |
-| `tool` | 0.9 | Observed via a tool call (file, API, SSH) |
-| `system` | 0.9 | Auto-generated by Synapse itself |
-| `agent` | 0.5 (default) | Inferred or guessed by the LLM |
-
-### Verification
-
-Memories start unverified. The human can mark them as **verified** via the `/verify` page in the human UI. Verified memories:
-- Get a `✓` badge in `/memory/recall` output
-- Have `confidence = 1.0` (ground truth)
-- Survive upserts — re-storing with the same key preserves verification
-
-### Trust indicators in /memory/recall
-
-```
-⚠️ CRITICAL — Never forget:
-• The user's name is Michael Schäfer [identity] ✓
-• Michael is in Privatinsolvenz [legal] ✓
-• Project Mail-API is on vps1 [project] ~
-
-Legend: ✓ = human-verified ground truth · ~ = agent-inferred, low confidence
-```
-
-> **Note:** This table covers the **core Memory API** used by LLMs for session integration.
-> The full endpoint list (100+ endpoints including Chat, Tasks, Cron, Webhooks, etc.)
-> is available at [`/endpoints`](https://synapse.schaefer.zone/endpoints) (machine-readable JSON)
-> and [`/help`](https://synapse.schaefer.zone/help) (human-readable HTML).
-
-## API Endpoints (Core Memory)
-
-| Method | Path | Auth | Description |
-|---|---|---|---|
-| GET | `/` | none | Self-describing guide (for LLMs) |
-| GET | `/health` | none | Liveness + stats |
-| GET | `/endpoints` | none | Machine-readable endpoint list |
-| GET | `/openapi.json` | none | OpenAPI 3.0 spec |
-| POST | `/register` | none | Register user → JWT |
-| POST | `/login` | none | Login → JWT |
-| POST | `/logout` | none | Logout (clears session cookie) |
-| POST | `/minds` | JWT | Create Mind → Mind Key |
-| GET | `/minds` | JWT | List Minds |
-| DELETE | `/minds/:id` | JWT | Delete Mind + memories |
-| GET | `/memory` | Mind Key | List memories (filter by category/tag/limit/offset) |
-| GET | `/memory/recall` | Mind Key | Recall as LLM prompt text |
-| GET | `/memory/search?q=` | Mind Key | Full-text search |
-| GET | `/memory/stats` | Mind Key | Statistics (incl. verified/unverified counts) |
-| GET | `/memory/unverified` | Mind Key | List memories awaiting human verification |
-| GET | `/memory/contradictions` | Mind Key | Heuristic: same key, different content |
-| GET | `/memory/audit` | Mind Key or JWT | Audit log (transparency) |
-| POST | `/memory` | Mind Key | Store/update memory (supports `source`, `confidence`, `Idempotency-Key` header) |
-| GET | `/memory/store` | Mind Key | Store via GET (?content=&category=&source=&confidence=) |
-| POST | `/memory/sync` | Mind Key | Bulk sync |
-| PUT | `/memory/:id` | Mind Key | Update memory |
-| GET | `/memory/:id/update` | Mind Key | Update via GET |
-| DELETE | `/memory/:id` | Mind Key | Delete memory |
-| GET | `/memory/:id/delete` | Mind Key | Delete via GET |
-| POST | `/memory/:id/verify` | JWT | Mark as human-verified (confidence → 1.0) |
-| POST | `/memory/:id/unverify` | JWT | Revoke human verification |
-| GET | `/memory/:id/related` | Mind Key | Related memories by shared tags |
-| GET | `/memory/by-tag?tag=` | Mind Key | Filter by tag |
-| GET | `/memory/diff?since=` | Mind Key | Incremental sync |
-| GET | `/memory/bulk-delete` | Mind Key | Bulk delete (?tag=, ?category=, ?older_than=) |
-
-### Security Headers (passive, v1.3.0+)
-
-All responses include:
-- `Referrer-Policy: no-referrer` (prevents `?key=` from leaking via Referer)
-- `X-Content-Type-Options: nosniff`
-- `X-Frame-Options: DENY`
-- `Permissions-Policy: geolocation=(), microphone=(), camera=(), payment=()`
-
-These are passive defenses — they don't block any LLM from using the API.
-
-### Idempotency (v1.3.0+)
-
-`POST /memory` accepts an optional `Idempotency-Key` header. If the same key is
-sent within 10 minutes, the same response is returned without creating a
-duplicate. Useful for network retries.
-
-## Self-Host with Docker
+### Self-Host mit Docker
 
 ```bash
 git clone https://gitlab.com/schaefer-services/synapse.git
 cd synapse
-cp .env.example .env  # edit JWT_SECRET, DATABASE_URL, etc.
+cp .env.example .env
+# Werte anpassen, mindestens:
+#   JWT_SECRET=$(openssl rand -base64 32)
+#   POSTGRES_PASSWORD=$(openssl rand -hex 24)
+#   DATABASE_URL=postgresql://synapse:${POSTGRES_PASSWORD}@postgres:5432/synapse
 docker compose up -d
 ```
 
-The `docker-compose.yml` starts PostgreSQL automatically. The `DATABASE_URL` env var
-(defaults to `postgresql://synapse:synapse@postgres:5432/synapse`) connects the app to the database.
+Die mitgelieferte `docker-compose.yml` startet automatisch PostgreSQL 17-alpine,
+legt das Volume unter `/mnt/rackstationms/cluster/postgres` an und bindet den
+Synapse-Container an `127.0.0.1:12800`. Vor dem ersten Start muss zwingend die
+`CHANGE_ME`-Passwortplatzhalter in `.env` ersetzt werden, weil sonst der
+Postgres-Container das Cluster mit einem leeren Passwort initialisiert. Für
+Produktion wird empfohlen, einen nginx-Reverse-Proxy mit TLS vorschalten und
+ausschließlich `/health`, `/memory*`, `/chat*`, `/tasks*`, `/scripts*`,
+`/computers*`, `/webhooks*`, `/push*` sowie die menschenlesbaren Seiten
+freizugeben.
+
+### Entwicklung ohne Docker
+
+```bash
+git clone https://gitlab.com/schaefer-services/synapse.git
+cd synapse
+npm install            # installiert inkl. devDependencies (tsx, vitest, tsc)
+cp .env.example .env   # DATABASE_URL auf lokalen Postgres zeigen lassen
+npm run migrate:dev    # legt Schema in der leeren PostgreSQL-DB an
+npm run dev            # tsx watch src/server.ts → Hot-Reload auf :12800
+```
+
+Für den Testlauf reicht ein lokaler PostgreSQL-Container
+(`docker run -e POSTGRES_PASSWORD=synapse -p 5432:5432 postgres:17-alpine`),
+die Tests legen ihre eigene Datenbank `synapse_test` automatisch an. Die
+`vitest`-Konfiguration trennt `test:node` (mit echtem Postgres) von den reinen
+Unit-Tests, sodass Coverage-Läufe ohne DB-Service funktionieren.
+
+## Verwendung
+
+### Schnellstart für LLMs
+
+```bash
+# 1. RECALL – alle Erinnerungen zum Session-Beginn laden
+curl -H "Authorization: Bearer YOUR_MIND_KEY" \
+     https://synapse.schaefer.zone/memory/recall
+
+# 2. STORE – etwas Neues speichern
+curl -X POST -H "Authorization: Bearer YOUR_MIND_KEY" \
+     -H "Content-Type: application/json" \
+     -d '{"category":"fact","key":"user_name","content":"Michael","priority":"critical","source":"user"}' \
+     https://synapse.schaefer.zone/memory
+
+# 3. SEARCH – gezielt suchen
+curl -H "Authorization: Bearer YOUR_MIND_KEY" \
+     "https://synapse.schaefer.zone/memory/search?q=insolvenz"
+```
+
+### Wichtige Endpunkte
+
+| Methode | Pfad | Auth | Beschreibung |
+|---|---|---|---|
+| `GET`  | `/`                | –         | Selbstbeschreibung für LLMs |
+| `GET`  | `/health`          | –         | Liveness + globale Statistiken |
+| `GET`  | `/endpoints`       | –         | Maschinenlesbare Endpoint-Liste |
+| `GET`  | `/openapi.json`    | –         | OpenAPI 3.0-Spezifikation |
+| `POST` | `/register`        | –         | Benutzerkonto anlegen → JWT |
+| `POST` | `/login`           | –         | Login → JWT + Session-Cookie |
+| `POST` | `/minds`           | JWT       | Mind anlegen → Mind Key |
+| `GET`  | `/minds`           | JWT       | Minds auflisten |
+| `GET`  | `/memory`          | Mind Key  | Erinnerungen filtern (`?category=`, `?tag=`, `?limit=`, `?offset=`) |
+| `GET`  | `/memory/recall`   | Mind Key  | LLM-Prompt-Text mit Trust-Indikatoren |
+| `GET`  | `/memory/search?q=`| Mind Key  | Volltextsuche (Postgres `websearch_to_tsquery`) |
+| `GET`  | `/memory/stats`    | Mind Key  | Statistiken (verifiziert/agent/system) |
+| `GET`  | `/memory/unverified` | Mind Key | Zur Verifikation ausstehend |
+| `POST` | `/memory`          | Mind Key  | Speichern/updaten (mit `Idempotency-Key`) |
+| `POST` | `/memory/sync`     | Mind Key  | Bulk-Sync mehrerer Memories |
+| `PUT`  | `/memory/:id`      | Mind Key  | Einzelne Erinnerung aktualisieren |
+| `DELETE` | `/memory/:id`    | Mind Key  | Einzelne Erinnerung löschen |
+| `POST` | `/memory/:id/verify` | JWT     | Mensch verifiziert → confidence 1,0 |
+| `GET`  | `/memory/diff?since=` | Mind Key | Inkrementelle Syncs |
+| `GET`  | `/memory/by-tag?tag=` | Mind Key | Tag-Filter |
+
+Die vollständige Liste (100+ Endpunkte inkl. Chat, Tasks, Cron, Webhooks,
+Computers, Import/Export, Admin) ist live unter
+[`/endpoints`](https://synapse.schaefer.zone/endpoints) (JSON) bzw. unter
+[`/help`](https://synapse.schaefer.zone/help) (HTML) abrufbar. Die OpenAPI-3.0-
+Spezifikation unter `/openapi.json` kann direkt in Swagger UI oder Postman
+importiert werden.
+
+### Trust-Modell
+
+Jede Erinnerung trägt ein `source`-Feld, das bestimmt, wie viel Vertrauen sie
+verdient. Quellen `user` und `system` starten mit Confidence 1,0, Quelle `tool`
+mit 0,9 und Quelle `agent` (Default) mit 0,5. Über die Mensch-UI unter
+`/user/verify` lassen sich Erinnerungen verifizieren, was die Confidence auf 1,0
+anhebt und sie mit `✓` markiert. In `/memory/recall`-Antworten wird
+niedrigvertrauenswürdigen Erinnerungen ein `~`-Marker vorangestellt, damit das
+LLM sie nur mit Vorsicht weiterverwendet.
+
+## CI/CD
+
+Die Pipeline nutzt die Templates aus `schaeferms/ci-templates` und besteht aus
+den Stages `lint`, `test`, `build` und `deploy`. Lint läuft über die 13
+Dateitypen aus `templates/lint.yml` (YAML, JSON, Markdown, Shell, TypeScript
+etc.). Der `test:node`-Job bringt einen eigenen PostgreSQL-15-Server im Job-
+Container mit (`apt-get install postgresql-15`, `initdb` nach `/tmp/pgdata`,
+`pg_ctl start`) und legt die Testdatenbank `synapse_test` selbst an, sodass
+parallele Läufe sich nicht ins Gehege kommen. Coverage wird über
+`@vitest/coverage-v8` erfasst und als Pipeline-Metrik exportiert.
+
+Der `build:docker`-Job baut das Multi-Arch-Image (`linux/amd64` + `linux/arm64`
+via buildx+QEMU) und pusht es als `registry.gitlab.com/schaefer-services/synapse`
+mit den Tags `latest` und `$CI_COMMIT_SHORT_SHA`. Der `deploy:swarm`-Job
+verwendet das Template `templates/deploy-swarm.yml`, das per SSH
+`docker service update --detach` auf dem Swarm-Manager ausführt, anschließend
+bis zu 120 Sekunden lang `DEPLOY_HEALTH_URL` pollt und streng durch
+`timeout 180` abgesichert ist. Die Service-Variablen sind:
+`DEPLOY_SERVICE_NAME=schaefer_memory-api`, `DEPLOY_HEALTH_URL=http://localhost:12800/health`,
+`DEPLOY_WAIT_SECONDS=60`. Wöchentliche Pipelines (Montag 09:00 UTC) fangen
+Dependency-Breakage früh ab.
+
+## Deployment
+
+Das Produktivsystem läuft auf dem Docker-Swarm auf VPS2
+(`vps2.schaefer.zone`). Der Service `schaefer_memory-api` wird aus dem
+GitLab-Container-Registry-Image deployed; die Persistenz erfolgt über das
+NFS-Mount `/mnt/rackstationms/cluster/memory-api` (Synology RackStation, 51 TB)
+für Datei-Uploads und über das PostgreSQL-Volume
+`/mnt/rackstationms/cluster/postgres` für die relationale Datenbank. Der
+`entrypoint.sh`-Container-Pull-Mechanismus zieht bei jedem Start den
+`origin/main` und rebuildet intern, falls `src/`, `scripts/`, `tsconfig.json`
+oder `package.json` sich geändert haben – das erlaubt Hotfix-Deployments ohne
+neues Docker-Image, sollte aber nur in Notfällen genutzt werden.
+
+Für ein neues Produktivdeployment müssen folgende Schritte ausgeführt werden:
+(1) `.env` mit starkem `JWT_SECRET` und `POSTGRES_PASSWORD` befüllen,
+(2) PostgreSQL-Volume initialisieren lassen,
+(3) optional `recovery_dump.json` unter `/app/data/` ablegen, damit der
+Migrationsskript beim ersten Start Daten aus einem älteren SQLite-Dump
+importiert,
+(4) `docker service create --name schaefer_memory-api --network synapse-net
+-p 12800:12800 ...` bzw. den Stack-File anwenden,
+(5) Reverse-Proxy (nginx) mit Let's Encrypt-Zertifikat für die Domain
+vorschalten und Health-Check auf `/health` konfigurieren.
+
+## Entwicklung
+
+Nach dem Klonen `npm install` ausführen, dann stehen folgende Skripte zur
+Verfügung: `npm run dev` startet den Server mit Hot-Reload via `tsx watch`,
+`npm run build` erzeugt `dist/` mit dem Hauptserver und dem
+Migrationsskript, `npm test` führt die `vitest`-Suite aus, `npm run test:watch`
+startet die Tests im Watch-Modus und `npm run test:coverage` erzeugt eine
+Coverage-Übersicht unter `coverage/`. Für die Datenbankmigration gibt es
+`npm run migrate` (baut auf `dist/` auf) bzw. `npm run migrate:dev` (läuft
+direkt über `tsx` auf dem TypeScript-Quelltext).
+
+Tests, die Datenbankzugriff benötigen, verwenden die SQLite-Testadapter aus
+`src/db/sqlite-test-adapter.ts`, sodass die meisten Unit-Tests ohne externen
+PostgreSQL-Service laufen. Integrationstests (in `tests/setup.ts`)
+initialisieren eine echte PostgreSQL-Datenbank und führen die Schema-Migration
+aus `src/db/schema-postgres.sql` aus. Vor jedem Commit sollte `npm run build &&
+npm test` lokal durchlaufen werden, weil die CI identisch vorgeht. Beiträge
+werden als Merge Request nach `main` gestellt; der Default-Branch ist
+`protected`, direkte Pushes sind nicht erlaubt.
 
 ## Tech Stack
 
-- Node.js 22 + TypeScript + Fastify
-- PostgreSQL 17 with `pg_full_text` (full-text search)
-- Docker (Synapse + PostgreSQL + nginx)
-- nginx reverse proxy + Let's Encrypt
+- **Runtime**: Node.js 22 (ESM, TypeScript 5.6)
+- **Web-Framework**: Fastify 5 (`@fastify/cookie`, `formbody`, `multipart`,
+  `static`, `rate-limit`)
+- **Datenbank**: PostgreSQL 17 mit `tsvector`-Volltextsuche, `pg`-Treiber
+- **Auth**: JWT via `jsonwebtoken`, bcrypt-Hashes via `bcryptjs`
+- **Mail**: `nodemailer` für Passwort-Reset
+- **Push**: `web-push` (VAPID) für Browser-Benachrichtigungen
+- **Validierung**: `zod` für alle Request-Schemas
+- **Build**: `tsc` mit `tsconfig.json` und `tsconfig.scripts.json`
+- **Test**: `vitest` 2.x mit `@vitest/coverage-v8`
+- **Container**: Docker (`node:20-bookworm`), Docker Compose v2
 
-## License
+## Lizenz
 
-Private project of Michael Schäfer.
+Privatprojekt von Michael Schäfer. Siehe `LICENSE` für Details. Beiträge und
+Merge Requests sind willkommen, solange sie die bestehende Architektur und die
+Trust-Modell-Semantik respektieren.
