@@ -459,7 +459,20 @@ export default async function (app: FastifyInstance) {
   #result.error { background: rgba(248,113,113,0.1); border: 1px solid var(--err); }
   header { margin-bottom: 20px; }
   header a { font-size: 0.85em; }
+  .required { color: var(--err); }
   a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+  @media (max-width: 600px) {
+    body { padding: 12px; }
+    h1 { font-size: 1.2rem; }
+    .row { flex-direction: column; align-items: stretch; }
+    textarea { height: 150px; }
+    button { width: 100%; }
+  }
+  @media (max-width: 480px) {
+    body { padding: 10px; font-size: 14px; }
+    h1 { font-size: 1.1rem; }
+    h2 { font-size: 1rem; }
+  }
 </style>
 </head>
 <body>
@@ -476,7 +489,7 @@ export default async function (app: FastifyInstance) {
     ${mindOptions}
   </select>
   <label for="format-select" class="sr-only" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0">${impT(lang, 'format')}</label>
-  <select id="format-select" aria-label="Import format">
+  <select id="format-select">
     <option value="zai">${impT(lang, 'opt_zai')}</option>
     <option value="text">${impT(lang, 'opt_text')}</option>
     <option value="html">${impT(lang, 'opt_html')}</option>
@@ -484,7 +497,8 @@ export default async function (app: FastifyInstance) {
   </select>
 </div>
 
-<textarea id="content" placeholder="${impT(lang, 'placeholder')}"></textarea>
+<label for="content"><span class="required">*</span> ${impT(lang, 'content_label', impT(lang, 'step2'))}</label>
+<textarea id="content" placeholder="${impT(lang, 'placeholder')}" required></textarea>
 
 <div class="row" style="margin-top:10px">
   <input type="file" id="file-input" accept=".html,.htm,.json,.txt,.md">
@@ -617,6 +631,7 @@ export default async function (app: FastifyInstance) {
     return d.innerHTML;
   }
 </script>
+<script>if('serviceWorker'in navigator){navigator.serviceWorker.register('/static/sw.js').catch(function(){})}</script>
 </body>
 </html>`;
     return reply.type('text/html').send(html);

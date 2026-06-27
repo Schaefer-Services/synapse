@@ -184,7 +184,7 @@ export function buildPage(opts: PageOptions): string {
     margin-bottom: 8px;
   }
   p { margin-bottom: 12px; }
-  ul { margin: 0 0 14px 22px; }
+  ul { margin: 0 0 14px 0; padding-inline-start: 22px; }
   li { margin-bottom: 6px; }
   a { color: var(--acc); }
   strong { color: var(--text); font-weight: 600; }
@@ -335,6 +335,7 @@ export function buildPage(opts: PageOptions): string {
 </style>
 </head>
 <body>
+<a href="#main-content" class="sr-only" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0">Skip to main content</a>
 <header>
   <div class="container">
     <nav class="nav">
@@ -346,7 +347,7 @@ export function buildPage(opts: PageOptions): string {
         ${navItem('home', '/human', 'Home')}
         ${navItem('support', '/support', 'Support')}
         ${navItem('privacy', '/privacy', 'Privacy')}
-        <select class="lang-select" id="lang-select" onchange="changeLang(this.value)">
+        <select class="lang-select" id="lang-select" aria-label="Language" onchange="changeLang(this.value)">
           ${langOptionsHTML}
         </select>
       </div>

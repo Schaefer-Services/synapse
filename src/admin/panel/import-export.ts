@@ -838,7 +838,7 @@ export default async function adminImportExportRoutes(app: FastifyInstance) {
               <input type="file" id="import-file" name="file" accept=".json" style="width:100%">
             </div>
             <div>
-              <label>— or —</label>
+              <span>— or —</span>
               <span class="muted">Paste JSON below if no file</span>
             </div>
           </div>

@@ -130,8 +130,9 @@ export function shell(
   .card.err { border-color: #4a1a1a; }
   code { background: var(--code); padding: 2px 6px; border-radius: 4px; font-size: 0.9em; }
   pre { background: var(--code); padding: 14px; border-radius: 6px; overflow-x: auto; white-space: pre-wrap; word-wrap: break-word; }
-  input, textarea, select { background: var(--code); color: var(--fg); border: 1px solid #232834; padding: 8px 12px; border-radius: 6px; font: inherit; width: 100%; }
+  input, textarea, select { background: var(--code); color: var(--fg); border: 1px solid #232834; padding: 8px 12px; border-radius: 6px; font: inherit; width: 100%; min-height: 44px; }
   input[type=submit], button, .btn { background: var(--acc); color: #0a0c10; border: none; padding: 8px 16px; border-radius: 6px; font-weight: 600; cursor: pointer; text-decoration: none; display: inline-block; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+  .btn-sm { font-size: 0.82em; padding: 4px 12px; }
   button.danger { background: var(--err); }
   button.secondary { background: #2a3142; color: var(--fg); }
   .muted { color: var(--muted); }
@@ -148,6 +149,12 @@ export function shell(
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
   .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
   .table-wrap { overflow-x: auto; }
+  @media (max-width: 900px) {
+    table { font-size: 0.85em; }
+    th, td { padding: 6px 8px; }
+    h1 { font-size: 1.3rem; }
+    .card { padding: 12px 14px; margin-bottom: 10px; }
+  }
   @media (max-width: 700px) {
     .grid2 { grid-template-columns: 1fr; }
     nav { padding: 8px 12px; gap: 8px; }
@@ -166,6 +173,7 @@ ${bannerHtml}
 <main id="main-content">
 ${body}
 </main>
+<script>if('serviceWorker'in navigator){navigator.serviceWorker.register('/static/sw.js').catch(function(){})}</script>
 </body>
 </html>`;
 }
@@ -244,8 +252,8 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
             <td><code style="font-size:0.8em">${escapeHtml(m.mind_key.slice(0, 20))}...</code></td>
             <td class="muted">${new Date(m.created_at * 1000).toISOString().slice(0, 10)}</td>
             <td>
-              <a class="btn secondary" href="/user/memories?mind=${m.id}" style="font-size:0.8em;padding:4px 8px">${t(lang, 'dash.browse')}</a>
-              <a class="btn secondary" href="/user/minds/${m.id}/key" style="font-size:0.8em;padding:4px 8px">${t(lang, 'dash.show_key')}</a>
+              <a class="btn secondary btn-sm" href="/user/memories?mind=${m.id}">${t(lang, 'dash.browse')}</a>
+              <a class="btn secondary btn-sm" href="/user/minds/${m.id}/key">${t(lang, 'dash.show_key')}</a>
             </td>
           </tr>
         `).join('')}
@@ -438,8 +446,8 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
           : '';
         // Verify/Unverify button
         const verifyBtn = m.verified_at
-          ? `<form method="POST" action="/user/memories/${m.id}/unverify?mind=${mind.id}" style="display:inline"><button type="submit" class="secondary" style="font-size:0.72em;padding:3px 8px" title="${t(lang, 'mem.revoke_verification')}">${t(lang, 'mem.unverify')}</button></form>`
-          : `<form method="POST" action="/user/memories/${m.id}/verify?mind=${mind.id}" style="display:inline"><button type="submit" style="font-size:0.72em;padding:3px 8px;background:var(--acc2);color:#0a0c10" title="${t(lang, 'mem.mark_verified')}">✓ ${t(lang, 'mem.verify')}</button></form>`;
+          ? `<form method="POST" action="/user/memories/${m.id}/unverify?mind=${mind.id}" style="display:inline"><button type="submit" class="secondary btn-sm" title="${t(lang, 'mem.revoke_verification')}">${t(lang, 'mem.unverify')}</button></form>`
+          : `<form method="POST" action="/user/memories/${m.id}/verify?mind=${mind.id}" style="display:inline"><button type="submit" class="btn-sm" style="background:var(--acc2);color:#0a0c10" title="${t(lang, 'mem.mark_verified')}">✓ ${t(lang, 'mem.verify')}</button></form>`;
         return `
         <div class="card" style="margin-bottom:8px">
           <div style="display:flex;justify-content:space-between;align-items:start;flex-wrap:wrap;gap:6px">
@@ -698,11 +706,11 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap">
               <form method="POST" action="/user/memories/${m.id}/verify?mind=${m.mind_id}" style="display:inline">
-                <button type="submit" style="font-size:0.78em;padding:4px 10px;background:var(--acc2);color:#0a0c10;font-weight:600">✓ ${t(lang, 'mem.verify')}</button>
+                <button type="submit" class="btn-sm" style="background:var(--acc2);color:#0a0c10;font-weight:600">✓ ${t(lang, 'mem.verify')}</button>
               </form>
               <form method="POST" action="/user/memories/${m.id}/delete?mind=${m.mind_id}" style="display:inline"
                     data-confirm="${escapeHtml(t(lang, 'mem.delete_confirm'))}" onsubmit="return confirm(this.dataset.confirm)">
-                <button type="submit" class="danger" style="font-size:0.78em;padding:4px 10px">${t(lang, 'common.delete')}</button>
+                <button type="submit" class="danger btn-sm">${t(lang, 'common.delete')}</button>
               </form>
             </div>
           </div>
@@ -1696,7 +1704,7 @@ python install.py --synapse ${proto}://${host} --code ${escapeHtml(installCode)}
                 <summary class="muted" style="cursor:pointer;font-size:0.85em">${t(lang, 'comp.payload_result')}</summary>
                 <pre style="font-size:0.85em;margin-top:6px">${escapeHtml(JSON.stringify(c.payload, null, 2))}</pre>
                 ${c.result ? (isImage
-                  ? `<details><summary class="muted" style="cursor:pointer">${t(lang, 'comp.screenshot_view')}</summary><img src="data:image/png;base64,${escapeHtml(c.result.image)}" style="max-width:100%;border:1px solid #232834;border-radius:6px;margin-top:6px"></details>`
+                  ? `<details><summary class="muted" style="cursor:pointer">${t(lang, 'comp.screenshot_view')}</summary><img src="data:image/png;base64,${escapeHtml(c.result.image)}" alt="Screenshot of computer command output" style="max-width:100%;border:1px solid #232834;border-radius:6px;margin-top:6px"></details>`
                   : `<pre style="font-size:0.85em">${escapeHtml(JSON.stringify(c.result, null, 2))}</pre>`
                 ) : ''}
               </details>

@@ -120,7 +120,7 @@ function paginationHtml(currentPage: number, totalPages: number, basePath: strin
     }
   }
   const prev = currentPage > 1
-    ? `<a href="${basePath}?page=${currentPage - 1}" class="btn secondary" style="margin-right:8px">← Prev</a>`
+    ? `<a href="${basePath}?page=${currentPage - 1}" class="btn secondary" style="margin-inline-end:8px">← Prev</a>`
     : '';
   const next = currentPage < totalPages
     ? `<a href="${basePath}?page=${currentPage + 1}" class="btn secondary" style="margin-inline-start:8px">Next →</a>`

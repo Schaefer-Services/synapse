@@ -8,6 +8,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getGlobalStats } from './db/index.js';
 import { attachRateLimitHeaders } from './lib/auth.js';
+import { detectLang, LANGUAGES } from './lib/i18n.js';
 
 import rootRoute from './routes/root.js';
 import helpRoute from './routes/help.js';
@@ -56,6 +57,12 @@ await app.register(fastifyStatic, {
   root: resolve(__dirname, '../public'),
   prefix: '/static/',
   decorateReply: false,
+  setHeaders: (res, path) => {
+    // Allow service worker to control entire origin scope
+    if (path.endsWith('sw.js')) {
+      res.setHeader('Service-Worker-Allowed', '/');
+    }
+  },
 });
 
 // ===================================================================
@@ -645,7 +652,7 @@ app.get('/playground', async (_req, reply) => {
   .main { display: flex; flex-direction: column; overflow: hidden; }
   .main .toolbar { padding: 12px 24px; border-bottom: 1px solid var(--border); display: flex; gap: 12px; align-items: center; flex-wrap: wrap; background: #0d1017; }
   .main .toolbar input { background: var(--code); color: var(--fg); border: 1px solid var(--border); padding: 8px 12px; border-radius: 6px; font-family: ui-monospace, monospace; font-size: 0.85em; }
-  .main .toolbar input.token { width: 300px; }
+  .main .toolbar input.token { width: min(300px, 100%); }
   .main .toolbar button.send { background: var(--acc); color: #0a0c10; border: none; padding: 8px 20px; border-radius: 6px; font-weight: 700; cursor: pointer; }
   .main .toolbar button.send:hover { background: #6b8aef; }
   .main .toolbar button.send:disabled { opacity: 0.5; cursor: not-allowed; }
@@ -670,13 +677,14 @@ app.get('/playground', async (_req, reply) => {
   details summary { cursor: pointer; color: var(--muted); font-size: 0.85em; padding: 4px 0; }
   details pre { margin-top: 8px; }
   a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+  @media (max-width: 1024px) {
+    .container { grid-template-columns: 280px 1fr; }
+  }
   @media (max-width: 768px) {
     .container { grid-template-columns: 1fr; height: auto; }
     .sidebar { max-height: 300px; }
-    .main .toolbar input.token { width: 100%; }
     .header { padding: 12px 16px; }
     .main .toolbar { padding: 10px 16px; flex-direction: column; align-items: stretch; }
-    .main .toolbar input.token { width: 100%; }
   }
   @media (max-width: 480px) {
     .header .links { gap: 8px; }
@@ -902,7 +910,9 @@ app.setNotFoundHandler((req, reply) => {
   const path = req.url;
 
   if (acceptHtml) {
-    reply.type('text/html').send(`<!doctype html><html lang="en" dir="ltr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0a0c10"><title>404 - Not Found</title>
+    const lang = detectLang(req);
+    const dir = LANGUAGES[lang]?._rtl ? 'rtl' : 'ltr';
+    reply.type('text/html').send(`<!doctype html><html lang="${lang}" dir="${dir}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0a0c10"><title>404 - Not Found</title>
 <style>body{background:#0a0c10;color:#e6e9ef;font:15px/1.6 monospace;padding:40px;max-width:800px;margin:0 auto}
 h1{color:#f87171}code{background:#141923;padding:2px 6px;border-radius:4px;color:#d6deeb}
 a{color:#7c9cff}a:focus-visible{outline:2px solid #7c9cff;outline-offset:2px}.table-wrap{overflow-x:auto}

@@ -287,8 +287,8 @@ export default async function (app: FastifyInstance) {
   .msg.human { align-self: flex-end; align-items: flex-end; }
   .msg.agent { align-self: flex-start; }
   .bubble { padding: 10px 14px; border-radius: 14px; word-wrap: break-word; white-space: pre-wrap; }
-  .msg.human .bubble { background: var(--acc); color: #0a0c10; border-bottom-right-radius: 4px; }
-  .msg.agent .bubble { background: #1a2030; color: var(--fg); border-bottom-left-radius: 4px; }
+  .msg.human .bubble { background: var(--acc); color: #0a0c10; border-end-end-radius: 4px; }
+  .msg.agent .bubble { background: #1a2030; color: var(--fg); border-end-start-radius: 4px; }
   .meta { font-size: 0.72em; color: var(--muted); margin-top: 3px; }
   #input-bar { background: #11141c; padding: 12px 20px; border-top: 1px solid #232834; display: flex; gap: 10px; }
   #msg-input { flex: 1; background: var(--bg); color: var(--fg); border: 1px solid #232834; padding: 10px 14px; border-radius: 10px; font: inherit; resize: none; max-height: 120px; }
@@ -323,11 +323,14 @@ export default async function (app: FastifyInstance) {
   .chat-empty code { background: var(--code, #141923); padding: 2px 6px; border-radius: 4px; font-size: 0.9em; color: var(--acc); }
   #waiting-indicator { display: none; align-self: flex-start; max-width: 80%; margin-top: 4px; }
   #waiting-indicator.show { display: flex; align-items: center; gap: 8px; }
-  #waiting-indicator .bubble { background: #1a2030; color: var(--muted); border-bottom-left-radius: 4px; font-style: italic; }
+  #waiting-indicator .bubble { background: #1a2030; color: var(--muted); border-end-start-radius: 4px; font-style: italic; }
   #waiting-indicator .spinner { width: 14px; height: 14px; border: 2px solid var(--muted); border-top-color: var(--acc); border-radius: 50%; animation: spin 0.8s linear infinite; flex-shrink: 0; }
   #waiting-indicator.timeout .bubble { color: var(--warn); font-style: normal; }
   #waiting-indicator.timeout .spinner { display: none; }
   @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) {
+    #waiting-indicator .spinner { animation: none; border-top-color: var(--acc); }
+  }
   a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
   @media (max-width: 480px) {
     header { padding: 10px 12px; gap: 8px; }

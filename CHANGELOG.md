@@ -7,6 +7,78 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — Cycle C (2nd pass) — Iteration 2 (Mobile/PWA/Accessibility Roundup, 2026-06-27)
+
+**Fixed — `src/routes/import.ts` (MEDIUM — Responsive):**
+- **R-3**: Import page had zero `@media` breakpoints — fully desktop-only CSS. Added `@media (max-width: 600px)` breakpoint: stacks mind/format selects vertically, reduces body padding, textarea height, heading sizes, and button full-width. Added `@media (max-width: 480px)` for further padding reduction on small phones.
+
+**Fixed — `src/routes/import.ts` (MEDIUM — Double-Label):**
+- **F-6**: Format `<select>` had both a visually-hidden `<label class="sr-only">` with `for="format-select"` AND an `aria-label="Import format"`. Screen readers announced the label twice. Removed `aria-label` since the `<label for>` association is sufficient.
+
+**Fixed — `src/routes/import.ts` (LOW — Required Field Indicators):**
+- **F-7**: Import form had no `required` attribute or visual indicator on the content textarea — the only truly required field. Added `required` attribute and a visible `*` indicator via `<span class="required">` styling.
+
+**Fixed — `src/server.ts` (HIGH — Playground Responsive):**
+- **R-4**: API Playground sidebar was hardcoded at `380px` with only a 768px breakpoint. On tablets (769–1024px), the sidebar consumed 37–50% of viewport. Added `@media (max-width: 1024px)` breakpoint that reduces sidebar to `280px`.
+- **R-9**: Token input was hardcoded at `width: 300px`, overridden to `100%` only at 768px. Changed to `width: min(300px, 100%)` so it scales proportionally on all viewports without needing a breakpoint override. Removed now-redundant `width: 100%` rules inside 768px breakpoint.
+
+**Fixed — `src/server.ts` (MEDIUM — 404 Page Language):**
+- **A-9**: 404 error page had `<html lang="en" dir="ltr">` hardcoded. Added `detectLang(req)` call and conditional `dir` attribute so RTL users get correct layout direction. Page text remains English (developer-facing endpoint guidance).
+
+**Fixed — `src/admin/routes.ts` (MEDIUM — Admin Shell Responsive):**
+- **R-6**: Admin panel had a single `700px` breakpoint. Tables with many columns (audit, webhooks, cron) overflow badly at 700–900px. Added `@media (max-width: 900px)` intermediate breakpoint: reduces table font-size, tightens card/heading spacing, and adjusts nav wrapping.
+
+**Fixed — `src/admin/routes.ts` (MEDIUM — Tiny Action Buttons):**
+- **TT-1/TT-2**: Verify/Unverify buttons on memory list and verification queue had inline `font-size:0.72em; padding:3px 8px` — visually tiny text inside a 44px min-height container. Replaced inline font-size/padding overrides with a new `.btn-sm` CSS class (`font-size: 0.82em; padding: 4px 12px`) that maintains visual proportion within the 44px touch target.
+- **TT-3**: Dashboard "Browse"/"Show Key" links had inline `font-size:0.8em; padding:4px 8px` — same disproportion issue. Applied `.btn-sm` class, removed inline overrides.
+
+**Fixed — `src/admin/routes.ts` (MEDIUM — Touch Target Height):**
+- **TT-8**: Admin shell base `input, textarea, select` rule had no `min-height`, causing selects in add/edit memory forms and verification queue to be ~30px tall. Added `min-height: 44px` to the base rule, globally fixing all remaining selects and inputs.
+
+**Fixed — `src/routes/root.ts` (LOW — RTL Callout Border-Radius):**
+- **RTL-Callout**: `.warn`, `.critical`, `.ok` callout boxes used physical `border-radius: 0 8px 8px 0` — the rounded corners stayed on the physical right side even in RTL, where the `border-inline-start` stripe flips to the right. Changed to logical `border-start-end-radius: 8px; border-end-end-radius: 8px` so the flat edge always aligns with the stripe.
+
+**Fixed — `src/routes/help.ts` (LOW — RTL Callout Border-Radius):**
+- **RTL-Callout**: Same physical `border-radius: 0 8px 8px 0` issue on `.warn`, `.ok`, `.err` callout boxes. Applied same logical property fix.
+
+**Fixed — `src/routes/chat.ts` (LOW — RTL Chat Bubbles):**
+- **RTL-Chat**: Chat message bubbles used physical `border-bottom-right-radius: 4px` (human) and `border-bottom-left-radius: 4px` (agent). In RTL, the "tail" corner appeared on the wrong side. Changed to logical `border-end-end-radius: 4px` (human) and `border-end-start-radius: 4px` (agent). Also fixed the waiting-indicator bubble.
+
+**Fixed — `src/routes/chat.ts` (LOW — Reduced Motion):**
+- **AOM-1**: Chat waiting-indicator spinner had no `prefers-reduced-motion` guard. Added `@media (prefers-reduced-motion: reduce)` that stops the spin animation and shows a static colored border instead.
+
+**Fixed — `src/routes/web-layout.ts` (MEDIUM — Missing Skip-to-Content):**
+- **A11Y-Skip**: The shared `buildPage()` layout (used by /privacy, /support, /privacy_appletv) had no skip-to-content link. All other pages in the codebase have one. Added `<a href="#main-content" class="sr-only">Skip to main content</a>` before the header.
+
+**Fixed — `src/routes/web-layout.ts` (MEDIUM — Missing ARIA Label):**
+- **A11Y-Label**: Language selector `<select id="lang-select">` had no `aria-label` or associated `<label>`. Screen readers announced an unlabeled select. Added `aria-label="Language"`.
+
+**Fixed — `src/routes/web-layout.ts` (LOW — RTL List Indent):**
+- **RTL-List**: `ul` used physical `margin: 0 0 14px 22px`. In RTL, the indent stayed on the physical left. Changed to `margin: 0 0 14px 0; padding-inline-start: 22px` for correct RTL indentation.
+
+**Fixed — `src/routes/root.ts` (LOW — RTL Table Text Align):**
+- **RTL-Table**: Table cells used `text-align: left` which doesn't flip in RTL. Changed to `text-align: start`.
+
+**Fixed — `src/routes/help.ts` (LOW — RTL Table Text Align):**
+- **RTL-Table**: Same `text-align: left` issue. Changed to `text-align: start`.
+
+**Fixed — `src/routes/root.ts` (LOW — RTL CTA Alignment):**
+- **RTL-CTA**: "I am a human →" link used `text-align: right`. Changed to `text-align: end`.
+
+**Fixed — `src/admin/panel/minds.ts` (LOW — RTL Pagination):**
+- **RTL-Pagination**: "Prev" button used physical `margin-right: 8px` while "Next" already used logical `margin-inline-start: 8px`. Changed Prev to `margin-inline-end: 8px` for RTL consistency.
+
+**Fixed — `src/admin/panel/import-export.ts` (LOW — Semantic HTML):**
+- **SEM-Label**: `<label>— or —</label>` used as a text divider with no associated form control. Changed to `<span>` for correct semantics.
+
+**Fixed — `src/admin/routes.ts` (MEDIUM — Missing Alt Text):**
+- **IMG-1**: Computer command screenshot `<img>` had no `alt` attribute. Added `alt="Screenshot of computer command output"`.
+
+**Changed — `src/server.ts` + `public/sw.js` (HIGH — PWA Offline for All Pages):**
+- **SW-2**: Service worker was only registered on `/chat`. Added registration in admin `shell()` function (covers dashboard, memories, verify, minds, tasks, audit, computers, scripts, settings) and import page. Added `Service-Worker-Allowed: /` header for the SW file so it can control pages outside `/static/`. Expanded SW pre-cache list to include `/import`, `/user/memories`, `/user/verify`, `/user/minds`, `/user/tasks`, `/user/audit`, `/user/computers`, `/user/scripts`, `/user/settings`.
+
+**Tests:** 297/297 (unchanged — all fixes are CSS/HTML/JS presentation layer)
+
 ### Changed — Cycle C (2nd pass) — Iteration 1 (Mobile/PWA & Accessibility Deep Audit, 2026-06-27)
 
 **Changed — `public/sw.js` (HIGH — PWA Offline):**

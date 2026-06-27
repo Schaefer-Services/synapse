@@ -24,11 +24,11 @@ function buildHelpHtml(lang: string, dir: string): string { return `<!doctype ht
   code { background: var(--code); padding: 2px 6px; border-radius: 4px; color: #d6deeb; font-size: 0.92em; }
   pre { background: var(--code); padding: 16px; border-radius: 8px; overflow-x: auto; border: 1px solid #232834; }
   pre code { background: transparent; padding: 0; }
-  .warn { border-inline-start: 4px solid var(--warn); padding: 12px 16px; background: rgba(251,191,36,0.08); border-radius: 0 8px 8px 0; margin: 16px 0; }
-  .ok { border-inline-start: 4px solid var(--acc2); padding: 12px 16px; background: rgba(74,222,128,0.08); border-radius: 0 8px 8px 0; margin: 16px 0; }
-  .err { border-inline-start: 4px solid var(--err); padding: 12px 16px; background: rgba(248,113,113,0.08); border-radius: 0 8px 8px 0; margin: 16px 0; }
+  .warn { border-inline-start: 4px solid var(--warn); padding: 12px 16px; background: rgba(251,191,36,0.08); border-start-end-radius: 8px; border-end-end-radius: 8px; margin: 16px 0; }
+  .ok { border-inline-start: 4px solid var(--acc2); padding: 12px 16px; background: rgba(74,222,128,0.08); border-start-end-radius: 8px; border-end-end-radius: 8px; margin: 16px 0; }
+  .err { border-inline-start: 4px solid var(--err); padding: 12px 16px; background: rgba(248,113,113,0.08); border-start-end-radius: 8px; border-end-end-radius: 8px; margin: 16px 0; }
   table { width: 100%; border-collapse: collapse; margin: 12px 0; }
-  th, td { padding: 8px 12px; text-align: left; border-bottom: 1px solid #1f242f; }
+  th, td { padding: 8px 12px; text-align: start; border-bottom: 1px solid #1f242f; }
   th { color: var(--muted); font-weight: 600; font-size: 0.85em; text-transform: uppercase; letter-spacing: 0.05em; }
   .method { display: inline-block; min-width: 56px; padding: 2px 8px; border-radius: 4px; font-size: 0.8em; font-weight: 600; text-align: center; }
   .GET { background: #1f3a2a; color: #6ee787; }
