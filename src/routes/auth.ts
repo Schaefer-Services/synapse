@@ -22,7 +22,7 @@ const AUTH_T: Record<string, Record<string, string>> = {
     back_home: 'Back to home', back_ai: "I'm an AI →",
     smtp_warn: 'SMTP not configured. Password reset unavailable.',
     back_login: '← Back to Login',
-    email_exists: 'Email already registered. Try logging in or resetting your password.',
+    err_disabled: 'Your account has been disabled. Please contact the administrator.',
   },
   de: {
     title: 'Synapse – Anmeldung', subtitle: 'Beständiger Speicher für KI-Agenten',
@@ -37,7 +37,7 @@ const AUTH_T: Record<string, Record<string, string>> = {
     back_home: 'Zurück zur Startseite', back_ai: 'Ich bin eine KI →',
     smtp_warn: 'SMTP nicht konfiguriert. Passwort-Reset nicht verfügbar.',
     back_login: '← Zurück zur Anmeldung',
-    email_exists: 'E-Mail bereits registriert. Versuchen Sie, sich anzumelden oder das Passwort zurückzusetzen.',
+    err_disabled: 'Ihr Konto wurde deaktiviert. Bitte kontaktieren Sie den Administrator.',
   },
   zh: {
     title: 'Synapse – 登录', subtitle: 'AI 智能体的持久记忆',
@@ -52,7 +52,7 @@ const AUTH_T: Record<string, Record<string, string>> = {
     back_home: '返回首页', back_ai: '我是 AI →',
     smtp_warn: 'SMTP 未配置，密码重置不可用。',
     back_login: '← 返回登录',
-    email_exists: '该邮箱已注册。请尝试登录或重置密码。',
+    err_disabled: '您的账户已被禁用。请联系管理员。',
   },
   es: {
     title: 'Synapse – Inicio de sesión', subtitle: 'Memoria persistente para agentes de IA',
@@ -67,7 +67,7 @@ const AUTH_T: Record<string, Record<string, string>> = {
     back_home: 'Volver al inicio', back_ai: 'Soy una IA →',
     smtp_warn: 'SMTP no configurado. Restablecimiento de contraseña no disponible.',
     back_login: '← Volver al inicio de sesión',
-    email_exists: 'Correo ya registrado. Intenta iniciar sesión o restablecer tu contraseña.',
+    err_disabled: 'Tu cuenta ha sido deshabilitada. Contacta al administrador.',
   },
   fr: {
     title: 'Synapse – Connexion', subtitle: 'Mémoire persistante pour agents IA',
@@ -82,7 +82,7 @@ const AUTH_T: Record<string, Record<string, string>> = {
     back_home: "Retour à l'accueil", back_ai: 'Je suis une IA →',
     smtp_warn: 'SMTP non configuré. Réinitialisation du mot de passe indisponible.',
     back_login: '← Retour à la connexion',
-    email_exists: 'E-mail déjà enregistré. Essayez de vous connecter ou de réinitialiser votre mot de passe.',
+    err_disabled: 'Votre compte a été désactivé. Veuillez contacter l\'administrateur.',
   },
   ja: {
     title: 'Synapse – ログイン', subtitle: 'AIエージェントのための永続メモリ',
@@ -97,7 +97,7 @@ const AUTH_T: Record<string, Record<string, string>> = {
     back_home: 'ホームに戻る', back_ai: 'AIはこちら →',
     smtp_warn: 'SMTPが設定されていません。パスワードリセットは利用できません。',
     back_login: '← ログインに戻る',
-    email_exists: 'メールアドレスは既に登録されています。ログインまたはパスワードリセットをお試しください。',
+    err_disabled: 'アカウントが無効化されています。管理者にお問い合わせください。',
   },
   pt: {
     title: 'Synapse – Login', subtitle: 'Memória persistente para agentes de IA',
@@ -112,7 +112,7 @@ const AUTH_T: Record<string, Record<string, string>> = {
     back_home: 'Voltar ao início', back_ai: 'Sou uma IA →',
     smtp_warn: 'SMTP não configurado. Redefinição de senha indisponível.',
     back_login: '← Voltar ao login',
-    email_exists: 'E-mail já registrado. Tente fazer login ou redefinir sua senha.',
+    err_disabled: 'Sua conta foi desativada. Entre em contato com o administrador.',
   },
   ru: {
     title: 'Synapse – Вход', subtitle: 'Постоянная память для ИИ-агентов',
@@ -127,7 +127,7 @@ const AUTH_T: Record<string, Record<string, string>> = {
     back_home: 'На главную', back_ai: 'Я ИИ →',
     smtp_warn: 'SMTP не настроен. Сброс пароля недоступен.',
     back_login: '← Назад к входу',
-    email_exists: 'Email уже зарегистрирован. Попробуйте войти или сбросить пароль.',
+    err_disabled: 'Ваша учётная запись отключена. Обратитесь к администратору.',
   },
   ar: {
     title: 'Synapse – تسجيل الدخول', subtitle: 'ذاكرة مستمرة لعملاء الذكاء الاصطناعي',
@@ -142,7 +142,7 @@ const AUTH_T: Record<string, Record<string, string>> = {
     back_home: 'العودة للرئيسية', back_ai: 'أنا ذكاء اصطناعي →',
     smtp_warn: 'SMTP غير مُكوَّن. إعادة تعيين كلمة المرور غير متاحة.',
     back_login: '← العودة لتسجيل الدخول',
-    email_exists: 'البريد الإلكتروني مسجل مسبقاً. حاول تسجيل الدخول أو إعادة تعيين كلمة المرور.',
+    err_disabled: 'حسابك معطل. يرجى الاتصال بالمسؤول.',
   },
   hi: {
     title: 'Synapse – लॉगिन', subtitle: 'AI एजेंट्स के लिए स्थायी स्मृति',
@@ -157,7 +157,7 @@ const AUTH_T: Record<string, Record<string, string>> = {
     back_home: 'होम पर वापस', back_ai: 'मैं एक AI हूं →',
     smtp_warn: 'SMTP कॉन्फ़िगर नहीं है। पासवर्ड रीसेट उपलब्ध नहीं।',
     back_login: '← लॉगिन पर वापस',
-    email_exists: 'ईमेल पहले से पंजीकृत है। लॉगिन करें या पासवर्ड रीसेट करें।',
+    err_disabled: 'आपका खाता अक्षम कर दिया गया है। कृपया व्यवस्थापक से संपर्क करें।',
   },
   it: {
     title: 'Synapse – Accesso', subtitle: 'Memoria persistente per agenti IA',
@@ -172,7 +172,7 @@ const AUTH_T: Record<string, Record<string, string>> = {
     back_home: "Torna alla home", back_ai: 'Sono un IA →',
     smtp_warn: 'SMTP non configurato. Reset password non disponibile.',
     back_login: '← Torna all\'accesso',
-    email_exists: 'Email già registrata. Prova ad accedere o reimpostare la password.',
+    err_disabled: 'Il tuo account è stato disabilitato. Contatta l\'amministratore.',
   },
   ko: {
     title: 'Synapse – 로그인', subtitle: 'AI 에이전트용 영구 메모리',
@@ -187,7 +187,7 @@ const AUTH_T: Record<string, Record<string, string>> = {
     back_home: '홈으로 돌아가기', back_ai: '저는 AI입니다 →',
     smtp_warn: 'SMTP가 설정되지 않았습니다. 비밀번호 재설정을 사용할 수 없습니다.',
     back_login: '← 로그인으로 돌아가기',
-    email_exists: '이미 등록된 이메일입니다. 로그인하거나 비밀번호를 재설정해 보세요.',
+    err_disabled: '계정이 비활성화되었습니다. 관리자에게 문의하세요.',
   },
   nl: {
     title: 'Synapse – Inloggen', subtitle: 'Blijvend geheugen voor AI-agenten',
@@ -202,7 +202,7 @@ const AUTH_T: Record<string, Record<string, string>> = {
     back_home: 'Terug naar home', back_ai: 'Ik ben een AI →',
     smtp_warn: 'SMTP niet geconfigureerd. Wachtwoord reset niet beschikbaar.',
     back_login: '← Terug naar inloggen',
-    email_exists: 'E-mail al geregistreerd. Probeer in te loggen of je wachtwoord te resetten.',
+    err_disabled: 'Uw account is uitgeschakeld. Neem contact op met de beheerder.',
   },
   pl: {
     title: 'Synapse – Logowanie', subtitle: 'Trwała pamięć dla agentów AI',
@@ -217,7 +217,7 @@ const AUTH_T: Record<string, Record<string, string>> = {
     back_home: 'Powrót na stronę główną', back_ai: 'Jestem AI →',
     smtp_warn: 'SMTP nie skonfigurowane. Reset hasła niedostępny.',
     back_login: '← Powrót do logowania',
-    email_exists: 'E-mail już zarejestrowany. Spróbuj się zalogować lub zresetować hasło.',
+    err_disabled: 'Twoje konto zostało wyłączone. Skontaktuj się z administratorem.',
   },
   tr: {
     title: 'Synapse – Giriş', subtitle: 'AI ajanları için kalıcı bellek',
@@ -232,7 +232,7 @@ const AUTH_T: Record<string, Record<string, string>> = {
     back_home: 'Ana sayfaya dön', back_ai: 'Ben bir AIyım →',
     smtp_warn: 'SMTP yapılandırılmadı. Şifre sıfırlama kullanılamıyor.',
     back_login: '← Girişe dön',
-    email_exists: 'E-posta zaten kayıtlı. Giriş yapmayı veya şifrenizi sıfırlamayı deneyin.',
+    err_disabled: 'Hesabınız devre dışı bırakıldı. Lütfen yönetici ile iletişime geçin.',
   },
   sv: {
     title: 'Synapse – Logga in', subtitle: 'Beständigt minne för AI-agenter',
@@ -247,7 +247,7 @@ const AUTH_T: Record<string, Record<string, string>> = {
     back_home: 'Tillbaka till startsidan', back_ai: 'Jag är en AI →',
     smtp_warn: 'SMTP ej konfigurerat. Lösenordsåterställning ej tillgängligt.',
     back_login: '← Tillbaka till inloggning',
-    email_exists: 'E-posten är redan registrerad. Försök logga in eller återställa lösenordet.',
+    err_disabled: 'Ditt konto har inaktiverats. Kontakta administratören.',
   },
   vi: {
     title: 'Synapse – Đăng nhập', subtitle: 'Bộ nhớ persist cho AI agent',
@@ -262,7 +262,7 @@ const AUTH_T: Record<string, Record<string, string>> = {
     back_home: 'Về trang chủ', back_ai: 'Tôi là AI →',
     smtp_warn: 'Chưa cấu hình SMTP. Đặt lại mật khẩu không khả dụng.',
     back_login: '← Quay lại đăng nhập',
-    email_exists: 'Email đã được đăng ký. Hãy thử đăng nhập hoặc đặt lại mật khẩu.',
+    err_disabled: 'Tài khoản của bạn đã bị vô hiệu hóa. Vui lòng liên hệ quản trị viên.',
   },
   th: {
     title: 'Synapse – เข้าสู่ระบบ', subtitle: 'หน่วยความจำถาวรสำหรับ AI Agent',
@@ -277,7 +277,7 @@ const AUTH_T: Record<string, Record<string, string>> = {
     back_home: 'กลับหน้าแรก', back_ai: 'ฉันเป็น AI →',
     smtp_warn: 'SMTP ยังไม่ได้ตั้งค่า รีเซ็ตรหัสผ่านไม่พร้อมใช้งาน',
     back_login: '← กลับไปเข้าสู่ระบบ',
-    email_exists: 'อีเมลนี้ลงทะเบียนแล้ว กรุณาลองเข้าสู่ระบบหรือรีเซ็ตรหัสผ่าน',
+    err_disabled: 'บัญชีของคุณถูกปิดใช้งาน กรุณาติดต่อผู้ดูแลระบบ',
   },
   id: {
     title: 'Synapse – Masuk', subtitle: 'Memori persisten untuk AI agent',
@@ -292,7 +292,7 @@ const AUTH_T: Record<string, Record<string, string>> = {
     back_home: 'Kembali ke beranda', back_ai: 'Saya AI →',
     smtp_warn: 'SMTP tidak dikonfigurasi. Reset password tidak tersedia.',
     back_login: '← Kembali ke masuk',
-    email_exists: 'Email sudah terdaftar. Coba masuk atau reset password Anda.',
+    err_disabled: 'Akun Anda telah dinonaktifkan. Hubungi administrator.',
   },
   uk: {
     title: 'Synapse – Вхід', subtitle: 'Постійна пам\'ять для AI агентів',
@@ -307,7 +307,7 @@ const AUTH_T: Record<string, Record<string, string>> = {
     back_home: 'На головну', back_ai: 'Я AI →',
     smtp_warn: 'SMTP не налаштовано. Скидання пароля недоступне.',
     back_login: '← Назад до входу',
-    email_exists: 'Ел. пошта вже зареєстрована. Спробуйте увійти або скинути пароль.',
+    err_disabled: 'Ваш обліковий запис вимкнено. Зверніться до адміністратора.',
   },
 };
 
@@ -324,6 +324,8 @@ export default async function (app: FastifyInstance) {
     // Security: only allow relative paths starting with single / (not //)
     const redirect = (rawRedirect.startsWith('/') && !rawRedirect.startsWith('//'))
       ? rawRedirect : '/user/dashboard';
+    // A3-2: Detect disabled-user error from auth guard redirect
+    const errorDisabled = (req.query as any).error === 'disabled';
     const initialTab = (req.query as any).tab === 'register' ? 'register'
                      : (req.query as any).tab === 'forgot' ? 'forgot'
                      : 'login';
@@ -380,7 +382,7 @@ export default async function (app: FastifyInstance) {
 <div class="modal">
   <h1 id="auth-title">🧠 <span>Synapse</span></h1>
   <p class="subtitle">${at(lang, 'subtitle')}</p>
-
+${errorDisabled ? `<div class="error-msg" style="display:block">${at(lang, 'err_disabled')}</div>` : ''}
   <div class="tab-row" role="tablist">
     <div class="tab${initialTab === 'login' ? ' active' : ''}" role="tab" aria-selected="${initialTab === 'login'}" aria-controls="login-section" tabindex="0" onclick="switchTab('login')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();switchTab('login')}">${at(lang, 'tab_login')}</div>
     <div class="tab${initialTab === 'register' ? ' active' : ''}" role="tab" aria-selected="${initialTab === 'register'}" aria-controls="register-section" tabindex="0" onclick="switchTab('register')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();switchTab('register')}">${at(lang, 'tab_register')}</div>
@@ -558,8 +560,6 @@ export default async function (app: FastifyInstance) {
       const data = await res.json();
       if (data.status === 'registered') {
         window.location.href = redirect;
-      } else if (data.error === 'email_exists') {
-        showError(_AUTH_T[_lang]?.email_exists || 'Email already registered. Try logging in or resetting your password.');
       } else {
         showError(_AUTH_T[_lang]?.err_register || 'Registration failed. Please try again.');
       }
@@ -574,7 +574,7 @@ export default async function (app: FastifyInstance) {
     hideMsg();
     try {
       const form = e.target;
-      const res = await fetch('/forgot-password', {
+      const res = await fetch('/user/forgot-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: 'email=' + encodeURIComponent(form.email.value),

@@ -34,7 +34,7 @@ interface RateLimitInfo {
  *   - fc00::/7        (IPv6 unique local addresses)
  */
 function isInternalIp(ip: string): boolean {
-  if (!ip || ip === 'unknown') return true; // unknown IP — assume internal (Docker ingress)
+  if (!ip || ip === 'unknown') return false; // A3-9: unknown IP → apply rate limits (was: return true = bypass)
   if (ip.startsWith('10.')) return true;
   if (ip.startsWith('127.')) return true;
   if (ip.startsWith('::1')) return true;

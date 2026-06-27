@@ -6,7 +6,7 @@ import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
 import {
   createUser, verifyUser, createToken, verifyToken,
   createMind, listMinds, deleteMind,
-  listMemories, searchMemories, deleteMemory, getStats, updateMemory,
+  listMemories, searchMemories, deleteMemory, getStats, updateMemory, getMemoryById,
   changePassword, createPasswordReset, verifyPasswordReset, usePasswordReset,
   getUserById, listAllUsers, pool,
   isAdmin, isUserDisabled, getUserBannerInfo,
@@ -259,17 +259,33 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
     const userId = (req as any).userId;
     const lang = detectLang(req);
     const minds = await listMinds(userId);
+    // A3-7: Batch stats query — single DB round-trip for all minds (was N+1 getStats per mind)
+    const statsMap = new Map<string, {total: number, verified: number, unverified: number}>();
+    if (minds.length > 0) {
+      const mindIds = minds.map((m: any) => m.id);
+      const { rows } = await pool.query(
+        `SELECT mind_id,
+                COUNT(*) AS total,
+                COUNT(*) FILTER (WHERE verified_at IS NOT NULL) AS verified,
+                COUNT(*) FILTER (WHERE verified_at IS NULL) AS unverified
+         FROM memories WHERE mind_id = ANY($1) GROUP BY mind_id`,
+        [mindIds]
+      );
+      for (const r of rows) {
+        statsMap.set(r.mind_id, { total: parseInt(r.total), verified: parseInt(r.verified), unverified: parseInt(r.unverified) });
+      }
+    }
     let totalMemories = 0;
     let totalUnverified = 0;
     let totalVerified = 0;
     for (const m of minds) {
-      const stats = await getStats(m.id);
-      (m as any).memory_count = stats.total;
-      (m as any).unverified_count = stats.unverified || 0;
-      (m as any).verified_count = stats.verified || 0;
-      totalMemories += stats.total;
-      totalUnverified += stats.unverified || 0;
-      totalVerified += stats.verified || 0;
+      const s = statsMap.get(m.id) || { total: 0, verified: 0, unverified: 0 };
+      (m as any).memory_count = s.total;
+      (m as any).unverified_count = s.unverified;
+      (m as any).verified_count = s.verified;
+      totalMemories += s.total;
+      totalUnverified += s.unverified;
+      totalVerified += s.verified;
     }
     const mindsBlock = minds.length ? `
       <table>
@@ -379,12 +395,15 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
     // so it must be in the user's language to ensure the LLM responds in
     // that language. The {mind_key} placeholder is replaced by t().
     const systemPrompt = t(lang, 'mindkey.system_prompt', { mind_key: mind.mind_key });
+    // A3-6: Reveal-click pattern — key is masked by default to prevent shoulder-surfing
+    const maskedKey = '•••••••••••••••••••••••••••••••';
     return reply.type('text/html').send(shell(t(lang, 'mindkey.title', { name: mind.name }), `
       <h1>${t(lang, 'mindkey.title', { name: mind.name })}</h1>
       <div class="card ok">
         <p style="margin-top:0">${t(lang, 'mindkey.explain')}</p>
-        <pre id="mind-key-pre" style="font-size:0.85em;word-break:break-all">${escapeHtml(mind.mind_key)}</pre>
-        <button type="button" class="btn secondary" onclick="copyText(document.getElementById('mind-key-pre').textContent, this)">${t(lang, 'mindkey.copy_key')}</button>
+        <pre id="mind-key-pre" style="font-size:0.85em;word-break:break-all" data-real="${escapeHtml(mind.mind_key)}">${maskedKey}</pre>
+        <button type="button" id="reveal-btn" class="btn secondary" onclick="toggleKey(this)">${t(lang, 'mindkey.reveal')}</button>
+        <button type="button" class="btn secondary" onclick="copyText(document.getElementById('mind-key-pre').getAttribute('data-real'), this)">${t(lang, 'mindkey.copy_key')}</button>
       </div>
       <div class="card">
         <h2>${t(lang, 'mindkey.quickstart')}</h2>
@@ -401,6 +420,18 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
         <a class="btn secondary" href="/user/memories?mind=${mind.id}">${t(lang, 'mindkey.next_memories')}</a>
       </p>
       <script>
+        var _revealText = ${JSON.stringify(t(lang, 'mindkey.reveal'))};
+        var _hideText = ${JSON.stringify(t(lang, 'mindkey.hide'))};
+        function toggleKey(btn) {
+          var pre = document.getElementById('mind-key-pre');
+          if (btn.textContent === _revealText) {
+            pre.textContent = pre.getAttribute('data-real');
+            btn.textContent = _hideText;
+          } else {
+            pre.textContent = '${maskedKey}';
+            btn.textContent = _revealText;
+          }
+        }
         function copyText(text, btn) {
           var original = btn.textContent;
           var _copied = ${JSON.stringify(t(lang, 'mindkey.copied'))};
@@ -563,9 +594,9 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
     const mind = minds.find(m => m.id === mindId);
     if (!mind) return reply.redirect('/user/dashboard', 303);
 
-    const memories = await listMemories(mind.id, { limit: 10000 });
-    const mem = memories.find(m => m.id === req.params.id);
-    if (!mem) return reply.code(404).type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${t(lang, 'mem.not_found')}</div>`, userId, lang));
+    // A3-8: Direct DB lookup by ID instead of loading up to 10K memories
+    const mem = await getMemoryById(req.params.id);
+    if (!mem || mem.mind_id !== mind.id) return reply.code(404).type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${t(lang, 'mem.not_found')}</div>`, userId, lang));
 
     return reply.type('text/html').send(shell(t(lang, 'mem.edit_memory'), `
       <h1>${t(lang, 'mem.edit_memory')}</h1>

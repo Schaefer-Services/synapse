@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — Cycle A (3rd pass) — Iteration 1 (User-Journey: Onboarding, 2026-06-27)
+
+**Fixed — `src/routes/auth.ts` (CRITICAL — forgot-password URL mismatch, disabled-user error, dead email_exists code):**
+- **A3-1 (C-1)**: `doForgot()` JS sent POST to `/forgot-password` but the actual route handler is at `/user/forgot-password`. The request returned 404 silently — password reset was completely non-functional from the auth modal. Fixed URL to `/user/forgot-password`.
+- **A3-2 (C-2)**: `?error=disabled` query param was ignored on `/auth` page. When admin disabled a user, they saw a normal login page with no explanation. Now detects `?error=disabled` and displays a localized message ("Account is disabled. Contact administrator.") with a new `err_disabled` translation key in all 20 languages.
+- **A3-3 (C-3)**: `doRegister()` JS checked `data.error === 'email_exists'` but `POST /register` never returns that error (anti-enumeration returns `{ status: 'registered' }` for duplicates). Dead code removed. The duplicate-email flow now shows the anti-enumeration success message and redirects, which is the correct behavior per Cycle D security design.
+
+**Fixed — `src/routes/chat.ts` (MEDIUM — i18n gaps in chat page):**
+- **A3-4 (H-2)**: Send button text was hardcoded English "Send" despite `chat.send` existing in all 20 languages. Now uses `t(lang, 'chat.send')`.
+- **A3-5 (H-3)**: Empty state step 3 referenced `POST /chat/reply` — developer-oriented, not beginner-friendly. Updated all 20 language translations of `chat.empty_step3` to user-friendly text: "3. Your AI will reply — the response appears here" (language-specific equivalents).
+
+**Fixed — `src/admin/routes.ts` (HIGH — Mind Key shoulder-surfing, dashboard N+1, edit memory O(10K) scan):**
+- **A3-6 (H-4)**: Mind Key page at `/user/minds/:id/key` showed the full unmasked key immediately on page load. Added reveal-click pattern: key is masked by default (`•••••••••••••••••••••••••••••••`), user clicks "Show Key" button to reveal. Matches admin `/admin/panel/minds/:id/reveal-key` pattern. New i18n keys: `mindkey.reveal`, `mindkey.hide`.
+- **A3-7 (H-1)**: Dashboard `/user/dashboard` called `getStats()` per mind in a for-loop (N queries for N minds). Replaced with a single batch query `SELECT mind_id, COUNT(*), COUNT(*) FILTER (WHERE verified_at IS NOT NULL), COUNT(*) FILTER (WHERE verified_at IS NULL) FROM memories WHERE mind_id = ANY($1) GROUP BY mind_id` — consistent with the `/user/verify` optimization from Cycle E.
+- **A3-8 (M-6)**: Edit memory page `GET /memories/:id/edit` loaded up to 10,000 memories via `listMemories(mind.id, { limit: 10000 })` then did `.find(m => m.id === req.params.id)`. Replaced with direct `getMemoryById()` DB query — O(1) instead of O(10K).
+
+**Fixed — `src/lib/auth.ts` (MEDIUM — rate-limit bypass via 'unknown' IP):**
+- **A3-9 (H-5)**: `isInternalIp()` returned `true` for `ip === 'unknown'`, which disabled all rate limiting when the server couldn't determine the client IP (misconfigured proxy). Changed to return `false` for `'unknown'` — rate limits now apply to unidentified clients.
+
 ### Changed — Cycle G (2nd pass) — Iteration 1 (Documentation & API Consistency, 2026-06-27)
 
 **Changed — `src/routes/help.ts` (HIGH — 3 missing endpoints added to all 3 formats: HTML, JSON, text):**

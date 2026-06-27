@@ -360,7 +360,7 @@ export default async function (app: FastifyInstance) {
   <button id="attach-btn" title="Attach file" aria-label="Attach file">📎</button>
   <label for="msg-input" class="sr-only" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0">${escapeHtml(t(lang, 'chat.placeholder'))}</label>
   <textarea id="msg-input" rows="1" placeholder="${escapeHtml(t(lang, 'chat.placeholder'))}" aria-label="${escapeHtml(t(lang, 'chat.placeholder'))}" autofocus></textarea>
-  <button id="send-btn" onclick="sendMessage()">Send</button>
+  <button id="send-btn" onclick="sendMessage()">${escapeHtml(t(lang, 'chat.send'))}</button>
   <div id="file-queue"></div>
 </div>
 <script>
