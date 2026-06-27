@@ -674,13 +674,13 @@ User-facing (Mind Key or JWT):
 
 Agent-facing (Computer Token — obtained via install code redemption):
 - POST /computers/register - Redeem install code -> computer_token {install_code, computer_name?, platform?, platform_release?, python?}
-- GET /computers/me/poll - Long-poll for commands (?wait=60)
+- GET /computers/me/poll - Long-poll for commands (?wait=30)
 - POST /computers/me/commands/:cid/result - Post command result {ok: true/false, ...}
 `;
 
 const HELP_JSON = {
   service: 'Synapse Memory API',
-  version: '1.4.0',
+  version: '1.5.2',
   description: 'Persistent memory for AI agents. Never forget again.',
   base_url: 'https://synapse.schaefer.zone',
   auth: {
@@ -832,7 +832,7 @@ const HELP_JSON = {
     ],
     computers_agent: [
       { method: 'POST', path: '/computers/register', auth: 'None (install code)', description: 'Redeem install code -> computer_token {install_code, computer_name?, platform?, platform_release?, python?}' },
-      { method: 'GET', path: '/computers/me/poll', auth: 'Computer Token', description: 'Long-poll for commands (?wait=60)' },
+      { method: 'GET', path: '/computers/me/poll', auth: 'Computer Token', description: 'Long-poll for commands (?wait=30)' },
       { method: 'POST', path: '/computers/me/commands/:cid/result', auth: 'Computer Token', description: 'Post command result {ok: true/false, ...}' },
     ],
     webhooks: [

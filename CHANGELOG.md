@@ -28,6 +28,12 @@ This completes Phase 3 §7.2 (robots.txt + sitemap) and §9.2 (error handler wit
 
 ## [Unreleased]
 
+### Fixed — Cycle G (4th pass) — Iteration 3 (Documentation & API Consistency, 2026-06-28)
+
+- **Fixed** `HELP_JSON.version` was `'1.4.0'` — 2 minor versions behind actual. LLMs consuming `/help?format=json` saw incorrect API version. Updated to `'1.5.2'` matching `VALID_ENDPOINTS` and `OpenAPI info.version` (G7-1)
+- **Fixed** `HELP_TEXT` `/computers/me/poll` said `?wait=60` but code enforces `Math.min(wait, 30)` — updated to `?wait=30`. HTML was already correct from a previous iteration; this completes the 3-Repräsentationen sync (G7-2)
+- **Fixed** `HELP_JSON` `/computers/me/poll` said `?wait=60` — same 3-Repr sync failure as G7-2, updated to `?wait=30` (G7-3)
+
 ### Fixed — Cycle G (4th pass) — Iteration 2 (Documentation & API Consistency, 2026-06-28)
 
 - **Fixed** Version mismatch: `package.json` and CHANGELOG say 1.5.1, but `/endpoints` version, OpenAPI `info.version`, and README version string still said 1.5.0 — all 3 updated to 1.5.1 (G6-1)
