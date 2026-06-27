@@ -114,6 +114,7 @@ export default async function visualizationRoutes(app: FastifyInstance) {
     // B-6: Cap edges to prevent response bloat
     const MAX_EDGES = 5000;
     let edgesTruncated = false;
+    const originalEdgeCount = edges.length; // B3-5: save before truncation for accurate warning
     if (edges.length > MAX_EDGES) {
       edges = edges.slice(0, MAX_EDGES);
       edgesTruncated = true;
@@ -174,7 +175,7 @@ export default async function visualizationRoutes(app: FastifyInstance) {
       _meta: {
         hint: 'Graph data for memory visualization. Use nodes/edges to render in D3.js, Cytoscape.js, or similar.',
         format: 'compatible with D3 force-directed graph',
-        ...(edgesTruncated ? { warning: `Edges truncated to ${MAX_EDGES} (out of ${edges.length + MAX_EDGES} total). Use a smaller max_nodes or higher min_shared_tags.` } : {}),
+        ...(edgesTruncated ? { warning: `Edges truncated to ${MAX_EDGES} (out of ${originalEdgeCount} total). Use a smaller max_nodes or higher min_shared_tags.` } : {}),
       },
     };
   });

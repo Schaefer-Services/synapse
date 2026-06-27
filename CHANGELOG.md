@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — Cycle B (3rd pass) — Iteration 1 (User-Journey: Power-User, 2026-06-27)
+
+**Fixed — `src/routes/import.ts` (CRITICAL — import breaks for Mind Key auth):**
+- **B3-1**: `mind.mind_id` is `undefined` — the `minds` table primary key is `id`, not `mind_id`. Import via Mind Key auth (no `mind_id` in body) silently failed. Changed `mind.mind_id` → `mind.id`.
+
+**Fixed — `src/routes/tools.ts` (CRITICAL — SSRF bypass in GET /cron/create):**
+- **B3-2**: `GET /cron/create` (GET-alternative for LLMs) skipped the `isUrlAllowed()` SSRF check that `POST /cron` performs. An LLM could schedule cron jobs to internal IPs (e.g., `169.254.169.254`). Added `isUrlAllowed()` validation before INSERT.
+
+**Fixed — `src/routes/memory.ts` (HIGH — semantic search fallback passes object instead of number):**
+- **B3-3**: When embedding service is unavailable, `searchMemories(mindId, q, { limit })` passed an object `{ limit }` as the third argument, but the function expects a plain number. Changed to `searchMemories(mindId, q, limit)`.
+
+**Fixed — `src/routes/tools.ts` (HIGH — cron toggle re-enables jobs with invalid schedules):**
+- **B3-4**: `POST /cron/:id/toggle` flipped `enabled` but did not re-validate the schedule. Auto-disabled jobs (invalid schedule) could be re-enabled, immediately fail again, and get auto-disabled — creating an infinite confusing loop. Now re-validates `parseSchedule()` before enabling; returns 400 if schedule is invalid.
+
+**Fixed — `src/routes/visualization.ts` (MEDIUM — edge truncation warning reports wrong count):**
+- **B3-5**: After truncating edges to `MAX_EDGES` (5000), the warning computed `edges.length + MAX_EDGES` (= 10000) instead of the actual pre-truncation count. Now saves original count before slicing.
+
 ### Fixed — Cycle A (3rd pass) — Iteration 1 (User-Journey: Onboarding, 2026-06-27)
 
 **Fixed — `src/routes/auth.ts` (CRITICAL — forgot-password URL mismatch, disabled-user error, dead email_exists code):**

@@ -280,12 +280,22 @@ export default async function (app: FastifyInstance) {
     if (!ok) return;
     const mind = (req as any).mind;
 
-    const { rows } = await pool.query('SELECT enabled FROM cron_jobs WHERE id = $1 AND mind_id = $2', [req.params.id, mind.id]);
+    const { rows } = await pool.query('SELECT enabled, schedule FROM cron_jobs WHERE id = $1 AND mind_id = $2', [req.params.id, mind.id]);
     const job = rows[0] as any;
     if (!job) return reply.code(404).send({ error: 'not_found' });
 
     const newEnabled = job.enabled ? 0 : 1;
-    await pool.query('UPDATE cron_jobs SET enabled = $1 WHERE id = $2', [newEnabled, req.params.id]);
+    // B3-4: Re-validate schedule before enabling — prevents infinite disable/enable loop
+    if (newEnabled) {
+      try {
+        const nextRun = parseSchedule(job.schedule, Math.floor(Date.now() / 1000));
+        await pool.query('UPDATE cron_jobs SET enabled = $1, next_run = $2 WHERE id = $3', [newEnabled, nextRun, req.params.id]);
+      } catch (e: any) {
+        return reply.code(400).send({ error: 'invalid_schedule', message: `Cannot enable: schedule is invalid (${e.message}). Delete and recreate with a valid schedule.` });
+      }
+    } else {
+      await pool.query('UPDATE cron_jobs SET enabled = $1 WHERE id = $2', [newEnabled, req.params.id]);
+    }
     return reply.send({ status: 'toggled', id: req.params.id, enabled: !!newEnabled });
   });
 
@@ -399,6 +409,11 @@ export default async function (app: FastifyInstance) {
       return reply.code(400).send({ error: 'invalid_schedule', message: e.message });
     }
 
+    // B3-2: SSRF check — same as POST /cron (was missing in GET alternative)
+    if (!isUrlAllowed(parsed.data.endpoint)) {
+      return reply.code(400).send({ error: 'ssrf_blocked', message: 'Endpoint URL is not allowed (internal/private IP or localhost)' });
+    }
+
     // Block dangerous headers in cron jobs
     const BLOCKED_HEADERS = new Set(['host', 'authorization', 'cookie', 'connection', 'content-length']);
     for (const key of Object.keys(parsed.data.headers || {})) {
@@ -441,12 +456,21 @@ export default async function (app: FastifyInstance) {
     if (!ok) return;
     const mind = (req as any).mind;
 
-    const { rows } = await pool.query('SELECT enabled FROM cron_jobs WHERE id = $1 AND mind_id = $2', [req.params.id, mind.id]);
+    const { rows } = await pool.query('SELECT enabled, schedule FROM cron_jobs WHERE id = $1 AND mind_id = $2', [req.params.id, mind.id]);
     const job = rows[0] as any;
     if (!job) return reply.code(404).send({ error: 'not_found' });
 
     const newEnabled = job.enabled ? 0 : 1;
-    await pool.query('UPDATE cron_jobs SET enabled = $1 WHERE id = $2', [newEnabled, req.params.id]);
+    if (newEnabled) {
+      try {
+        const nextRun = parseSchedule(job.schedule, Math.floor(Date.now() / 1000));
+        await pool.query('UPDATE cron_jobs SET enabled = $1, next_run = $2 WHERE id = $3', [newEnabled, nextRun, req.params.id]);
+      } catch (e: any) {
+        return reply.code(400).send({ error: 'invalid_schedule', message: `Cannot enable: schedule is invalid (${e.message}). Delete and recreate with a valid schedule.` });
+      }
+    } else {
+      await pool.query('UPDATE cron_jobs SET enabled = $1 WHERE id = $2', [newEnabled, req.params.id]);
+    }
     return reply.send({ status: 'toggled', id: req.params.id, enabled: !!newEnabled });
   });
 

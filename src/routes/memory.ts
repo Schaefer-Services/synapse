@@ -1085,7 +1085,7 @@ export default async function (app: FastifyInstance) {
       };
     } catch (err: any) {
       // B-7: Fall back to keyword search if embedding fails
-      const results = await searchMemories(mindId, q, { limit });
+      const results = await searchMemories(mindId, q, limit); // B3-3: was { limit } (object, not number)
       return {
         memories: results,
         count: results.length,

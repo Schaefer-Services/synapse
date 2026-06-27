@@ -312,7 +312,7 @@ export default async function (app: FastifyInstance) {
       if (!ok) return;
       const mind = req.mind;
       userId = mind.user_id;
-      mindId = mind.mind_id;
+      mindId = mind.id; // B3-1: was mind.mind_id (undefined — minds table PK is 'id')
     }
 
     const parsed = ImportSchema.safeParse(req.body);
