@@ -21,7 +21,6 @@
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import {
   listAllUsers,
-  listAllMinds,
   countAllMemories,
   isAdmin,
   verifyToken,
@@ -191,8 +190,14 @@ export default async function adminDashboardRoutes(app: FastifyInstance) {
     const adminUserId = (req as any).userId as string;
 
     // --- Aggregate stats ---
-    const users = await listAllUsers();
-    const minds = await listAllMinds();
+    // E2-iter2 M7: Use COUNT(*) instead of materializing entire tables
+    let userCount = 0;
+    let mindCount = 0;
+    try {
+      const { rows } = await pool.query('SELECT (SELECT COUNT(*) FROM users) AS uc, (SELECT COUNT(*) FROM minds) AS mc');
+      userCount = parseInt(rows[0]?.uc, 10) || 0;
+      mindCount = parseInt(rows[0]?.mc, 10) || 0;
+    } catch { /* ignore */ }
 
     // Total memories across all minds
     let totalMemories = 0;
@@ -270,8 +275,8 @@ export default async function adminDashboardRoutes(app: FastifyInstance) {
     // Stats cards
     const statsHtml = `
       <div class="grid2" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:24px">
-        ${statsCard('Total Users', users.length, '👥', '--acc')}
-        ${statsCard('Total Minds', minds.length, '🧠', '--acc2')}
+        ${statsCard('Total Users', userCount, '👥', '--acc')}
+        ${statsCard('Total Minds', mindCount, '🧠', '--acc2')}
         ${statsCard('Total Memories', totalMemories, '💾', '--warn')}
         ${statsCard('Active Computers', computerCount, '💻', '--acc')}
         ${statsCard('Online (24h)', onlineUsers24h, '🟢', '--acc2')}
@@ -471,8 +476,14 @@ export default async function adminDashboardRoutes(app: FastifyInstance) {
     if (!adminOk) return;
 
     // Current counts
-    const users = await listAllUsers();
-    const minds = await listAllMinds();
+    // E2-iter2 M7: Single combined COUNT query instead of materializing full tables
+    let userCount = 0;
+    let mindCount = 0;
+    try {
+      const { rows } = await pool.query('SELECT (SELECT COUNT(*) FROM users) AS uc, (SELECT COUNT(*) FROM minds) AS mc');
+      userCount = parseInt(rows[0]?.uc, 10) || 0;
+      mindCount = parseInt(rows[0]?.mc, 10) || 0;
+    } catch { /* ignore */ }
 
     let memoryCount = 0;
     try {
@@ -538,8 +549,8 @@ export default async function adminDashboardRoutes(app: FastifyInstance) {
     } catch { /* ignore */ }
 
     return reply.type('application/json').send({
-      user_count: users.length,
-      mind_count: minds.length,
+      user_count: userCount,
+      mind_count: mindCount,
       memory_count: memoryCount,
       computer_count: computerCount,
       task_count: taskCount,

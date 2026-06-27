@@ -50,7 +50,7 @@ function optionList(items: readonly string[], selected?: string): string {
 /** Build a distinct list of minds for the mind filter dropdown. */
 async function getMindFilterOptions(): Promise<{ id: string; name: string }[]> {
   const { rows } = await pool.query(
-    `SELECT DISTINCT m.id, m.name FROM minds m ORDER BY m.name`
+    `SELECT DISTINCT m.id, m.name FROM minds m ORDER BY m.name LIMIT 500`
   );
   return rows as { id: string; name: string }[];
 }

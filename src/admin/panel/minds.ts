@@ -19,7 +19,7 @@ import { randomUUID } from 'node:crypto';
 import {
   pool,
   listMemories,
-  getMindDetails,
+  getStats,
   exportMind,
   importMind,
   importIntoMind,
@@ -273,9 +273,9 @@ export default async function adminMindsRoutes(app: FastifyInstance) {
       offset,
     });
 
-    // Stats from getMindDetails (reuse the aggregated query)
-    const details = await getMindDetails(mindId);
-    const stats = details?.stats;
+    // E2-iter2 H1: Use getStats() directly instead of getMindDetails()
+    // which loads up to 100K memories just to extract .stats.
+    const stats = await getStats(mindId);
 
     const memoriesHtml = memories.length === 0
       ? '<p class="muted">No memories in this mind.</p>'

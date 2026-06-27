@@ -880,10 +880,12 @@ export async function recallAsPrompt(mindId: string, mindName: string): Promise<
 }
 
 export async function getGlobalStats() {
-  const usersRes = await pool.query('SELECT COUNT(*) as count FROM users');
-  const mindsRes = await pool.query('SELECT COUNT(*) as count FROM minds');
-  const memoriesRes = await pool.query('SELECT COUNT(*) as count FROM memories');
-  return { users: usersRes.rows[0].count, minds: mindsRes.rows[0].count, memories: memoriesRes.rows[0].count };
+  // E2-iter2 M12: Single query instead of 3 sequential COUNT(*)
+  const { rows } = await pool.query(
+    'SELECT (SELECT COUNT(*) FROM users) AS users, (SELECT COUNT(*) FROM minds) AS minds, (SELECT COUNT(*) FROM memories) AS memories'
+  );
+  const r = rows[0];
+  return { users: r.users, minds: r.minds, memories: r.memories };
 }
 
 // === Chat operations ===
@@ -898,8 +900,9 @@ export async function sendChatMessage(userId: string, content: string, role: str
 
 export async function pollChatMessages(userId: string, role: string, sinceId: number = 0) {
   // Get unread messages for the given role (e.g. agent polls for 'human' messages)
+  // E2-iter2 M9: LIMIT 500 to prevent unbounded response on agent reconnect
   const { rows: messages } = await pool.query(
-    `SELECT * FROM chat_messages WHERE user_id = $1 AND role = $2 AND id > $3 AND read_at IS NULL ORDER BY created_at ASC`,
+    `SELECT * FROM chat_messages WHERE user_id = $1 AND role = $2 AND id > $3 AND read_at IS NULL ORDER BY created_at ASC LIMIT 500`,
     [userId, role, sinceId]
   );
 

@@ -53,6 +53,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **Tests:** 297/297 (performance fixes are query-level — existing tests cover the affected paths; no logic changes)
 
+### Performance — Cycle E (2nd pass) — Iteration 2 (Convergence Check, 2026-06-27)
+
+**Performance — `src/admin/panel/minds.ts` (HIGH — 100K memory load for stats):**
+- **E2-iter2 H1**: Admin mind detail page called `getMindDetails(mindId)` which internally runs `listMemories(mindId, { limit: 100000 })` — loading up to 100K full memory rows into memory. The page already paginates memories separately and only needed the `.stats` field. Replaced with direct `getStats(mindId)` call (2 queries instead of 100K rows).
+
+**Performance — `src/admin/panel/dashboard.ts` (MEDIUM — Full table materialization for counts):**
+- **E2-iter2 M7**: Dashboard and JSON stats API called `listAllUsers()` and `listAllMinds()` (which include correlated subqueries for per-user mind/memory counts) then only used `.length` for stat cards. With 10K users, this materialized 10K+ rows with 20K+ subquery scans just to get 2 numbers. Replaced with a single `SELECT (SELECT COUNT(*) FROM users), (SELECT COUNT(*) FROM minds)` query.
+
+**Performance — `src/db/index.ts` (LOW — getGlobalStats 3→1 queries):**
+- **E2-iter2 M12**: `getGlobalStats()` ran 3 separate `SELECT COUNT(*)` queries. Combined into a single query with scalar subqueries. Since this is cached with 10s TTL (E2-4), the impact is small but reduces cold-cache latency.
+
+**Performance — `src/db/index.ts` (MEDIUM — Unbounded poll):**
+- **E2-iter2 M9**: `pollChatMessages()` had no LIMIT. If an agent went offline and thousands of messages queued up, the next poll returned all of them unbounded. Added `LIMIT 500`.
+
+**Performance — `src/admin/panel/memories.ts` (LOW — Unbounded dropdown query):**
+- **E2-iter2 M10**: `getMindFilterOptions()` (`SELECT DISTINCT minds ... ORDER BY name`) had no LIMIT. Added `LIMIT 500` — dropdowns never need more entries.
+
+**Tests:** 297/297
+
 ### Security — Cycle D (2nd pass) — Iteration 1 (Deep Security Audit, 2026-06-27)
 
 **Security — `src/admin/panel/shared.ts` + all admin POST routes (HIGH — CSRF):**
