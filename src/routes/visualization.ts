@@ -185,14 +185,16 @@ export default async function visualizationRoutes(app: FastifyInstance) {
     if (!ok) return;
     const mind = (req as any).mind;
 
-    // E2-9: SQL-side tag frequency count using unnest() instead of
+    // E2-9: SQL-side tag frequency count using jsonb_array_elements_text() instead of
     // loading up to 100K full memory rows into JS.
+    // F2-1 fix: tags column is JSONB, not text[] — unnest() does not work on JSONB.
+    // Use jsonb_array_elements_text() and jsonb_array_length() instead.
     const { rows } = await pool.query(
       `SELECT tag, COUNT(*) AS count
        FROM (
-         SELECT unnest(tags) AS tag
+         SELECT jsonb_array_elements_text(tags) AS tag
          FROM memories
-         WHERE mind_id = $1 AND tags IS NOT NULL AND array_length(tags, 1) > 0
+         WHERE mind_id = $1 AND tags IS NOT NULL AND jsonb_array_length(tags) > 0
        ) sub
        GROUP BY tag
        ORDER BY count DESC

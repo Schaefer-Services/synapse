@@ -94,8 +94,18 @@ export default async function sharingRoutes(app: FastifyInstance) {
       return reply.code(500).send({ error: 'share_failed', message: process.env.NODE_ENV === 'test' ? e.message : 'Database error.' });
     }
 
+    // F2-2: On CONFLICT DO UPDATE, the DB keeps the original row ID, not the
+    // new randomUUID we passed. Read back the actual ID so the response is
+    // consistent and callers can reference the share (e.g. for DELETE/PUT).
+    const { rows: insertedRows } = await pool.query(
+      'SELECT id FROM mind_shares WHERE mind_id = $1 AND shared_with_user_id = $2',
+      [parsed.data.mind_id, targetUser.id]
+    );
+    const actualShareId = (insertedRows[0] as any)?.id || shareId;
+
     return reply.code(201).send({
       status: 'shared',
+      id: actualShareId,
       mind_id: parsed.data.mind_id,
       shared_with: {
         user_id: targetUser.id,

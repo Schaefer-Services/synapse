@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — Cycle F (2nd pass) — Iteration 1 (Tests & Edge-Cases, 2026-06-27)
+
+**Fixed — `src/routes/visualization.ts` (HIGH — E2-9 regression: tags endpoint 500):**
+- **F2-1**: The E2-9 optimization replaced a JavaScript tag-counting loop with `SELECT unnest(tags) AS tag FROM memories`. However, the `tags` column is `JSONB` (not `text[]`), so PostgreSQL's `unnest()` function does not exist for JSONB types, causing a 500 error on every `/memory/tags` request. Fixed by replacing `unnest(tags)` with `jsonb_array_elements_text(tags)` and `array_length(tags, 1)` with `jsonb_array_length(tags)`.
+
+**Fixed — `src/routes/sharing.ts` (MEDIUM — upsert returns wrong share ID):**
+- **F2-2**: The share upsert (`INSERT ... ON CONFLICT DO UPDATE SET acl`) generated a new `randomUUID()` for every request, but PostgreSQL's `ON CONFLICT` keeps the original row — the new UUID is silently discarded. The response returned the discarded UUID, causing subsequent `PUT /minds/:id/shares/:shareId` and `DELETE /minds/:id/shares/:shareId` calls to 404. Fixed by reading back the actual row ID from the database after the upsert.
+
+**Tests — `tests/coverage-gaps.test.ts` (NEW — 125 tests covering previously untested modules):**
+- **Admin shared utils** (14 tests): `escapeHtml()` (XSS, null, numbers, ampersand), `truncate()` (default maxLen, empty, exact length), `formatDate()` (null, 0, format verification), `flashMessage()` (ok/err/warn/info classes, HTML escaping in message)
+- **Utility tools** (14 tests): `/tools/time` (full response shape, UTC offset format), `/tools/calc` (addition, parentheses, division, modulo, missing expr, length cap D2-2, XSS chars, division by zero, syntax error), `/tools/random` (uuid, int range, invalid range, float, hex, alpha, length cap, invalid type)
+- **Webhook CRUD** (11 tests): create, list, get by ID, 404 for missing, update (PUT), delete, SSRF blocks (127.0.0.1, 169.254.169.254, .local), SSRF on update, secret length validation
+- **Visualization** (10 tests): graph (nodes/edges/stats, category filter, tag filter, min_confidence, include_edges=false/0, invalid params), tags (frequency counts, sort order), timeline (day/hour/week/month/year periods, invalid period fallback)
+- **Cron CRUD** (10 tests): create (seconds interval, */N cron expression), invalid schedule B-8, SSRF endpoint, blocked headers, list, delete, toggle, GET-based alternatives (create/delete/toggle)
+- **Variables CRUD** (7 tests): set, get, 404 for missing, list, delete, upsert, GET-based alternatives
+- **Agent Tasks CRUD** (10 tests): create via POST, create via GET, missing title, priority normalization (Medium→normal, HIGH→high, unknown→normal), list, status filter, update via PUT, completed_at on done, GET complete/delete alternatives, 404 for missing
+- **Compact routes** (4 tests): dry_run no_action, dry_run with clusters, invalid body (min_cluster_size > max), verified memories exclusion
+- **Sharing ACL** (9 tests): share with default read ACL, upsert on re-share, reject sharing with owner, reject non-existent user, list shares (owner), guest view, unauthorized 403, update ACL, revoke share, list shared minds, invalid ACL rejection
+- **DB functions** (12 tests): changePassword (correct/wrong old password), password reset flow (create/verify/use token, non-existent email, invalid token), getUserBannerInfo (with counts, null for missing), getMemoryById, searchMemoriesGlobal, bulkDeleteMemoriesByFilter (category filter, empty result), listAllMinds mind_key exclusion
+
 ### Performance — Cycle E (2nd pass) — Iteration 1 (Performance & Architecture Deep Audit, 2026-06-27)
 
 **Performance — `src/db/index.ts` (HIGH — DB write on every Mind Key request):**
