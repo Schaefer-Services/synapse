@@ -655,9 +655,10 @@ export default async function (app: FastifyInstance) {
     let nextParamIdx = 2;
 
     if (query.tag) {
-      const safeTag = String(query.tag).replace(/%/g, '\\%').replace(/_/g, '\\_'); // D3-7: escape LIKE wildcards
-      sql += ` AND tags LIKE $${nextParamIdx}`;
-      params.push(`%"${safeTag}"%`);
+      // F3-3: tags is JSONB — use @> containment operator (same as listMemories), not LIKE
+      const safeTag = String(query.tag).replace(/%/g, '\\%').replace(/_/g, '\\_');
+      sql += ` AND tags @> $${nextParamIdx}::jsonb`;
+      params.push(JSON.stringify([safeTag]));
       nextParamIdx++;
     }
     if (query.category) {

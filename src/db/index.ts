@@ -302,6 +302,7 @@ export async function verifyUser(email: string, password: string) {
   const { rows } = await pool.query('SELECT * FROM users WHERE email = $1', [email.toLowerCase()]);
   const row = rows[0];
   if (!row) return null;
+  if (row.disabled === 1) return null; // F3-1: disabled users must not authenticate
   if (!(await bcrypt.compare(password, row.password_hash))) return null;
   return { id: row.id, email: row.email, display_name: row.display_name };
 }

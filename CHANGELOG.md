@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — Cycle F (3rd pass) — Iteration 1 (Tests & Edge-Cases, 2026-06-27)
+
+**Fixed — `src/db/index.ts` (CRITICAL — disabled user login bypass):**
+- **F3-1**: `verifyUser()` checked email + password hash but NOT the `disabled` column. When an admin disabled a user account, the user's existing session was blocked by the admin auth hook, but they could immediately re-authenticate via `POST /login` and receive a valid JWT — then use all API endpoints normally. The `disabled` flag was completely bypassed for API authentication. Added `if (row.disabled === 1) return null;` before bcrypt comparison.
+
+**Fixed — `src/routes/memory.ts` (HIGH — bulk-delete tag filter crashed on JSONB column):**
+- **F3-3**: `GET /memory/bulk-delete?tag=foo` used `tags LIKE $N` with a text pattern (`%"foo"%`), but `tags` is a `JSONB` column — PostgreSQL's `LIKE` operator cannot be applied to JSONB, causing a 500 error on every tag-filtered bulk delete. Replaced with `tags @> $N::jsonb` containment operator using `JSON.stringify(['tagname'])`, consistent with the `listMemories()` and tag-filtered `GET /memory?tag=` patterns. The D3-7 LIKE-escaping code is no longer needed for this query (JSONB containment is inherently injection-safe).
+
+**Tests — `tests/cycle-f3.test.ts` (NEW — 29 tests covering untested HIGH/MEDIUM paths):**
+- **Disabled user auth** (3 tests): login when active, rejected after disable, verifyUser() returns null
+- **Sharing ACL delegation** (8 tests): owner share, read-ACL cannot share (privilege escalation), read-ACL cannot update ACL, read-ACL cannot revoke, non-owner cannot list shares, admin-ACL CAN delegate
+- **Bulk-delete** (5 tests): 400 missing filter, tag filter, category filter, older_than filter, @> containment safety (literal "%" matches nothing)
+- **Expiring endpoint** (6 tests): JWT 400, JWT 403 IDOR, Mind Key auth, days=0, JWT own mind, ?key= query param
+- **Health JWT 400** (1 test): missing mind_id error
+- **CSV export** (4 tests): content-type, content-disposition, header row, quote escaping, tag separator
+- **Idempotency-Key** (3 tests): first request stores, second returns cached, no-key not cached
+
+**Tests — `tests/security.test.ts` (1 new test):**
+- D3-5 source-code regression guard for /memory/health ownership check
+
 ### Fixed — CHANGELOG Audit — D3-5 IDOR Regression (2026-06-27)
 
 **Fixed — `src/routes/memory.ts` (HIGH — IDOR on /memory/health was not actually fixed):**
