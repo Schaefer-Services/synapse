@@ -16,7 +16,7 @@ const AUTH_T: Record<string, Record<string, string>> = {
     lbl_email: 'Email', lbl_password: 'Password', lbl_display: 'Display Name (optional)',
     lbl_password_reg: 'Password (min 6 chars)',
     btn_login: 'Login', btn_register: 'Create Account', btn_forgot: 'Send Reset Link',
-    err_login: 'Invalid email or password.', err_register_exists: null, // A4-1: duplicate-email hint
+    err_login: 'Invalid email or password.', err_register_exists: '', // A4-1: duplicate-email hint
     err_register: 'Registration failed. Please try again.',
     err_network: 'Network error. Please check your connection and try again.',
     err_rate: 'Too many attempts. Please wait a moment.',
@@ -32,7 +32,7 @@ const AUTH_T: Record<string, Record<string, string>> = {
     lbl_email: 'E-Mail', lbl_password: 'Passwort', lbl_display: 'Anzeigename (optional)',
     lbl_password_reg: 'Passwort (min. 6 Zeichen)',
     btn_login: 'Anmelden', btn_register: 'Konto erstellen', btn_forgot: 'Reset-Link senden',
-    err_login: 'Ungültige E-Mail oder Passwort.', err_register_exists: null, // A4-1: duplicate-email hint
+    err_login: 'Ungültige E-Mail oder Passwort.', err_register_exists: '', // A4-1: duplicate-email hint
     err_register: 'Registrierung fehlgeschlagen. Bitte erneut versuchen.',
     err_network: 'Netzwerkfehler. Bitte Verbindung prüfen und erneut versuchen.',
     err_rate: 'Zu viele Versuche. Bitte kurz warten.',
@@ -48,7 +48,7 @@ const AUTH_T: Record<string, Record<string, string>> = {
     lbl_email: '邮箱', lbl_password: '密码', lbl_display: '显示名称（可选）',
     lbl_password_reg: '密码（至少6位）',
     btn_login: '登录', btn_register: '创建账户', btn_forgot: '发送重置链接',
-    err_login: '邮箱或密码无效。', err_register_exists: null, // A4-1: duplicate-email hint
+    err_login: '邮箱或密码无效。', err_register_exists: '', // A4-1: duplicate-email hint
     err_register: '注册失败，请重试。',
     err_network: '网络错误，请检查连接后重试。',
     err_rate: '尝试次数过多，请稍后再试。',
@@ -64,7 +64,7 @@ const AUTH_T: Record<string, Record<string, string>> = {
     lbl_email: 'Correo electrónico', lbl_password: 'Contraseña', lbl_display: 'Nombre visible (opcional)',
     lbl_password_reg: 'Contraseña (mín. 6 caracteres)',
     btn_login: 'Iniciar sesión', btn_register: 'Crear cuenta', btn_forgot: 'Enviar enlace de restablecimiento',
-    err_login: 'Correo o contraseña inválidos.', err_register_exists: null, // A4-1: duplicate-email hint
+    err_login: 'Correo o contraseña inválidos.', err_register_exists: '', // A4-1: duplicate-email hint
     err_register: 'Registro fallido. Inténtalo de nuevo.',
     err_network: 'Error de red. Verifica tu conexión e inténtalo de nuevo.',
     err_rate: 'Demasiados intentos. Espera un momento.',
@@ -95,7 +95,7 @@ const AUTH_T: Record<string, Record<string, string>> = {
     lbl_email: 'メールアドレス', lbl_password: 'パスワード', lbl_display: '表示名（任意）',
     lbl_password_reg: 'パスワード（6文字以上）',
     btn_login: 'ログイン', btn_register: 'アカウント作成', btn_forgot: 'リセットリンクを送信',
-    err_login: 'メールアドレスまたはパスワードが間違っています。', err_register_exists: null, // A4-1: duplicate-email hint
+    err_login: 'メールアドレスまたはパスワードが間違っています。', err_register_exists: '', // A4-1: duplicate-email hint
     err_register: '登録に失敗しました。もう一度お試しください。',
     err_network: 'ネットワークエラーです。接続を確認して再試行してください。',
     err_rate: '試行回数が多すぎます。しばらくお待ちください。',
@@ -111,7 +111,7 @@ const AUTH_T: Record<string, Record<string, string>> = {
     lbl_email: 'E-mail', lbl_password: 'Senha', lbl_display: 'Nome de exibição (opcional)',
     lbl_password_reg: 'Senha (mín. 6 caracteres)',
     btn_login: 'Entrar', btn_register: 'Criar conta', btn_forgot: 'Enviar link de redefinição',
-    err_login: 'E-mail ou senha inválidos.', err_register_exists: null, // A4-1: duplicate-email hint
+    err_login: 'E-mail ou senha inválidos.', err_register_exists: '', // A4-1: duplicate-email hint
     err_register: 'Falha no registro. Tente novamente.',
     err_network: 'Erro de rede. Verifique sua conexão e tente novamente.',
     err_rate: 'Muitas tentativas. Aguarde um momento.',
@@ -127,7 +127,7 @@ const AUTH_T: Record<string, Record<string, string>> = {
     lbl_email: 'Эл. почта', lbl_password: 'Пароль', lbl_display: 'Отображаемое имя (необязательно)',
     lbl_password_reg: 'Пароль (мин. 6 символов)',
     btn_login: 'Войти', btn_register: 'Создать аккаунт', btn_forgot: 'Отправить ссылку для сброса',
-    err_login: 'Неверный email или пароль.', err_register_exists: null, // A4-1: duplicate-email hint
+    err_login: 'Неверный email или пароль.', err_register_exists: '', // A4-1: duplicate-email hint
     err_register: 'Регистрация не удалась. Попробуйте снова.',
     err_network: 'Ошибка сети. Проверьте подключение и попробуйте снова.',
     err_rate: 'Слишком много попыток. Подождите немного.',
@@ -143,7 +143,7 @@ const AUTH_T: Record<string, Record<string, string>> = {
     lbl_email: 'البريد الإلكتروني', lbl_password: 'كلمة المرور', lbl_display: 'الاسم المعروض (اختياري)',
     lbl_password_reg: 'كلمة المرور (6 أحرف على الأقل)',
     btn_login: 'تسجيل الدخول', btn_register: 'إنشاء حساب', btn_forgot: 'إرسال رابط إعادة التعيين',
-    err_login: 'البريد أو كلمة المرور غير صحيحة.', err_register_exists: null, // A4-1: duplicate-email hint
+    err_login: 'البريد أو كلمة المرور غير صحيحة.', err_register_exists: '', // A4-1: duplicate-email hint
     err_register: 'فشل التسجيل. يرجى المحاولة مرة أخرى.',
     err_network: 'خطأ في الشبكة. تحقق من الاتصال وحاول مرة أخرى.',
     err_rate: 'محاولات كثيرة. يرجى الانتظار قليلاً.',
@@ -159,7 +159,7 @@ const AUTH_T: Record<string, Record<string, string>> = {
     lbl_email: 'ईमेल', lbl_password: 'पासवर्ड', lbl_display: 'प्रदर्शन नाम (वैकल्पिक)',
     lbl_password_reg: 'पासवर्ड (न्यूनतम 6 अक्षर)',
     btn_login: 'लॉगिन', btn_register: 'खाता बनाएं', btn_forgot: 'रीसेट लिंक भेजें',
-    err_login: 'ईमेल या पासवर्ड गलत है।', err_register_exists: null, // A4-1: duplicate-email hint
+    err_login: 'ईमेल या पासवर्ड गलत है।', err_register_exists: '', // A4-1: duplicate-email hint
     err_register: 'पंजीकरण विफल। कृपया पुनः प्रयास करें।',
     err_network: 'नेटवर्क त्रुटि। कृपया कनेक्शन जांचें और पुनः प्रयास करें।',
     err_rate: 'बहुत से प्रयास। कृपया थोड़ी देर रुकें।',
@@ -175,7 +175,7 @@ const AUTH_T: Record<string, Record<string, string>> = {
     lbl_email: 'Email', lbl_password: 'Password', lbl_display: 'Nome visibile (opzionale)',
     lbl_password_reg: 'Password (min. 6 caratteri)',
     btn_login: 'Accedi', btn_register: 'Crea account', btn_forgot: "Invia link di reset",
-    err_login: 'Email o password non validi.', err_register_exists: null, // A4-1: duplicate-email hint
+    err_login: 'Email o password non validi.', err_register_exists: '', // A4-1: duplicate-email hint
     err_register: 'Registrazione fallita. Riprova.',
     err_network: 'Errore di rete. Controlla la connessione e riprova.',
     err_rate: 'Troppi tentativi. Attendi un momento.',
@@ -191,7 +191,7 @@ const AUTH_T: Record<string, Record<string, string>> = {
     lbl_email: '이메일', lbl_password: '비밀번호', lbl_display: '표시 이름 (선택 사항)',
     lbl_password_reg: '비밀번호 (최소 6자)',
     btn_login: '로그인', btn_register: '계정 만들기', btn_forgot: '재설정 링크 보내기',
-    err_login: '이메일 또는 비밀번호가 잘못되었습니다.', err_register_exists: null, // A4-1: duplicate-email hint
+    err_login: '이메일 또는 비밀번호가 잘못되었습니다.', err_register_exists: '', // A4-1: duplicate-email hint
     err_register: '가입 실패. 다시 시도해 주세요.',
     err_network: '네트워크 오류. 연결을 확인하고 다시 시도해 주세요.',
     err_rate: '시도 횟수가 너무 많습니다. 잠시 기다려 주세요.',
@@ -207,7 +207,7 @@ const AUTH_T: Record<string, Record<string, string>> = {
     lbl_email: 'E-mail', lbl_password: 'Wachtwoord', lbl_display: 'Weergavenaam (optioneel)',
     lbl_password_reg: 'Wachtwoord (min. 6 tekens)',
     btn_login: 'Inloggen', btn_register: 'Account maken', btn_forgot: 'Resetlink versturen',
-    err_login: 'Ongeldig e-mailadres of wachtwoord.', err_register_exists: null, // A4-1: duplicate-email hint
+    err_login: 'Ongeldig e-mailadres of wachtwoord.', err_register_exists: '', // A4-1: duplicate-email hint
     err_register: 'Registratie mislukt. Probeer opnieuw.',
     err_network: 'Netwerkfout. Controleer je verbinding en probeer opnieuw.',
     err_rate: 'Te veel pogingen. Wacht even.',
@@ -223,7 +223,7 @@ const AUTH_T: Record<string, Record<string, string>> = {
     lbl_email: 'E-mail', lbl_password: 'Hasło', lbl_display: 'Nazwa wyświetlana (opcjonalnie)',
     lbl_password_reg: 'Hasło (min. 6 znaków)',
     btn_login: 'Zaloguj się', btn_register: 'Utwórz konto', btn_forgot: 'Wyślij link resetujący',
-    err_login: 'Nieprawidłowy e-mail lub hasło.', err_register_exists: null, // A4-1: duplicate-email hint
+    err_login: 'Nieprawidłowy e-mail lub hasło.', err_register_exists: '', // A4-1: duplicate-email hint
     err_register: 'Rejestracja nie powiodła się. Spróbuj ponownie.',
     err_network: 'Błąd sieci. Sprawdź połączenie i spróbuj ponownie.',
     err_rate: 'Zbyt wiele prób. Poczekaj chwilę.',
@@ -239,7 +239,7 @@ const AUTH_T: Record<string, Record<string, string>> = {
     lbl_email: 'E-posta', lbl_password: 'Şifre', lbl_display: 'Görünen ad (isteğe bağlı)',
     lbl_password_reg: 'Şifre (en az 6 karakter)',
     btn_login: 'Giriş', btn_register: 'Hesap Oluştur', btn_forgot: 'Sıfırlama bağlantısı gönder',
-    err_login: 'Geçersiz e-posta veya şifre.', err_register_exists: null, // A4-1: duplicate-email hint
+    err_login: 'Geçersiz e-posta veya şifre.', err_register_exists: '', // A4-1: duplicate-email hint
     err_register: 'Kayıt başarısız. Lütfen tekrar deneyin.',
     err_network: 'Ağ hatası. Bağlantınızı kontrol edip tekrar deneyin.',
     err_rate: 'Çok fazla deneme. Lütfen biraz bekleyin.',
@@ -255,7 +255,7 @@ const AUTH_T: Record<string, Record<string, string>> = {
     lbl_email: 'E-post', lbl_password: 'Lösenord', lbl_display: 'Visningsnamn (valfritt)',
     lbl_password_reg: 'Lösenord (minst 6 tecken)',
     btn_login: 'Logga in', btn_register: 'Skapa konto', btn_forgot: 'Skicka återställningslänk',
-    err_login: 'Ogiltig e-post eller lösenord.', err_register_exists: null, // A4-1: duplicate-email hint
+    err_login: 'Ogiltig e-post eller lösenord.', err_register_exists: '', // A4-1: duplicate-email hint
     err_register: 'Registrering misslyckades. Försök igen.',
     err_network: 'Nätverksfel. Kontrollera anslutningen och försök igen.',
     err_rate: 'För många försök. Vänligen vänta.',
@@ -271,7 +271,7 @@ const AUTH_T: Record<string, Record<string, string>> = {
     lbl_email: 'Email', lbl_password: 'Mật khẩu', lbl_display: 'Tên hiển thị (tùy chọn)',
     lbl_password_reg: 'Mật khẩu (tối thiểu 6 ký tự)',
     btn_login: 'Đăng nhập', btn_register: 'Tạo tài khoản', btn_forgot: 'Gửi liên kết đặt lại',
-    err_login: 'Email hoặc mật khẩu không hợp lệ.', err_register_exists: null, // A4-1: duplicate-email hint
+    err_login: 'Email hoặc mật khẩu không hợp lệ.', err_register_exists: '', // A4-1: duplicate-email hint
     err_register: 'Đăng ký thất bại. Vui lòng thử lại.',
     err_network: 'Lỗi mạng. Vui lòng kiểm tra kết nối và thử lại.',
     err_rate: 'Quá nhiều lần thử. Vui lòng đợi một chút.',
@@ -287,7 +287,7 @@ const AUTH_T: Record<string, Record<string, string>> = {
     lbl_email: 'อีเมล', lbl_password: 'รหัสผ่าน', lbl_display: 'ชื่อที่แสดง (ไม่บังคับ)',
     lbl_password_reg: 'รหัสผ่าน (อย่างน้อย 6 ตัวอักษร)',
     btn_login: 'เข้าสู่ระบบ', btn_register: 'สร้างบัญชี', btn_forgot: 'ส่งลิงก์รีเซ็ต',
-    err_login: 'อีเมลหรือรหัสผ่านไม่ถูกต้อง', err_register_exists: null, // A4-1: duplicate-email hint
+    err_login: 'อีเมลหรือรหัสผ่านไม่ถูกต้อง', err_register_exists: '', // A4-1: duplicate-email hint
     err_register: 'ลงทะเบียนไม่สำเร็จ กรุณาลองอีกครั้ง',
     err_network: 'ข้อผิดพลาดของเครือข่าย กรุณาตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง',
     err_rate: 'พยายามมากเกินไป กรุณารอสักครู่',
@@ -303,7 +303,7 @@ const AUTH_T: Record<string, Record<string, string>> = {
     lbl_email: 'Email', lbl_password: 'Password', lbl_display: 'Nama tampilan (opsional)',
     lbl_password_reg: 'Password (min. 6 karakter)',
     btn_login: 'Masuk', btn_register: 'Buat akun', btn_forgot: 'Kirim tautan reset',
-    err_login: 'Email atau password tidak valid.', err_register_exists: null, // A4-1: duplicate-email hint
+    err_login: 'Email atau password tidak valid.', err_register_exists: '', // A4-1: duplicate-email hint
     err_register: 'Registrasi gagal. Silakan coba lagi.',
     err_network: 'Error jaringan. Periksa koneksi dan coba lagi.',
     err_rate: 'Terlalu banyak percobaan. Silakan tunggu sebentar.',
@@ -319,7 +319,7 @@ const AUTH_T: Record<string, Record<string, string>> = {
     lbl_email: 'Ел. пошта', lbl_password: 'Пароль', lbl_display: "Ім'я для відображення (необов'язково)",
     lbl_password_reg: 'Пароль (мін. 6 символів)',
     btn_login: 'Увійти', btn_register: 'Створити акаунт', btn_forgot: 'Надіслати посилання для скидання',
-    err_login: 'Невірна ел. пошта або пароль.', err_register_exists: null, // A4-1: duplicate-email hint
+    err_login: 'Невірна ел. пошта або пароль.', err_register_exists: '', // A4-1: duplicate-email hint
     err_register: 'Реєстрація не вдалася. Спробуйте ще раз.',
     err_network: 'Помилка мережі. Перевірте підключення та спробуйте знову.',
     err_rate: 'Забагато спроб. Зачекайте трохи.',
