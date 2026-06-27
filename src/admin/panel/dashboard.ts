@@ -141,7 +141,7 @@ async function performImpersonation(
   reply.setCookie(ADMIN_IMPERSONATE_COOKIE, adminUserId, {
     path: '/',
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
+    secure: process.env.NODE_ENV !== 'test',
     sameSite: 'lax',
     maxAge: SESSION_TTL,
     signed: true,
@@ -153,7 +153,7 @@ async function performImpersonation(
   reply.setCookie(SESSION_COOKIE, newToken, {
     path: '/',
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
+    secure: process.env.NODE_ENV !== 'test',
     sameSite: 'lax',
     maxAge: SESSION_TTL,
   });
@@ -418,7 +418,7 @@ export default async function adminDashboardRoutes(app: FastifyInstance) {
     reply.setCookie(SESSION_COOKIE, adminToken, {
       path: '/',
       httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
+      secure: process.env.NODE_ENV !== 'test',
       sameSite: 'lax',
       maxAge: SESSION_TTL,
     });

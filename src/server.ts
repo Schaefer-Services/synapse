@@ -732,7 +732,7 @@ fetch('/openapi.json').then(r => r.json()).then(s => {
   spec = s;
   renderSidebar();
 }).catch(e => {
-  sidebar.innerHTML = '<div class="empty">Failed to load spec: ' + e.message + '</div>';
+  sidebar.innerHTML = '<div class="empty">Failed to load spec: ' + escapeHtml(String(e.message)) + '</div>';
 });
 
 function renderSidebar() {

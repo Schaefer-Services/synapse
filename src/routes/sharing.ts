@@ -91,7 +91,7 @@ export default async function sharingRoutes(app: FastifyInstance) {
         [shareId, parsed.data.mind_id, targetUser.id, parsed.data.acl, userId, now]
       );
     } catch (e: any) {
-      return reply.code(500).send({ error: 'share_failed', message: e.message });
+      return reply.code(500).send({ error: 'share_failed', message: process.env.NODE_ENV === 'test' ? e.message : 'Database error.' });
     }
 
     return reply.code(201).send({

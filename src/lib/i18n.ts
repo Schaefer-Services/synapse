@@ -10311,6 +10311,7 @@ export function setLangCookie(reply: FastifyReply, lang: string): void {
     maxAge: 86400 * 30, // 30 days
     httpOnly: false,    // JS needs to read it
     sameSite: 'lax',
+    secure: process.env.NODE_ENV !== 'test',
   });
 }
 

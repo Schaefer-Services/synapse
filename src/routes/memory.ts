@@ -399,7 +399,7 @@ export default async function (app: FastifyInstance) {
 
       return reply.send(response);
     } catch (e: any) {
-      return reply.code(400).send({ error: 'store_failed', message: e.message });
+      return reply.code(400).send({ error: 'store_failed', message: process.env.NODE_ENV === 'test' ? e.message : 'Internal error. Check server logs.' });
     }
   });
 
@@ -544,7 +544,7 @@ export default async function (app: FastifyInstance) {
 
       return reply.send({ status: result.updated ? 'updated' : 'stored', id: result.id, _meta: META_HINT });
     } catch (e: any) {
-      return reply.code(400).send({ error: 'store_failed', message: e.message });
+      return reply.code(400).send({ error: 'store_failed', message: process.env.NODE_ENV === 'test' ? e.message : 'Internal error. Check server logs.' });
     }
   });
 

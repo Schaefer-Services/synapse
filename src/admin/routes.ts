@@ -1404,7 +1404,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
       await pool.query('INSERT INTO agent_scripts (user_id, name, content, description, language, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7)',
         [userId, name, String(body.content), description, language, now, now]);
     } catch (e: any) {
-      return reply.type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${t(lang, 'scripts.failed_save', { msg: e.message })}</div><p><a class="btn" href="/user/scripts">${t(lang, 'common.back')}</a></p>`, userId, lang));
+      return reply.type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${t(lang, 'scripts.failed_save', { msg: escapeHtml(String(e.message)) })}</div><p><a class="btn" href="/user/scripts">${t(lang, 'common.back')}</a></p>`, userId, lang));
     }
     return reply.redirect('/user/scripts', 303);
   });
@@ -1573,7 +1573,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
       }
       return reply.redirect('/user/scripts', 303);
     } catch (e: any) {
-      return reply.type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${t(lang, 'scripts.failed_import', { msg: e.message })}</div><p><a class="btn" href="/user/scripts/import">${t(lang, 'scripts.try_again')}</a> <a class="btn secondary" href="/user/scripts">${t(lang, 'common.back')}</a></p>`, userId, lang));
+      return reply.type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${t(lang, 'scripts.failed_import', { msg: escapeHtml(String(e.message)) })}</div><p><a class="btn" href="/user/scripts/import">${t(lang, 'scripts.try_again')}</a> <a class="btn secondary" href="/user/scripts">${t(lang, 'common.back')}</a></p>`, userId, lang));
     }
   });
 
@@ -1604,7 +1604,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
       }
       return reply.redirect('/user/scripts', 303);
     } catch (e: any) {
-      return reply.type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${t(lang, 'scripts.failed_upload', { msg: e.message })}</div><p><a class="btn" href="/user/scripts/import">${t(lang, 'scripts.try_again')}</a></p>`, userId, lang));
+      return reply.type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${t(lang, 'scripts.failed_upload', { msg: escapeHtml(String(e.message)) })}</div><p><a class="btn" href="/user/scripts/import">${t(lang, 'scripts.try_again')}</a></p>`, userId, lang));
     }
   });
 
