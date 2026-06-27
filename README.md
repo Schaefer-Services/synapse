@@ -35,7 +35,7 @@ curl -H "Authorization: Bearer YOUR_MIND_KEY" \
 2. Create a Mind (e.g. "super-z", "chatgpt")
 3. Get the Mind Key
 4. Give the Mind Key to your LLM (system prompt or first message)
-5. Visit `/verify` periodically to confirm or reject memories your LLM has stored
+5. Visit `/user/verify` periodically to confirm or reject memories your LLM has stored
 
 ## Memory Categories
 
@@ -96,6 +96,7 @@ Legend: ✓ = human-verified ground truth · ~ = agent-inferred, low confidence
 | GET | `/openapi.json` | none | OpenAPI 3.0 spec |
 | POST | `/register` | none | Register user → JWT |
 | POST | `/login` | none | Login → JWT |
+| POST | `/logout` | none | Logout (clears session cookie) |
 | POST | `/minds` | JWT | Create Mind → Mind Key |
 | GET | `/minds` | JWT | List Minds |
 | DELETE | `/minds/:id` | JWT | Delete Mind + memories |

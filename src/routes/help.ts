@@ -220,7 +220,7 @@ curl -s -H "Authorization: Bearer $MIND_KEY" \
 <pre><code># Schedule a task (every 60 seconds)
 curl -X POST -H "Authorization: Bearer $MIND_KEY" \\
   -H "Content-Type: application/json" \\
-  -d '{"endpoint":"https://synapse.schaefer.zone/chat/poll","interval_sec":60}' \\
+  -d '{"name":"poll-chat","schedule":"60","endpoint":"https://synapse.schaefer.zone/chat/poll"}' \\
   https://synapse.schaefer.zone/cron</code></pre>
 
 
@@ -319,15 +319,16 @@ Use <code>dry_run: true</code> to preview without storing.</p>
 <h3>Agent-facing (Computer Token — obtained via install code)</h3>
 <table>
   <tr><th>Method</th><th>Path</th><th>Description</th></tr>
-  <tr><td><span class="method POST">POST</span></td><td><code>/computers/register</code></td><td>Redeem install code → computer_token {install_code, hostname, os, arch}</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/computers/register</code></td><td>Redeem install code → computer_token {install_code, computer_name?, platform?, platform_release?, python?}</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/computers/me/poll</code></td><td>Long-poll for commands (?wait=60)</td></tr>
-  <tr><td><span class="method POST">POST</span></td><td><code>/computers/me/commands/:cid/result</code></td><td>Post command result {output, exit_code?, error?}</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/computers/me/commands/:cid/result</code></td><td>Post command result {ok: true/false, ...}</td></tr>
 </table>
 
 <h2>Public Endpoints (no auth)</h2>
 <table>
   <tr><th>Method</th><th>Path</th><th>Description</th></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/</code></td><td>Landing page (LLM guide)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/status</code></td><td>307 redirect to /health (conventional alias)</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/endpoints</code></td><td>Machine-readable list of all valid endpoints (also <code>?format=text</code>)</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/help</code></td><td>This page</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/help?format=text</code></td><td>Plain text version</td></tr>
@@ -549,6 +550,7 @@ Script Store (curl | bash ready, Mind Key or JWT):
 
 ## Public (no auth)
 - GET / - Landing page
+- GET /status - 307 redirect to /health (conventional alias)
 - GET /endpoints - Machine-readable list of all valid endpoints (also ?format=text)
 - GET /help - This page
 - GET /help?format=text - Plain text
@@ -653,9 +655,9 @@ User-facing (Mind Key or JWT):
 - GET /computers/:id/screenshot - One-shot: queue screenshot + wait for result (30s timeout)
 
 Agent-facing (Computer Token — obtained via install code redemption):
-- POST /computers/register - Redeem install code -> computer_token {install_code, hostname, os, arch}
+- POST /computers/register - Redeem install code -> computer_token {install_code, computer_name?, platform?, platform_release?, python?}
 - GET /computers/me/poll - Long-poll for commands (?wait=60)
-- POST /computers/me/commands/:cid/result - Post command result {output, exit_code?, error?}
+- POST /computers/me/commands/:cid/result - Post command result {ok: true/false, ...}
 `;
 
 const HELP_JSON = {
@@ -811,9 +813,9 @@ const HELP_JSON = {
       { method: 'GET', path: '/computers/:id/screenshot', auth: 'Mind Key or JWT', description: 'One-shot: queue screenshot + wait for result (30s timeout)' },
     ],
     computers_agent: [
-      { method: 'POST', path: '/computers/register', auth: 'None (install code)', description: 'Redeem install code -> computer_token {install_code, hostname, os, arch}' },
+      { method: 'POST', path: '/computers/register', auth: 'None (install code)', description: 'Redeem install code -> computer_token {install_code, computer_name?, platform?, platform_release?, python?}' },
       { method: 'GET', path: '/computers/me/poll', auth: 'Computer Token', description: 'Long-poll for commands (?wait=60)' },
-      { method: 'POST', path: '/computers/me/commands/:cid/result', auth: 'Computer Token', description: 'Post command result {output, exit_code?, error?}' },
+      { method: 'POST', path: '/computers/me/commands/:cid/result', auth: 'Computer Token', description: 'Post command result {ok: true/false, ...}' },
     ],
     webhooks: [
       { method: 'POST', path: '/webhooks', auth: 'Mind Key', description: 'Register webhook {url, events, secret?} for event notifications' },
@@ -833,6 +835,7 @@ const HELP_JSON = {
     ],
     public: [
       { method: 'GET', path: '/', description: 'Landing page' },
+      { method: 'GET', path: '/status', description: '307 redirect to /health (conventional alias)' },
       { method: 'GET', path: '/endpoints', description: 'Machine-readable list of all valid endpoints (also ?format=text)' },
       { method: 'GET', path: '/help', description: 'This documentation' },
       { method: 'GET', path: '/health', description: 'Liveness check' },
