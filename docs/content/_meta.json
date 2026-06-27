@@ -1,0 +1,67 @@
+{
+  "categories": [
+    {
+      "slug": "getting-started",
+      "title": "Getting Started",
+      "title_de": "Einstieg",
+      "icon": "🚀",
+      "description": "Alles was du brauchst um loszulegen.",
+      "order": 1,
+      "articles": ["what-is-synapse", "quick-start", "quick-start-llm", "authentication", "mind-key-vs-jwt"]
+    },
+    {
+      "slug": "api",
+      "title": "API Reference",
+      "title_de": "API-Referenz",
+      "icon": "⚡",
+      "description": "Vollständige Referenz aller API-Endpunkte.",
+      "order": 2,
+      "articles": ["overview", "memory", "chat", "tasks", "scripts", "webhooks", "cron", "variables", "computers", "browser", "user", "tools", "errors", "rate-limits"]
+    },
+    {
+      "slug": "mcp",
+      "title": "MCP Integration",
+      "title_de": "MCP-Integration",
+      "icon": "🔌",
+      "description": "Integration mit Claude, Cursor und anderen MCP-Clients.",
+      "order": 3,
+      "articles": ["what-is-mcp", "claude-desktop", "claude-code", "cursor", "continue", "custom-client", "troubleshooting"]
+    },
+    {
+      "slug": "guides",
+      "title": "Guides & How-Tos",
+      "title_de": "Anleitungen",
+      "icon": "📖",
+      "description": "Schritt-für-Schritt-Anleitungen für konkrete Szenarien.",
+      "order": 4,
+      "articles": ["persistent-llm-agent", "multi-agent-coordination", "automated-testing-ios", "self-healing-tests", "webhook-automation", "memory-best-practices", "backup-restore"]
+    },
+    {
+      "slug": "concepts",
+      "title": "Concepts",
+      "title_de": "Konzepte",
+      "icon": "🧠",
+      "description": "Architektur und Konzepte von Synapse.",
+      "order": 5,
+      "articles": ["architecture", "memory-model", "multi-tenancy", "fts5-search", "semantic-search"]
+    },
+    {
+      "slug": "llm-cookbook",
+      "title": "LLM Cookbook",
+      "title_de": "LLM-Kochbuch",
+      "icon": "🤖",
+      "description": "Rezepte und Muster für LLM-Agenten.",
+      "order": 6,
+      "articles": ["session-start-pattern", "memory-tagging-strategy", "task-driven-workflow", "chat-polling-pattern", "error-recovery"]
+    },
+    {
+      "slug": "faq",
+      "title": "FAQ",
+      "title_de": "FAQ",
+      "icon": "❓",
+      "description": "Häufige Fragen und Probleme.",
+      "order": 7,
+      "articles": ["general", "api-faq", "mcp-faq", "troubleshooting"]
+    }
+  ]
+}

@@ -45,6 +45,8 @@ import sharingRoute from './routes/sharing.js';
 import visualizationRoute from './routes/visualization.js';
 import adminRoute from './admin/routes.js';
 import adminPanelRoute from './admin/admin-routes.js';
+import { loadAllDocs } from './lib/docs-loader.js';
+import docsRoute from './routes/docs.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PORT = parseInt(process.env.PORT || '12800', 10);
@@ -173,6 +175,12 @@ await app.register(adminRoute);
 // Admin Panel (privileged operations: user management, mind export/import, impersonation)
 await app.register(adminPanelRoute);
 
+// ===== Documentation System =====
+// Lädt alle Markdown-Artikel aus /docs/content/ beim Server-Start in den RAM.
+// Danach stehen HTML-, JSON- und Text-Ausgabeformate unter /docs/* bereit.
+loadAllDocs();
+await app.register(docsRoute);
+
 // ===== Endpoint Discovery (no auth) =====
 // Machine-readable list of ALL valid endpoints for LLMs that guess paths
 const VALID_ENDPOINTS = {
@@ -192,6 +200,12 @@ const VALID_ENDPOINTS = {
       { method: 'GET', path: '/health', description: 'Liveness check' },
       { method: 'GET', path: '/openapi.json', description: 'OpenAPI 3.0 specification' },
       { method: 'GET', path: '/playground', description: 'Interactive API playground (try every endpoint in-browser)' },
+      { method: 'GET', path: '/docs', description: 'Documentation index (HTML for browsers)' },
+      { method: 'GET', path: '/docs?format=json', description: 'Documentation index as JSON (for LLMs)' },
+      { method: 'GET', path: '/docs?format=text&scope=all', description: 'ALL articles as one text block (for LLM context)' },
+      { method: 'GET', path: '/docs/search?q=QUERY', description: 'Search articles (?format=json for JSON)' },
+      { method: 'GET', path: '/docs/:category', description: 'Category page (HTML or ?format=json)' },
+      { method: 'GET', path: '/docs/:category/:slug', description: 'Article (HTML, ?format=text, ?format=json, ?format=llm)' },
       { method: 'POST', path: '/register', description: 'Register user' },
       { method: 'POST', path: '/login', description: 'Login' },
     ],
@@ -365,9 +379,32 @@ app.get('/endpoints', async (req, reply) => {
       lines.push('');
     }
     lines.push(...VALID_ENDPOINTS.non_existent_paths.map(l => '  ' + l));
+    lines.push('');
+    lines.push('## documentation');
+    lines.push('  HTML   /docs                                       Documentation index (browsers)');
+    lines.push('  JSON   /docs?format=json                           Documentation index as JSON');
+    lines.push('  TEXT   /docs?format=text&scope=all                ALL articles as one text block');
+    lines.push('  HTML   /docs/search?q=QUERY                       Search articles (browsers)');
+    lines.push('  JSON   /docs/search?q=QUERY&format=json           Search articles as JSON');
+    lines.push('  HTML   /docs/:category                            Category page');
+    lines.push('  JSON   /docs/:category?format=json                Category + articles as JSON');
+    lines.push('  HTML   /docs/:category/:slug                      Article page');
+    lines.push('  TEXT   /docs/:category/:slug?format=text          Article as original Markdown');
+    lines.push('  JSON   /docs/:category/:slug?format=json          Article as structured JSON');
+    lines.push('  TEXT   /docs/:category/:slug?format=llm           Article LLM-optimized text');
     return reply.type('text/plain').send(lines.join('\n'));
   }
-  return reply.send(VALID_ENDPOINTS);
+  // Erweitere die JSON-Antwort um das documentation-Feld
+  return reply.send({
+    ...VALID_ENDPOINTS,
+    documentation: {
+      base_url: 'https://synapse.schaefer.zone/docs',
+      index_html: '/docs',
+      index_json: '/docs?format=json',
+      index_text_all: '/docs?format=text&scope=all',
+      search: '/docs/search?q=QUERY',
+    },
+  });
 });
 
 // ===== OpenAPI 3.0 Specification =====

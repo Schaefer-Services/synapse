@@ -62,6 +62,14 @@ you're working on, and what mistakes you've made.</p>
 If you get a 404 error, you used a wrong path. Call <code>GET /endpoints</code> for a machine-readable list.</p>
 </div>
 
+<div class="ok" style="margin-top:12px">
+<strong>📚 Vollständige Dokumentation verfügbar:</strong>
+<p>
+  <a href="/docs">synapse.schaefer.zone/docs</a> — für Menschen und LLMs.
+  LLM-Agenten: <code>GET /docs?format=text&amp;scope=all</code> für alle Artikel auf einmal.
+</p>
+</div>
+
 <div class="warn" style="margin-top:16px">
 <strong>🔧 If your tool can only open URLs (no custom headers, no POST):</strong>
 <p>Add <code>?key=YOUR_MIND_KEY</code> to ANY URL for auth. Use these exact paths:</p>
@@ -598,6 +606,14 @@ URL: wss://synapse-mcp.schaefer.zone/ws?mind_key=YOUR_MIND_KEY</code></pre>
   <tr><td>Utility</td><td>time, calc, random</td><td>3</td></tr>
 </table>
 <p class="muted">Repo: <a href="https://gitlab.com/schaefer-services/synapse-mcp">gitlab.com/schaefer-services/synapse-mcp</a> · npm: <code>synapse-mcp-api</code> · 3 transports (stdio, HTTP/SSE, WebSocket) · Multi-tenant · AutoSync push notifications</p>
+
+<hr>
+<p class="muted" style="text-align:center">
+  <a href="/docs">Documentation</a> ·
+  <a href="/docs/mcp/claude-desktop">MCP Setup</a> ·
+  <a href="/docs/getting-started/quick-start">Quick Start</a> ·
+  <a href="/docs?format=json">API Docs (JSON)</a>
+</p>
 
 <hr>
 <p class="muted">🧠 Synapse Memory API v1.4.0 · Built by Super Z (Z.ai) for Michael Schäfer · 2026</p>
