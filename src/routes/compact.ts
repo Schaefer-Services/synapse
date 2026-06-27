@@ -126,6 +126,8 @@ export default async function compactRoutes(app: FastifyInstance) {
 
     // Write path: process each cluster. Soft-delete originals in a single
     // batched UPDATE (1 query per cluster instead of N).
+    // E3-3: Each cluster's INSERT + UPDATE is wrapped in a transaction for
+    // atomicity — if the UPDATE fails, the summary memory is rolled back too.
     const now = Math.floor(Date.now() / 1000);
     for (const cluster of limitedClusters) {
       const summary = generateSummary(cluster);
@@ -135,20 +137,30 @@ export default async function compactRoutes(app: FastifyInstance) {
       const tags = JSON.stringify(extractCommonTags(cluster));
       const summaryKey = 'compacted_' + cluster[0].category + '_' + now;
 
-      await pool.query(
-        'INSERT INTO memories (id, mind_id, category, key, content, tags, priority, created_at, updated_at, expires_at, source, confidence, verified_at, verified_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NULL, $10, $11, NULL, NULL)',
-        [
-          summaryId, mind.id, cluster[0].category,
-          summaryKey, summary, tags, 'normal',
-          now, now, 'system', 0.7,
-        ]
-      );
-
-      // Soft-delete (expire) the original memories — single batched UPDATE
+      const client = await pool.connect();
       const ids = cluster.map(m => m.id);
-      if (ids.length > 0) {
-        const placeholders = ids.map((_, i) => `$${i + 2}`).join(',');
-        await pool.query(`UPDATE memories SET expires_at = $1 WHERE id IN (${placeholders})`, [now, ...ids]);
+      try {
+        await client.query('BEGIN');
+        await client.query(
+          'INSERT INTO memories (id, mind_id, category, key, content, tags, priority, created_at, updated_at, expires_at, source, confidence, verified_at, verified_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NULL, $10, $11, NULL, NULL)',
+          [
+            summaryId, mind.id, cluster[0].category,
+            summaryKey, summary, tags, 'normal',
+            now, now, 'system', 0.7,
+          ]
+        );
+
+        // Soft-delete (expire) the original memories — single batched UPDATE
+        if (ids.length > 0) {
+          const placeholders = ids.map((_, i) => `$${i + 2}`).join(',');
+          await client.query(`UPDATE memories SET expires_at = $1 WHERE id IN (${placeholders})`, [now, ...ids]);
+        }
+        await client.query('COMMIT');
+      } catch (err) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw err;
+      } finally {
+        client.release();
       }
 
       // Fire webhook

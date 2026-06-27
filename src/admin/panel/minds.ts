@@ -25,6 +25,7 @@ import {
   importIntoMind,
   getUserById,
   listMindsForUser,
+  listAllMinds,
 } from '../../db/index.js';
 import {
   requireAdmin,
@@ -41,18 +42,8 @@ import {
 // stay consistent with the existing query patterns in admin-routes.ts.
 // ---------------------------------------------------------------------------
 
-/** Return all minds across all users, joined with owner info + memory count. */
-async function listAllMinds(): Promise<any[]> {
-  const { rows } = await pool.query(`
-    SELECT m.id, m.user_id, m.name, m.description, m.mind_key, m.created_at, m.last_access,
-      u.email AS user_email, u.display_name AS user_display_name,
-      (SELECT COUNT(*) FROM memories WHERE mind_id = m.id) AS memory_count
-    FROM minds m
-    JOIN users u ON m.user_id = u.id
-    ORDER BY m.created_at DESC
-  `);
-  return rows as any[];
-}
+// E3-7: Local listAllMinds() removed — now imported from db/index.js which
+// has LIMIT 1000 and avoids the correlated subquery N+1 pattern.
 
 /** Return a single mind row (no memories). */
 async function getMindById(id: string): Promise<any | undefined> {

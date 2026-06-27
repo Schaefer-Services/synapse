@@ -45,17 +45,40 @@ async function handleEmbedBatch(mindId: string, limit: number) {
     const texts = batch.map((m: any) => m.content.slice(0, 2000));
     const embeddings = await generateEmbeddings(texts);
 
+    // E3-8: Batch INSERT instead of sequential storeEmbedding() calls.
+    // Collect valid embeddings, then insert in a single multi-row query.
+    const toStore: Array<{ memoryId: string; buf: Buffer; model: string; dims: number }> = [];
     for (let j = 0; j < batch.length; j++) {
       const emb = embeddings[j];
       if (emb) {
-        try {
-          await storeEmbedding(batch[j].id, emb.embedding, emb.model);
-          embeddedCount++;
-        } catch {
-          failedCount++;
-        }
+        const buf = Buffer.from(emb.embedding.buffer, emb.embedding.byteOffset, emb.embedding.byteLength);
+        toStore.push({ memoryId: batch[j].id, buf, model: emb.model, dims: emb.embedding.length });
+        embeddedCount++;
       } else {
         failedCount++;
+      }
+    }
+    if (toStore.length > 0) {
+      try {
+        const now = Math.floor(Date.now() / 1000);
+        const valuesStr = toStore.map((_, idx) => `($${idx * 4 + 1}, $${idx * 4 + 2}, $${idx * 4 + 3}, $${idx * 4 + 4}, $${toStore.length * 4 + 1})`).join(', ');
+        const params: any[] = [];
+        for (const s of toStore) {
+          params.push(s.memoryId, s.buf, s.model, s.dims);
+        }
+        params.push(now);
+        await pool.query(
+          `INSERT INTO memory_embeddings (memory_id, embedding, model, dims, created_at)
+           VALUES ${valuesStr}
+           ON CONFLICT(memory_id) DO UPDATE SET embedding = EXCLUDED.embedding, model = EXCLUDED.model, dims = EXCLUDED.dims, created_at = EXCLUDED.created_at`,
+          params
+        );
+      } catch {
+        // Fall back to individual inserts if batch fails
+        for (const s of toStore) {
+          try { await storeEmbedding(s.memoryId, new Float32Array(s.buf.buffer, s.buf.byteOffset, s.buf.byteLength / 4), s.model); }
+          catch { failedCount++; embeddedCount--; }
+        }
       }
     }
   }

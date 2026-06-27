@@ -364,6 +364,7 @@ export default async function (app: FastifyInstance) {
     const now = Math.floor(Date.now() / 1000);
     const imported: any[] = [];
     const failed: Array<{index: number, role: string, error: string}> = [];
+    const auditPromises: Promise<void>[] = [];
     for (let i = 0; i < messages.length; i++) {
       const msg = messages[i];
       const cat = categorizeContent(msg.content);
@@ -378,23 +379,31 @@ export default async function (app: FastifyInstance) {
           source: 'import',
         });
 
-        // Audit logging (consistent with POST /memory)
-        await writeAudit(mindId, {
-          action: result.updated ? 'memory.updated' : 'memory.stored',
-          target_id: result.id,
-          details: {
-            category: cat.category,
-            key: `import_${now}_${i}`,
-            source: 'import',
-            priority: cat.priority,
-          },
-          actor: 'human',
-        });
+        // E3-9: Collect audit writes and fire them in parallel after the loop.
+        // This reduces wall-clock time by not blocking on audit I/O per message.
+        auditPromises.push(
+          writeAudit(mindId, {
+            action: result.updated ? 'memory.updated' : 'memory.stored',
+            target_id: result.id,
+            details: {
+              category: cat.category,
+              key: `import_${now}_${i}`,
+              source: 'import',
+              priority: cat.priority,
+            },
+            actor: 'human',
+          }).catch(() => {})  // audit failures are non-critical
+        );
 
         imported.push({ id: result.id, role: msg.role, category: cat.category, priority: cat.priority, content_preview: msg.content.slice(0, 80) });
       } catch (err: any) {
         failed.push({ index: i, role: msg.role || 'unknown', error: err.message || String(err) });
       }
+    }
+
+    // Fire all audit writes in parallel (fire-and-forget)
+    if (auditPromises.length > 0) {
+      await Promise.allSettled(auditPromises);
     }
 
     return {

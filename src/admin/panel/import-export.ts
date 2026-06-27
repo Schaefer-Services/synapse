@@ -141,12 +141,26 @@ async function collectExportData(
 ): Promise<Record<string, any[]>> {
   const result: Record<string, any[]> = {};
 
+  // E3-10: Pre-fetch mind IDs once if needed by memories/audit_log with userId.
+  let mindIds: string[] | null = null;
+  if (userId && (entities.includes('memories') || entities.includes('audit_log'))) {
+    const mindRows = await rawQuery(`SELECT id FROM minds WHERE user_id = $1`, [userId]);
+    mindIds = mindRows.map((r: any) => r.id);
+  }
+
+  // E3-10: Build independent fetch promises for parallel execution.
+  // Entities with complex per-entity logic (users, memories, audit_log) are
+  // collected separately and awaited after the parallel batch.
+  type EntityPromise = { key: string; promise: Promise<any[]> };
+  const parallel: EntityPromise[] = [];
+
   for (const entity of entities) {
     const def = ENTITY_TYPES.find(e => e.key === entity);
     if (!def) continue;
 
     switch (entity) {
       case 'users': {
+        // Users needs in-memory filtering, handle separately
         let rows = await listAllUsers();
         if (userId) rows = rows.filter((u: any) => u.id === userId);
         if (from || to) {
@@ -164,22 +178,10 @@ async function collectExportData(
         break;
       }
 
-      case 'minds': {
-        const where = userFilterClause(userId, 'user_id') + dateRangeClause(from, to);
-        result.minds = await fetchTable('minds', where);
-        break;
-      }
-
       case 'memories': {
         const where = dateRangeClause(from, to, 'memories.created_at');
         if (userId) {
-          // Memories are linked to minds which are linked to users
-          const mindRows = await rawQuery(
-            `SELECT id FROM minds WHERE user_id = $1`,
-            [userId]
-          );
-          const mindIds = mindRows.map((r: any) => r.id);
-          if (mindIds.length === 0) {
+          if (!mindIds || mindIds.length === 0) {
             result.memories = [];
           } else {
             const placeholders = mindIds.map((_: any, i: number) => `$${i + 1}`).join(',');
@@ -193,65 +195,75 @@ async function collectExportData(
         break;
       }
 
-      case 'tasks': {
-        const where = userFilterClause(userId, 'user_id') + dateRangeClause(from, to);
-        result.tasks = await fetchTable('agent_tasks', where);
-        break;
-      }
-
-      case 'scripts': {
-        const where = userFilterClause(userId, 'user_id') + dateRangeClause(from, to, 'created_at');
-        result.scripts = await fetchTable('agent_scripts', where);
-        break;
-      }
-
-      case 'computers': {
-        const where = userFilterClause(userId, 'user_id') + dateRangeClause(from, to, 'created_at');
-        result.computers = await fetchTable('computers', where);
-        break;
-      }
-
-      case 'cron_jobs': {
-        const where = userFilterClause(userId, 'user_id') + dateRangeClause(from, to);
-        result.cron_jobs = await fetchTable('cron_jobs', where);
-        break;
-      }
-
-      case 'webhooks': {
-        const where = userFilterClause(userId, 'user_id') + dateRangeClause(from, to);
-        result.webhooks = await fetchTable('webhooks', where);
-        break;
-      }
-
-      case 'variables': {
-        const where = userFilterClause(userId, 'user_id') + dateRangeClause(from, to);
-        result.variables = await fetchTable('variables', where);
-        break;
-      }
-
       case 'audit_log': {
         let where = dateRangeClause(from, to);
         if (userId) {
-          const mindRows = await rawQuery(
-            `SELECT id FROM minds WHERE user_id = $1`,
-            [userId]
-          );
-          const mindIds = mindRows.map((r: any) => r.id);
-          if (mindIds.length === 0) {
+          if (!mindIds || mindIds.length === 0) {
             result.audit_log = [];
-            break;
+          } else {
+            const placeholders = mindIds.map((_: any, i: number) => `$${i + 1}`).join(',');
+            where += ` AND mind_id IN (${placeholders})`;
+            result.audit_log = await rawQuery(
+              `SELECT * FROM audit_log WHERE 1=1${where} ORDER BY created_at DESC`,
+              mindIds
+            );
           }
-          const placeholders = mindIds.map((_: any, i: number) => `$${i + 1}`).join(',');
-          where += ` AND mind_id IN (${placeholders})`;
-          result.audit_log = await rawQuery(
-            `SELECT * FROM audit_log WHERE 1=1${where} ORDER BY created_at DESC`,
-            mindIds
-          );
         } else {
           result.audit_log = await fetchTable('audit_log', where);
         }
         break;
       }
+
+      // E3-10: These entity types use simple fetchTable calls with no
+      // cross-dependencies — collect as parallel promises.
+      case 'minds': {
+        const where = userFilterClause(userId, 'user_id') + dateRangeClause(from, to);
+        parallel.push({ key: 'minds', promise: fetchTable('minds', where) });
+        break;
+      }
+      case 'tasks': {
+        const where = userFilterClause(userId, 'user_id') + dateRangeClause(from, to);
+        parallel.push({ key: 'tasks', promise: fetchTable('agent_tasks', where) });
+        break;
+      }
+      case 'scripts': {
+        const where = userFilterClause(userId, 'user_id') + dateRangeClause(from, to, 'created_at');
+        parallel.push({ key: 'scripts', promise: fetchTable('agent_scripts', where) });
+        break;
+      }
+      case 'computers': {
+        const where = userFilterClause(userId, 'user_id') + dateRangeClause(from, to, 'created_at');
+        parallel.push({ key: 'computers', promise: fetchTable('computers', where) });
+        break;
+      }
+      case 'cron_jobs': {
+        const where = userFilterClause(userId, 'user_id') + dateRangeClause(from, to);
+        parallel.push({ key: 'cron_jobs', promise: fetchTable('cron_jobs', where) });
+        break;
+      }
+      case 'webhooks': {
+        const where = userFilterClause(userId, 'user_id') + dateRangeClause(from, to);
+        parallel.push({ key: 'webhooks', promise: fetchTable('webhooks', where) });
+        break;
+      }
+      case 'variables': {
+        const where = userFilterClause(userId, 'user_id') + dateRangeClause(from, to);
+        parallel.push({ key: 'variables', promise: fetchTable('variables', where) });
+        break;
+      }
+    }
+  }
+
+  // E3-10: Await all parallel entity fetches in a single round-trip.
+  if (parallel.length > 0) {
+    const settled = await Promise.allSettled(parallel.map(p => p.promise));
+    for (let i = 0; i < settled.length; i++) {
+      const entry = settled[i];
+      if (entry.status === 'fulfilled') {
+        result[parallel[i].key] = entry.value;
+      }
+      // On rejection, the entity simply won't appear in the export
+      // (better than crashing the entire export).
     }
   }
 

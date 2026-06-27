@@ -13,6 +13,7 @@
 
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { createHmac } from 'node:crypto';
 
 // === SSRF protection for webhook URLs ===
 // Webhooks are outbound-only (no self-referencing needed), so all private IPs are blocked.
@@ -190,9 +191,8 @@ async function callWebhook(call: PendingCall): Promise<void> {
     'User-Agent': 'synapse-webhook/1.0',
   };
 
-  // HMAC-SHA256 signature if secret is set
+  // HMAC-SHA256 signature if secret is set (E3-12: hoisted from dynamic import)
   if (call.secret) {
-    const { createHmac } = await import('node:crypto');
     const sig = createHmac('sha256', call.secret).update(body).digest('hex');
     headers['X-Synapse-Signature'] = `sha256=${sig}`;
   }

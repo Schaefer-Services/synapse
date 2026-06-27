@@ -79,6 +79,9 @@ CREATE INDEX IF NOT EXISTS idx_memories_mind_updated        ON memories(mind_id,
 CREATE INDEX IF NOT EXISTS idx_memories_unverified_updated  ON memories(mind_id, verified_at, updated_at DESC) WHERE verified_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_memories_mind_key_updated    ON memories(mind_id, key, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_memories_search              ON memories USING gin(search_vector);
+-- E3-1: GIN index on tags for @> containment queries (listMemories tag filter).
+-- jsonb_path_ops is smaller and faster for @> than the default gin_ops.
+CREATE INDEX IF NOT EXISTS idx_memories_tags              ON memories USING gin(tags jsonb_path_ops);
 -- E2-13: Support compact/cleanup and health check queries on expires_at
 CREATE INDEX IF NOT EXISTS idx_memories_expires            ON memories(expires_at) WHERE expires_at IS NOT NULL;
 
@@ -300,6 +303,8 @@ CREATE TABLE IF NOT EXISTS computers (
 );
 CREATE INDEX IF NOT EXISTS idx_computers_user        ON computers(user_id);
 CREATE INDEX IF NOT EXISTS idx_computers_token       ON computers(computer_token);
+-- E3-2: Composite index for listComputers ORDER BY created_at DESC
+CREATE INDEX IF NOT EXISTS idx_computers_user_created ON computers(user_id, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS computer_commands (
   id            TEXT    PRIMARY KEY,

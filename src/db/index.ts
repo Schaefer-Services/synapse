@@ -54,7 +54,11 @@ const pool = new Pool({
   user: process.env.PGUSER || 'synapse',
   database: process.env.PGDATABASE || 'synapse',
   password: process.env.PGPASSWORD,
+  // E3-11: Explicit min (default 10 wastes connections in containers) +
+  // maxUses to recycle connections and prevent memory fragmentation.
+  min: parseInt(process.env.PGPOOL_MIN || '2'),
   max: 20,
+  maxUses: 10000,
   idleTimeoutMillis: 30000,
   // E2-11: Fail fast if pool is exhausted instead of queuing forever.
   connectionTimeoutMillis: 5000,
@@ -1003,8 +1007,21 @@ export async function usePasswordReset(token: string, newPassword: string): Prom
   const reset = await verifyPasswordReset(token);
   if (!reset) return false;
   const hash = await bcrypt.hash(newPassword, 10);
-  await pool.query('UPDATE users SET password_hash = $1 WHERE id = $2', [hash, reset.userId]);
-  await pool.query('UPDATE password_resets SET used_at = $1 WHERE token = $2', [Math.floor(Date.now() / 1000), token]);
+  const now = Math.floor(Date.now() / 1000);
+  // E3-5: Wrap password update + token invalidation in a transaction.
+  // Without it, a failure in the token update leaves the token reusable.
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('UPDATE users SET password_hash = $1 WHERE id = $2', [hash, reset.userId]);
+    await client.query('UPDATE password_resets SET used_at = $1 WHERE token = $2', [now, token]);
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
   return true;
 }
 
@@ -1323,17 +1340,28 @@ export async function redeemInstallCode(code: string, computerInfo: {
   const computerToken = randomUUID() + randomUUID().replace(/-/g, '');
   const now = Math.floor(Date.now() / 1000);
 
-  // Create the computer record
-  await pool.query(
-    `INSERT INTO computers (id, user_id, name, platform, platform_release, python_version, computer_token, created_at, last_seen)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-    [computerId, row.user_id, computerInfo.name, computerInfo.platform,
-      computerInfo.platform_release, computerInfo.python, computerToken, now, now]
-  );
-
-  // Mark code as used
-  await pool.query('UPDATE computer_install_codes SET used_at = $1, computer_id = $2 WHERE id = $3',
-    [now, computerId, row.id]);
+  // E3-4: Wrap computer creation + code marking in a transaction.
+  // Without it, a failure in the UPDATE leaves the code reusable.
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    // Create the computer record
+    await client.query(
+      `INSERT INTO computers (id, user_id, name, platform, platform_release, python_version, computer_token, created_at, last_seen)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [computerId, row.user_id, computerInfo.name, computerInfo.platform,
+        computerInfo.platform_release, computerInfo.python, computerToken, now, now]
+    );
+    // Mark code as used
+    await client.query('UPDATE computer_install_codes SET used_at = $1, computer_id = $2 WHERE id = $3',
+      [now, computerId, row.id]);
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
 
   return { computer_id: computerId, computer_token: computerToken, name: computerInfo.name };
 }
@@ -1720,6 +1748,7 @@ export async function listAllComputers(): Promise<any[]> {
     FROM computers c
     JOIN users u ON c.user_id = u.id
     ORDER BY c.created_at DESC
+    LIMIT 5000
   `);
   return rows;
 }
@@ -1767,6 +1796,7 @@ export async function listAllTasks(): Promise<any[]> {
     LEFT JOIN minds m ON t.mind_id = m.id
     LEFT JOIN users u ON m.user_id = u.id
     ORDER BY t.id DESC
+    LIMIT 5000
   `);
   return rows;
 }
@@ -1778,6 +1808,7 @@ export async function listAllScripts(): Promise<any[]> {
     FROM agent_scripts s
     JOIN users u ON s.user_id = u.id
     ORDER BY s.id DESC
+    LIMIT 5000
   `);
   return rows;
 }

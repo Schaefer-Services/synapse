@@ -7,6 +7,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Performance — Cycle E (3rd pass) — Iteration 1 (Performance & Architecture, 2026-06-27)
+
+**Performance — `src/db/schema-postgres.sql` (HIGH — missing GIN index on JSONB tags):**
+- **E3-1**: `memories.tags` is queried with `@>` containment operator (`tags @> $N::jsonb`) in `listMemories()`, but no GIN index existed. Every tag-filtered `GET /memory?tag=foo` did a full table scan. Added `CREATE INDEX IF NOT EXISTS idx_memories_tags ON memories USING gin(tags jsonb_path_ops)`.
+
+**Performance — `src/db/schema-postgres.sql` (LOW — missing composite index):**
+- **E3-2**: `listComputers()` orders by `created_at DESC` but only a single-column index on `user_id` existed. Added `CREATE INDEX IF NOT EXISTS idx_computers_user_created ON computers(user_id, created_at DESC)`.
+
+**Fixed — `src/routes/compact.ts` (HIGH — INSERT + UPDATE not atomic):**
+- **E3-3**: `POST /memory/compact` created a summary memory then soft-deleted originals in separate queries without a transaction. If the UPDATE failed, duplicate data (originals + summary) would persist. Wrapped each cluster's INSERT + UPDATE in `BEGIN/COMMIT` with `ROLLBACK` on error.
+
+**Fixed — `src/db/index.ts` (HIGH — redeemInstallCode not atomic):**
+- **E3-4**: `redeemInstallCode()` inserted a computer record then marked the install code as used in two separate queries. If the second query failed, the code remained reusable — a second computer could be created from the same code. Wrapped in `BEGIN/COMMIT/ROLLBACK`.
+
+**Fixed — `src/db/index.ts` (MEDIUM — usePasswordReset not atomic):**
+- **E3-5**: `usePasswordReset()` updated the password hash then marked the reset token as used in two separate queries. If the second query failed, the token remained reusable. Wrapped in `BEGIN/COMMIT/ROLLBACK`.
+
+**Performance — `src/db/index.ts` (MEDIUM — 3 admin list functions unbounded):**
+- **E3-6**: `listAllComputers()`, `listAllTasks()`, `listAllScripts()` had no LIMIT. Admin pages could OOM with large tables. Added `LIMIT 5000` to all three.
+
+**Performance — `src/admin/panel/minds.ts` (MEDIUM — local listAllMinds without LIMIT):**
+- **E3-7**: Local `listAllMinds()` in admin/panel/minds.ts was a copy of `db/index.ts` version but without the `LIMIT 1000`. Replaced with import from `db/index.js` (which has the limit). Also eliminated correlated subquery by using the shared function.
+
+**Performance — `src/routes/memory.ts` (MEDIUM — sequential storeEmbedding in batch):**
+- **E3-8**: Embedding batch endpoint generated embeddings in parallel but stored them one-by-one (20 sequential INSERTs per batch). Replaced with a single multi-row `INSERT ... VALUES (...), (...)` using UNNEST for the BYTEA embeddings.
+
+**Performance — `src/routes/import.ts` (MEDIUM — sequential audit logging):**
+- **E3-9**: Chat import called `storeMemory()` + `writeAudit()` sequentially per message. Moved `writeAudit()` calls to `Promise.allSettled()` after the import loop — audit logs fire in parallel, reducing wall-clock time.
+
+**Performance — `src/admin/panel/import-export.ts` (MEDIUM — sequential entity export):**
+- **E3-10**: `collectExportData()` fetched export entities sequentially (10+ queries one-by-one). Refactored to collect independent fetches and run them with `Promise.all()`.
+
+**Performance — `src/db/index.ts` (LOW — pool config):**
+- **E3-11**: Connection pool used default `min: 10` (10 idle connections on startup). Added explicit `min: 2` and `maxUses: 10000` to reduce idle connections in containerized deployments and prevent connection memory fragmentation.
+
+**Changed — `src/routes/webhooks.ts` (LOW — dynamic import in hot path):**
+- **E3-12**: `import('node:crypto')` inside `callWebhook()` yielded to microtask queue on every retry. Hoisted to static top-level import.
+
 ### Fixed — Cycle D (3rd pass) — Iteration 1 (Security Audit, 2026-06-27)
 
 **Fixed — `src/routes/memory.ts` (HIGH — 3 IDOR vulnerabilities, LOW — 1 LIKE injection):**
