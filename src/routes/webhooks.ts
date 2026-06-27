@@ -354,7 +354,7 @@ export default async function webhookRoutes(app: FastifyInstance) {
     const mind = (req as any).mind;
 
     const { rows } = await pool.query(
-      'SELECT * FROM webhooks WHERE id = $1 AND mind_id = $2',
+      'SELECT id, mind_id, url, events, enabled, created_at, updated_at FROM webhooks WHERE id = $1 AND mind_id = $2',
       [req.params.id, mind.id]
     );
     const hook = rows[0] as any;

@@ -7,6 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — Cycle B (2nd pass) — Iteration 1 (Power-User Journey, 2026-06-27)
+
+**Fixed — `src/routes/import.ts` (HIGH — Authorization Bypass):**
+- **B-1 (IMP-05)**: Import accepted arbitrary `mind_id` from request body without verifying ownership. Any authenticated user could import memories into any other user's mind by guessing the UUID. Added ownership check: `SELECT user_id FROM minds WHERE id = $1` must match `userId`.
+
+**Fixed — `src/routes/import.ts` (HIGH — Silent Data Loss):**
+- **B-2 (IMP-01)**: Import `catch` block was empty — `storeMemory()` failures (duplicate key, validation error, DB error) were silently swallowed. User saw `memories_created: N` but had no way to know some entries failed. Now collects `failed[]` array with `{ index, role, error }` and returns it in the response.
+
+**Fixed — `src/routes/memory.ts` (HIGH — Broken Feature):**
+- **B-3 (EXP-01)**: CSV/JSON export advertised `?offset=` pagination in truncation warning but never implemented it. `offset` query parameter was never read from the request. Added `offset` parsing and `OFFSET $3` clause to the SQL query.
+
+**Fixed — `src/routes/memory.ts` (MEDIUM — Authorization Bypass):**
+- **B-4 (EXP-04/SEM-04)**: Export and embed-batch endpoints accepted `mind_id` via JWT auth without verifying ownership. Any authenticated user could export or trigger embedding for any mind. Added `user_id` check on mind ownership for both endpoints.
+
+**Fixed — `src/routes/tools.ts` (HIGH — 500 Crash):**
+- **B-5 (CRN-04)**: `GET /cron/create` endpoint called `JSON.parse(query.headers_json)` without try/catch. Malformed JSON caused unhandled 500 error. Wrapped in try/catch, returns 400 with descriptive error.
+
+**Fixed — `src/routes/visualization.ts` (HIGH — DoS Risk):**
+- **B-6 (VIS-01)**: Graph endpoint computed O(n²) edges for up to 1000 nodes (~500K pair comparisons) with no edge cap. Added edge limit of 5000 with `_meta.edge_count_truncated` warning when exceeded.
+
+**Fixed — `src/routes/memory.ts` (HIGH — 500 Crash):**
+- **B-7 (SEM-01)**: Semantic search called `generateEmbedding()` without outer try/catch. While the function internally catches errors, an unexpected throw (OOM, network stack error) would crash the request with 500. Added outer try/catch with graceful degradation to keyword search fallback.
+
+**Fixed — `src/routes/tools.ts` (MEDIUM — Silent Misconfiguration):**
+- **B-8 (CRN-02)**: Cron parser silently fell back to "every 60 seconds" for unrecognized schedules (e.g., `0 8 * * *` for daily at 8am). Added validation: rejects unrecognized formats with 400 error and lists valid formats in the message.
+
+**Fixed — `src/routes/webhooks.ts` (MEDIUM — Secret Leak):**
+- **B-9 (WHB-03)**: `GET /webhooks/:id` used `SELECT *` which included the `secret` column. Any authenticated user could read the webhook secret with a simple GET. Changed to explicit column selection excluding `secret`.
+
+**Fixed — `src/routes/memory.ts` (MEDIUM — Unbounded Response):**
+- **B-10 (SEM-02)**: `listMemories` accepted `?limit=999999` with no cap. Added `Math.min(limit, 10000)` ceiling.
+
+**Tests:** 297/297 (8 files, ~20s) — New tests for import ownership check, export offset, cron JSON.parse, graph edge cap
+
 ### Fixed — Route Refactor Cleanup (stale redirects, 2026-06-27)
 
 The maintainer's route refactoring (commit `6f2106d`) moved user routes to `/user/*` but left 11 stale redirects pointing to the old `/dashboard` and `/login` paths. These caused 404 errors in production for: admin non-auth redirect, admin disabled-user redirect, chat auth redirect, import auth redirect, impersonation exit, and the auth guard public-page allowlist.

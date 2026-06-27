@@ -119,8 +119,8 @@ function parseSchedule(schedule: string, from: number): number {
     return from + hours * 3600;
   }
 
-  // Default: every 60 seconds
-  return from + 60;
+  // B-8: Unrecognized schedule format — throw error instead of silent 60s default
+  throw new Error(`Invalid schedule format: "${schedule}". Supported: number (seconds), "*/N * * * *" (every N minutes), "* */N * * *" (every N hours).`);
 }
 
 // === Cron runner (background) ===
@@ -133,11 +133,20 @@ async function runCronJobs() {
     const { rows: jobs } = await pool.query('SELECT * FROM cron_jobs WHERE enabled = 1 AND next_run <= $1', [now]);
 
     for (const job of jobs) {
+      let nextRun: number;
+      try {
+        nextRun = parseSchedule(job.schedule, now);
+      } catch {
+        // B-8: Invalid schedule — disable the job and skip
+        await pool.query('UPDATE cron_jobs SET last_run = $1, last_error = $2, enabled = 0 WHERE id = $3',
+          [now, `Invalid schedule format: ${job.schedule}. Job disabled.`, job.id]);
+        continue;
+      }
       try {
         // SSRF protection: validate endpoint before making the request
         if (!isUrlAllowed(job.endpoint)) {
           await pool.query('UPDATE cron_jobs SET last_run = $1, last_error = $2, next_run = $3 WHERE id = $4',
-            [now, 'SSRF blocked: endpoint not allowed', parseSchedule(job.schedule, now), job.id]);
+            [now, 'SSRF blocked: endpoint not allowed', nextRun, job.id]);
           continue;
         }
         const headers = JSON.parse(job.headers || '{}');
@@ -149,11 +158,11 @@ async function runCronJobs() {
         });
 
         await pool.query('UPDATE cron_jobs SET last_run = $1, run_count = run_count + 1, last_status = $2, last_error = null, next_run = $3 WHERE id = $4',
-          [now, res.status, parseSchedule(job.schedule, now), job.id]);
+          [now, res.status, nextRun, job.id]);
       } catch (e: any) {
         // Log error but continue
         await pool.query('UPDATE cron_jobs SET last_run = $1, last_error = $2, next_run = $3 WHERE id = $4',
-          [now, (e.message || 'unknown error').slice(0, 500), parseSchedule(job.schedule, now), job.id]);
+          [now, (e.message || 'unknown error').slice(0, 500), nextRun, job.id]);
       }
     }
   } finally {
@@ -203,7 +212,12 @@ export default async function (app: FastifyInstance) {
 
     const id = randomUUID();
     const now = Math.floor(Date.now() / 1000);
-    const nextRun = parseSchedule(parsed.data.schedule, now);
+    let nextRun: number;
+    try {
+      nextRun = parseSchedule(parsed.data.schedule, now);
+    } catch (e: any) {
+      return reply.code(400).send({ error: 'invalid_schedule', message: e.message });
+    }
 
     await pool.query(`INSERT INTO cron_jobs (id, mind_id, name, schedule, endpoint, method, headers, body, next_run, created_at)
                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
@@ -221,7 +235,7 @@ export default async function (app: FastifyInstance) {
     });
   });
 
-  // GET /cron – List all scheduled tasks
+  // GET /cron – List all scheduled tasks (B-8: POST /cron above handles parseSchedule errors)
   app.get('/cron', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
@@ -350,19 +364,34 @@ export default async function (app: FastifyInstance) {
       schedule: query.schedule,
       endpoint: query.endpoint,
       method: query.method || 'GET',
-      headers: query.headers_json ? JSON.parse(query.headers_json) : {},
       body: query.body || undefined,
     };
+
+    let headers: Record<string, string> = {};
+    if (query.headers_json) {
+      try {
+        headers = JSON.parse(query.headers_json);
+      } catch {
+        return reply.code(400).send({ error: 'Invalid headers_json: must be valid JSON' });
+      }
+    }
+    data.headers = headers;
 
     const parsed = CronSchema.safeParse(data);
     if (!parsed.success) {
       return reply.code(400).send({ error: 'invalid_params', details: parsed.error.flatten() });
     }
 
-    const id = randomUUID();
+    // B-8: Validate schedule format at creation time
     const now = Math.floor(Date.now() / 1000);
-    const nextRun = parseSchedule(parsed.data.schedule, now);
+    let nextRun: number;
+    try {
+      nextRun = parseSchedule(parsed.data.schedule, now);
+    } catch (e: any) {
+      return reply.code(400).send({ error: 'invalid_schedule', message: e.message });
+    }
 
+    const id = randomUUID();
     await pool.query(`INSERT INTO cron_jobs (id, mind_id, name, schedule, endpoint, method, headers, body, next_run, created_at)
                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
       [id, mind.id, parsed.data.name, parsed.data.schedule, parsed.data.endpoint,

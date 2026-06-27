@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requireUser, requireMind } from '../lib/auth.js';
-import { listMinds, storeMemory, writeAudit } from '../db/index.js';
+import { pool, listMinds, storeMemory, writeAudit } from '../db/index.js';
 import { detectLang, LANGUAGES } from '../lib/i18n.js';
 
 /** Import page translations — key UI strings for all 20 supported languages. */
@@ -320,6 +320,14 @@ export default async function (app: FastifyInstance) {
       return reply.code(400).send({ error: 'invalid_body', details: parsed.error.issues });
     }
 
+    // B-1: Verify mind ownership when mind_id is provided
+    if (parsed.data.mind_id && parsed.data.mind_id !== mindId) {
+      const mindOwner = await pool.query('SELECT user_id FROM minds WHERE id = $1', [parsed.data.mind_id]);
+      if (!mindOwner.rows[0] || mindOwner.rows[0].user_id !== userId) {
+        return reply.code(403).send({ error: 'Mind not found or access denied' });
+      }
+    }
+
     // Use mind_id from request if provided, else use first mind
     if (parsed.data.mind_id) {
       mindId = parsed.data.mind_id;
@@ -355,6 +363,7 @@ export default async function (app: FastifyInstance) {
 // audit logging, webhook notifications, and embedding generation.
     const now = Math.floor(Date.now() / 1000);
     const imported: any[] = [];
+    const failed: Array<{index: number, role: string, error: string}> = [];
     for (let i = 0; i < messages.length; i++) {
       const msg = messages[i];
       const cat = categorizeContent(msg.content);
@@ -384,7 +393,7 @@ export default async function (app: FastifyInstance) {
 
         imported.push({ id: result.id, role: msg.role, category: cat.category, priority: cat.priority, content_preview: msg.content.slice(0, 80) });
       } catch (err: any) {
-        // Skip duplicates or validation errors (same as before)
+        failed.push({ index: i, role: msg.role || 'unknown', error: err.message || String(err) });
       }
     }
 
@@ -393,6 +402,7 @@ export default async function (app: FastifyInstance) {
       message_count: messages.length,
       memories_created: imported.length,
       imported,
+      failed,
     };
   });
 

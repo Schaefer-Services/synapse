@@ -128,7 +128,7 @@ export default async function (app: FastifyInstance) {
     const memories = await listMemories(mind.id, {
       category: query.category,
       tag: query.tag,
-      limit: parseInt(query.limit) || 500,
+      limit: Math.min(Math.max(parseInt(query.limit) || 500, 1), 10000),
       offset: parseInt(query.offset) || 0,
     });
 
@@ -668,7 +668,7 @@ export default async function (app: FastifyInstance) {
     const mind = (req as any).mind;
     const query = req.query as any;
     if (!query?.tag) return reply.code(400).send({ error: 'missing_tag', message: 'Use ?tag=tagname' });
-    const memories = await listMemories(mind.id, { tag: query.tag, limit: parseInt(query.limit) || 500 });
+    const memories = await listMemories(mind.id, { tag: query.tag, limit: Math.min(Math.max(parseInt(query.limit) || 500, 1), 10000) });
     return { memories, count: memories.length, tag: query.tag };
   });
 
@@ -922,23 +922,31 @@ export default async function (app: FastifyInstance) {
         });
       }
       mindId = query.mind_id;
+      // B-4: If JWT auth, verify mind belongs to user
+      if ((req as any).userId && mindId) {
+        const owner = await pool.query('SELECT user_id FROM minds WHERE id = $1', [mindId]);
+        if (!owner.rows[0] || owner.rows[0].user_id !== (req as any).userId) {
+          return reply.code(403).send({ error: 'Access denied' });
+        }
+      }
       const { rows: mindRows } = await pool.query('SELECT name FROM minds WHERE id = $1', [mindId]);
       const mindRow = mindRows[0] as any;
       if (mindRow) mindName = mindRow.name;
     }
 
     const format = (req.query as any)?.format || 'json';
+    const offset = Math.max(0, parseInt((req.query as any)?.offset || '0', 10));
     const now = Math.floor(Date.now() / 1000);
 
     // Get total count for truncation detection
     const { rows: totalRows } = await pool.query('SELECT COUNT(*) as c FROM memories WHERE mind_id = $1', [mindId]);
     const totalCount = parseInt(totalRows[0].c, 10);
     const isTruncated = totalCount > MAX_EXPORT_LIMIT;
-    const exportQuery = 'SELECT * FROM memories WHERE mind_id = $1 ORDER BY created_at ASC LIMIT $2';
+    const exportQuery = 'SELECT * FROM memories WHERE mind_id = $1 ORDER BY created_at ASC LIMIT $2 OFFSET $3';
 
     if (format === 'csv') {
       // CSV export — compact, spreadsheet-friendly
-      const { rows } = await pool.query(exportQuery, [mindId, MAX_EXPORT_LIMIT]);
+      const { rows } = await pool.query(exportQuery, [mindId, MAX_EXPORT_LIMIT, offset]);
       const headers = ['id', 'category', 'key', 'content', 'tags', 'priority', 'source', 'confidence', 'verified_at', 'verified_by', 'created_at', 'updated_at', 'expires_at'];
       const escape = (v: string) => `"${String(v).replace(/"/g, '""')}"`;
       const lines = [headers.join(',')];
@@ -959,7 +967,7 @@ export default async function (app: FastifyInstance) {
     }
 
     // JSON export (default) — complete with stats
-    const { rows } = await pool.query(exportQuery, [mindId, MAX_EXPORT_LIMIT]);
+    const { rows } = await pool.query(exportQuery, [mindId, MAX_EXPORT_LIMIT, offset]);
     const memories = rows.map((r: any) => ({ ...r, tags: r.tags || [] }));
     const stats = await getStats(mindId);
 
@@ -1035,46 +1043,61 @@ export default async function (app: FastifyInstance) {
     const limit = Math.min(parseInt(query?.limit || '20', 10) || 20, 100);
     const minSim = Math.max(0, Math.min(1, parseFloat(query?.min_sim || '0.3')));
 
-    // Generate embedding for the query
-    const queryEmbedding = await generateEmbedding(q);
-    if (!queryEmbedding) {
-      // Ollama not available — graceful degradation
+    // B-7: Wrap embedding + search in try/catch, fall back to keyword search
+    try {
+      // Generate embedding for the query
+      const queryEmbedding = await generateEmbedding(q);
+      if (!queryEmbedding) {
+        // Ollama not available — graceful degradation
+        const embeddedCount = await countEmbeddings(mindId);
+        return reply.send({
+          memories: [],
+          count: 0,
+          query: q,
+          embedded_memories: embeddedCount,
+          _meta: {
+            hint: '⚠️ Semantic search unavailable — Ollama embedding service is not reachable. Use /memory/search (full-text keyword search) instead.',
+            ollama_status: 'unreachable',
+          },
+        });
+      }
+
+      // Search for similar memories
+      const results = await semanticSearch(mindId, queryEmbedding.embedding, limit, minSim);
       const embeddedCount = await countEmbeddings(mindId);
-      return reply.send({
-        memories: [],
-        count: 0,
+
+      return {
+        memories: results.map((r: any) => ({
+          ...r.memory,
+          similarity: Math.round(r.similarity * 1000) / 1000, // round to 3 decimals
+          similarity_percent: Math.round(r.similarity * 100),
+        })),
+        count: results.length,
         query: q,
         embedded_memories: embeddedCount,
+        model: queryEmbedding.model,
+        dims: queryEmbedding.dims,
         _meta: {
-          hint: '⚠️ Semantic search unavailable — Ollama embedding service is not reachable. Use /memory/search (full-text keyword search) instead.',
-          ollama_status: 'unreachable',
+          hint: results.length > 0
+            ? `🔍 Semantic search: ${results.length} memories match "${q}" (similarity ≥ ${minSim}). Searched ${embeddedCount} embedded memories.`
+            : `🔍 No memories matched "${q}" with similarity ≥ ${minSim}. ${embeddedCount} memories have embeddings. Try lowering &min_sim= or use /memory/search for keyword search.`,
+          min_similarity: minSim,
+          note: 'Semantic search finds memories by MEANING, not keywords. "How to deploy" matches "deployment instructions" even with no shared words.',
         },
-      });
+      };
+    } catch (err: any) {
+      // B-7: Fall back to keyword search if embedding fails
+      const results = await searchMemories(mindId, q, { limit });
+      return {
+        memories: results,
+        count: results.length,
+        query: q,
+        _meta: {
+          hint: `⚠️ Semantic search failed (${err.message || err}). Fell back to keyword search.`,
+          fallback: 'keyword',
+        },
+      };
     }
-
-    // Search for similar memories
-    const results = await semanticSearch(mindId, queryEmbedding.embedding, limit, minSim);
-    const embeddedCount = await countEmbeddings(mindId);
-
-    return {
-      memories: results.map((r: any) => ({
-        ...r.memory,
-        similarity: Math.round(r.similarity * 1000) / 1000, // round to 3 decimals
-        similarity_percent: Math.round(r.similarity * 100),
-      })),
-      count: results.length,
-      query: q,
-      embedded_memories: embeddedCount,
-      model: queryEmbedding.model,
-      dims: queryEmbedding.dims,
-      _meta: {
-        hint: results.length > 0
-          ? `🔍 Semantic search: ${results.length} memories match "${q}" (similarity ≥ ${minSim}). Searched ${embeddedCount} embedded memories.`
-          : `🔍 No memories matched "${q}" with similarity ≥ ${minSim}. ${embeddedCount} memories have embeddings. Try lowering &min_sim= or use /memory/search for keyword search.`,
-        min_similarity: minSim,
-        note: 'Semantic search finds memories by MEANING, not keywords. "How to deploy" matches "deployment instructions" even with no shared words.',
-      },
-    };
   });
 
   // ===================================================================
@@ -1105,6 +1128,13 @@ export default async function (app: FastifyInstance) {
         });
       }
       mindId = body.mind_id;
+      // B-4: If JWT auth, verify mind belongs to user
+      if ((req as any).userId && mindId) {
+        const owner = await pool.query('SELECT user_id FROM minds WHERE id = $1', [mindId]);
+        if (!owner.rows[0] || owner.rows[0].user_id !== (req as any).userId) {
+          return reply.code(403).send({ error: 'Access denied' });
+        }
+      }
     }
 
     const body = req.body as any || {};
@@ -1125,6 +1155,13 @@ export default async function (app: FastifyInstance) {
         return reply.code(400).send({ error: 'missing_mind_id', message: 'JWT auth requires ?mind_id=' });
       }
       mindId = query.mind_id;
+      // B-4: If JWT auth, verify mind belongs to user
+      if ((req as any).userId && mindId) {
+        const owner = await pool.query('SELECT user_id FROM minds WHERE id = $1', [mindId]);
+        if (!owner.rows[0] || owner.rows[0].user_id !== (req as any).userId) {
+          return reply.code(403).send({ error: 'Access denied' });
+        }
+      }
     }
 
     const query = req.query as any;
