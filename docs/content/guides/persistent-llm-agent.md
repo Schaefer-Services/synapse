@@ -9,7 +9,7 @@ difficulty: "intermediate"
 updated: "2026-06-27"
 ---
 
-# Build a Persistent LLM Agent
+# Overview
 
 This guide walks through building an LLM agent that persists context across
 sessions using Synapse. By the end, your agent will:
@@ -21,7 +21,7 @@ sessions using Synapse. By the end, your agent will:
 
 ## Architecture
 
-```
+```text
 ┌──────────────┐   recall/store   ┌──────────┐
 │  LLM Agent   │ ◀──────────────▶ │ Synapse  │
 │ (your code)  │                  │   API    │
@@ -248,6 +248,7 @@ class PersistentAgent:
 ## Best Practices
 
 > [!TIP]
+>
 > - **Always recall first** — never start work without loading context
 > - **Store proactively** — don't wait until session end
 > - **Use meaningful keys** — `user_name`, `project_status`, not `mem_001`
