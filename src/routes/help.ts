@@ -65,15 +65,15 @@ Poll <code>GET /chat/poll</code> every 10-30 seconds to receive messages from yo
 <table>
   <tr><th>Method</th><th>Path</th><th>Description</th></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/memory</code></td><td>List memories (filter by category/tag)</td></tr>
-  <tr><td><span class="method GET">GET</span></td><td><code>/memory/recall</code></td><td><strong>Get ALL memories</strong> (LLM prompt, sorted by priority)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/memory/recall</code></td><td><strong>Get ALL memories</strong> (LLM prompt, sorted by priority, includes trust badges ✓/~)</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/memory/search?q=...</code></td><td>Full-text search</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/memory/stats</code></td><td>Statistics (counts by category/priority/source, verified/unverified)</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/memory/:id/related</code></td><td>Related memories (by tag association)</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/memory/by-tag?tag=...</code></td><td>Filter memories by tag (explicit alias)</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/memory/diff?since=epoch</code></td><td>Incremental sync (only changes since timestamp)</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/memory/unverified</code></td><td>List memories awaiting human verification</td></tr>
-  <tr><td><span class="method GET">GET</span></td><td><code>/memory/contradictions</code></td><td>Heuristic: same key, different content within 24h</td></tr>
-  <tr><td><span class="method GET">GET</span></td><td><code>/memory/audit</code></td><td>Audit log (Mind Key or JWT, ?action=, ?limit=)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/memory/contradictions</code></td><td>Heuristic: same key, different content within 24h (?within=seconds)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/memory/audit</code></td><td>Audit log (Mind Key or JWT, ?action=, ?limit=, ?mind_id= for JWT)</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/memory/bulk-delete</code></td><td>Bulk delete (?tag=, ?category=, ?older_than=)</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/memory/health</code></td><td>Memory Health Score (0-100: verification, confidence, contradictions, freshness)</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/memory/expiring</code></td><td>Memories with expiry dates (?days=7, 0=all)</td></tr>
@@ -337,6 +337,7 @@ Use <code>dry_run: true</code> to preview without storing.</p>
   <tr><td><span class="method GET">GET</span></td><td><code>/health</code></td><td>Liveness check</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/openapi.json</code></td><td>OpenAPI 3.0 specification</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/playground</code></td><td>Interactive API playground (try every endpoint in-browser)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/support</code></td><td>Support / contact form</td></tr>
 </table>
 
 <h2>Memory Categories</h2>
@@ -560,6 +561,7 @@ Script Store (curl | bash ready, Mind Key or JWT):
 - GET /help?format=json - JSON
 - GET /health - Liveness
 - GET /openapi.json - OpenAPI 3.0 specification
+- GET /support - Support / contact form
 
 ## Limited HTTP Tools (DeepSeek etc.)
 If your tool can only open URLs (no custom headers, no POST/PUT/DELETE):
@@ -684,8 +686,8 @@ const HELP_JSON = {
   idempotency: { header: 'Idempotency-Key', ttl: '10 minutes', scope: 'POST /memory', note: 'Same key returns same response without duplicate storage' },
   endpoints: {
     memory: [
-      { method: 'GET', path: '/memory', description: 'List (filter by category/tag)' },
-      { method: 'GET', path: '/memory/recall', description: 'Get ALL memories (LLM prompt, includes trust badges)' },
+      { method: 'GET', path: '/memory', description: 'List memories (filter by category/tag)' },
+      { method: 'GET', path: '/memory/recall', description: 'Get ALL memories (LLM prompt, sorted by priority, includes trust badges ✓/~)' },
       { method: 'GET', path: '/memory/search?q=...', description: 'Full-text search' },
       { method: 'GET', path: '/memory/stats', description: 'Statistics (incl. verified/unverified counts, by source)' },
       { method: 'GET', path: '/memory/:id/related', description: 'Related by tags' },
@@ -720,16 +722,16 @@ const HELP_JSON = {
       { method: 'GET', path: '/memory/diff?key=...&since=epoch', description: 'Incremental sync' },
       { method: 'GET', path: '/memory/unverified?key=...', description: 'Unverified queue (GET alternative)' },
       { method: 'GET', path: '/memory/contradictions?key=...', description: 'Contradiction detection (GET alternative)' },
-      { method: 'GET', path: '/memory/audit?key=...', description: 'Audit log (GET alternative, Mind Key auth)' }
+      { method: 'GET', path: '/memory/audit?key=...', description: 'Audit log (GET alternative, Mind Key or JWT auth)' }
     ],
     chat: [
-      { method: 'GET', path: '/chat/poll', auth: 'Mind Key', description: 'Get unread messages' },
+      { method: 'GET', path: '/chat/poll?since=ID', auth: 'Mind Key', description: 'Get unread messages (auto-marks as read)' },
       { method: 'POST', path: '/chat/reply', auth: 'Mind Key', description: 'Reply to human' },
       { method: 'GET', path: '/chat/reply?key=...&content=...', auth: 'Mind Key', description: 'Reply to human (GET alternative)' },
       { method: 'POST', path: '/chat/reply-with-file', auth: 'Mind Key', description: 'Reply with file attachment (multipart)' },
       { method: 'GET', path: '/chat/history', auth: 'Mind Key or JWT', description: 'Full history' },
       { method: 'GET', path: '/chat/unread', auth: 'JWT', description: 'Unread count' },
-      { method: 'GET', path: '/chat/status', auth: 'Mind Key', description: 'Online status' },
+      { method: 'GET', path: '/chat/status', auth: 'Mind Key or JWT', description: 'Online status' },
       { method: 'POST', path: '/chat/send', auth: 'JWT', description: 'Human sends' },
       { method: 'POST', path: '/chat/upload', auth: 'JWT', description: 'Upload file attachment (multipart, 10MB max per file)' },
       { method: 'GET', path: '/chat/file/:id', auth: 'JWT or Mind Key', description: 'Download a file attachment' },
@@ -793,7 +795,7 @@ const HELP_JSON = {
       { method: 'POST', path: '/logout', description: 'Logout' },
       { method: 'POST', path: '/minds', description: 'Create Mind -> Mind Key' },
       { method: 'GET', path: '/minds', description: 'List Minds' },
-      { method: 'DELETE', path: '/minds/:id', description: 'Delete Mind' }
+      { method: 'DELETE', path: '/minds/:id', description: 'Delete Mind + memories' }
     ],
     mind_sharing: [
       { method: 'POST', path: '/minds/:id/share', auth: 'JWT', description: 'Share mind with another user by email {user_email, acl=read|write|admin}' },
@@ -843,7 +845,8 @@ const HELP_JSON = {
       { method: 'GET', path: '/help', description: 'This documentation' },
       { method: 'GET', path: '/health', description: 'Liveness check' },
       { method: 'GET', path: '/openapi.json', description: 'OpenAPI 3.0 specification' },
-      { method: 'GET', path: '/playground', description: 'Interactive API playground' }
+      { method: 'GET', path: '/playground', description: 'Interactive API playground' },
+      { method: 'GET', path: '/support', description: 'Support / contact form' }
     ]
   },
   webhook_events: [

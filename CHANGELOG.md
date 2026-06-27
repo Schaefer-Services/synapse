@@ -22,6 +22,28 @@ This completes Phase 3 §7.2 (robots.txt + sitemap) and §9.2 (error handler wit
 
 ## [Unreleased]
 
+### Fixed — Cycle G (4th pass) — Iteration 1 (Documentation & API Consistency, 2026-06-27)
+
+- **Fixed** G4-1 regression: JSON representation `/chat/status` auth still said "Mind Key" — changed to "Mind Key or JWT" (G5-1)
+- **Fixed** G4-4 regression: JSON representation `/chat/poll` path missing `?since=ID` parameter (G5-2)
+- **Fixed** G4-5 regression: JSON representation `/chat/poll` description missing "(auto-marks as read)" (G5-3)
+- **Fixed** G4-8 regression: HTML `/memory/recall` missing "includes trust badges ✓/~"; JSON missing "sorted by priority" — all 3 representations now say "LLM prompt, sorted by priority, includes trust badges ✓/~" (G5-4)
+- **Fixed** G4-10 regression: `GET /support` endpoint completely missing from help.ts in ALL 3 representations (HTML, TEXT, JSON) — added to public endpoints section (G5-5)
+- **Fixed** G4-12 regression: JSON representation `DELETE /minds/:id` description still said "Delete Mind" — changed to "Delete Mind + memories" (G5-6)
+- **Fixed** G4-13 regression: JSON representation `GET /memory` description still said "List (filter by category/tag)" — changed to "List memories (filter by category/tag)" (G5-7)
+- **Fixed** G4-6 regression: HTML `/memory/contradictions` missing `(?within=seconds)` parameter (G5-8)
+- **Fixed** G4-7 regression: HTML `/memory/audit` missing `?mind_id=` parameter mention (G5-9)
+- **Fixed** JSON `/memory/audit` GET-alternative description said "Mind Key auth" but should say "Mind Key or JWT" (G5-10)
+- **Fixed** `/endpoints` version field still `1.4.0` — bumped to `1.5.0` matching package.json (G5-11)
+- **Fixed** OpenAPI `info.version` still `1.4.0` — bumped to `1.5.0` matching package.json (G5-12)
+- **Fixed** `/endpoints` `/computers/me/poll` description said `?wait=60` — changed to `?wait=30` (G5-13)
+- **Fixed** `/endpoints` `/chat/poll` missing `?since=ID` in path and description (G5-14)
+- **Fixed** `/endpoints` `/chat/status` description missing auth type — added "(Mind Key or JWT)" (G5-15)
+- **Fixed** `/endpoints` missing `GET /support` endpoint entirely (G5-16)
+- **Fixed** `/endpoints` `/memory/contradictions` missing `?within=seconds` parameter (G5-17)
+- **Fixed** README says "19 Sprachen" but code has 20 (ar was added in earlier cycle) (G5-18)
+- **Fixed** README `/memory/recall` auth column says "Mind Key" but actual uses `requireMindOrUser` (Mind Key OR JWT) (G5-19)
+
 ### Fixed — Cycle G (4th pass) — Pre-Clearance (Resume-Stack G3-4 remainder, 2026-06-27)
 
 - **Fixed** OpenAPI `ComputerCommand.result` sub-schema lacked `required: ['ok']` and `properties` — result object now properly declares `ok: boolean` as mandatory with `additionalProperties: true` (G3-4 remainder)

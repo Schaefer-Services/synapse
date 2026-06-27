@@ -185,7 +185,7 @@ await app.register(docsRoute);
 // Machine-readable list of ALL valid endpoints for LLMs that guess paths
 const VALID_ENDPOINTS = {
   service: 'Synapse Memory API',
-  version: '1.4.0',
+  version: '1.5.0',
   base_url: 'https://synapse.schaefer.zone',
   auth_method: 'Authorization: Bearer YOUR_MIND_KEY OR ?key=YOUR_MIND_KEY',
   warning: 'ONLY the endpoints listed below exist. All other paths return 404. Do NOT guess or invent paths.',
@@ -202,6 +202,7 @@ const VALID_ENDPOINTS = {
       { method: 'GET', path: '/robots.txt', description: 'Crawler directives (allows /docs/)' },
       { method: 'GET', path: '/sitemap.xml', description: 'XML sitemap (all doc articles)' },
       { method: 'GET', path: '/playground', description: 'Interactive API playground (try every endpoint in-browser)' },
+      { method: 'GET', path: '/support', description: 'Support / contact form' },
       { method: 'GET', path: '/docs', description: 'Documentation index (HTML for browsers)' },
       { method: 'GET', path: '/docs?format=json', description: 'Documentation index as JSON (for LLMs)' },
       { method: 'GET', path: '/docs?format=text&scope=all', description: 'ALL articles as one text block (for LLM context)' },
@@ -221,7 +222,7 @@ const VALID_ENDPOINTS = {
       { method: 'GET', path: '/memory/diff', description: 'Incremental sync (?since=epoch_seconds)' },
       { method: 'GET', path: '/memory/bulk-delete', description: 'Bulk delete (?tag= or ?category= or ?older_than=)' },
       { method: 'GET', path: '/memory/unverified', description: 'List memories awaiting human verification' },
-      { method: 'GET', path: '/memory/contradictions', description: 'Heuristic: same key, different content within 24h' },
+      { method: 'GET', path: '/memory/contradictions', description: 'Heuristic: same key, different content within 24h (?within=seconds)' },
       { method: 'GET', path: '/memory/audit', description: 'Audit log (Mind Key or JWT + ?mind_id=, ?action=, ?limit=)' },
       { method: 'GET', path: '/memory/health', description: 'Memory Health Score (0-100: verification rate, confidence, contradictions, freshness)' },
       { method: 'GET', path: '/memory/expiring', description: 'Memories with expiry dates (?days=7, 0=all)' },
@@ -240,12 +241,12 @@ const VALID_ENDPOINTS = {
       { method: 'POST', path: '/memory/:id/unverify', description: 'Revoke human verification (JWT only)' },
     ],
     chat: [
-      { method: 'GET', path: '/chat/poll', description: 'Poll for human messages (auto-marks read)' },
+      { method: 'GET', path: '/chat/poll?since=ID', description: 'Poll for human messages (?since=ID, auto-marks read)' },
       { method: 'POST', path: '/chat/reply', description: 'Reply to human (JSON body: {content})' },
       { method: 'GET', path: '/chat/reply', description: 'Reply via GET (?content=reply+text)' },
       { method: 'POST', path: '/chat/reply-with-file', description: 'Reply to human with file attachment (Mind Key, multipart: content + file)' },
       { method: 'GET', path: '/chat/history', description: 'Chat history (Mind Key or JWT auth, ?limit=&since=)' },
-      { method: 'GET', path: '/chat/status', description: 'Agent online status' },
+      { method: 'GET', path: '/chat/status', description: 'Agent online status (Mind Key or JWT)' },
     ],
     chat_human: [
       { method: 'POST', path: '/chat/send', description: 'Human sends message (JWT, JSON: {content, reply_to_id?})' },
@@ -346,7 +347,7 @@ const VALID_ENDPOINTS = {
     ],
     computers_agent: [
       { method: 'POST', path: '/computers/register', description: 'Redeem install code → computer_token (agent-facing, no auth)' },
-      { method: 'GET', path: '/computers/me/poll', description: 'Long-poll for commands (?wait=60, Computer Token auth)' },
+      { method: 'GET', path: '/computers/me/poll', description: 'Long-poll for commands (?wait=30, Computer Token auth)' },
       { method: 'POST', path: '/computers/me/commands/:cid/result', description: 'Post command result (Computer Token auth)' },
     ],
     // NOTE (DOC-4): ssh_proxy and browser_proxy are SEPARATE Docker services
@@ -415,7 +416,7 @@ app.get('/openapi.json', async () => {
     openapi: '3.0.3',
     info: {
       title: 'Synapse Memory API',
-      version: '1.4.0',
+      version: '1.5.0',
       description: 'Persistent memory for AI agents. Never forget again. Provides memory storage, chat, scheduled tasks, variables, and more.',
       contact: { name: 'Synapse API Support' },
     },

@@ -43,7 +43,7 @@ via Docker Swarm ausgerollt.
   serverseitig ausgeführt werden.
 - **Computer-Steuerung** – Endpunkte zum Auslösen von SSH-, Browser- und
   Skript-Aktionen aus der Gedächtnis-Sicht.
-- **Mehrsprachige UI** – 19 Sprachen (ar, de, en, es, fr, hi, id, it, ja, ko,
+- **Mehrsprachige UI** – 20 Sprachen (ar, de, en, es, fr, hi, id, it, ja, ko,
   nl, pl, pt, ru, sv, th, tr, uk, vi, zh) inklusive Apple-TV-Variante.
 - **Admin-Panel** – vollständige Verwaltungsoberfläche für Benutzer, Minds,
   Memories, Tasks, Webhooks und Audit-Cron-Webhooks.
@@ -169,7 +169,7 @@ curl -H "Authorization: Bearer YOUR_MIND_KEY" \
 | `POST` | `/minds`           | JWT       | Mind anlegen → Mind Key |
 | `GET`  | `/minds`           | JWT       | Minds auflisten |
 | `GET`  | `/memory`          | Mind Key  | Erinnerungen filtern (`?category=`, `?tag=`, `?limit=`, `?offset=`) |
-| `GET`  | `/memory/recall`   | Mind Key  | LLM-Prompt-Text mit Trust-Indikatoren |
+| `GET`  | `/memory/recall`   | Mind Key or JWT  | LLM-Prompt-Text mit Trust-Indikatoren |
 | `GET`  | `/memory/search?q=`| Mind Key  | Volltextsuche (Postgres `websearch_to_tsquery`) |
 | `GET`  | `/memory/stats`    | Mind Key  | Statistiken (verifiziert/agent/system) |
 | `GET`  | `/memory/unverified` | Mind Key | Zur Verifikation ausstehend |
