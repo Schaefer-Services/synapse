@@ -181,10 +181,12 @@ export default async function adminTasksScriptsRoutes(app: FastifyInstance) {
         </div>
       </form>
 
+<div class="table-wrap">
       <table>
         <tr><th>Title</th><th>Mind</th><th>Status</th><th>Priority</th><th>Due</th><th>Actions</th></tr>
         ${rowsHtml}
       </table>
+</div>
 
       <p style="margin-top:16px"><a class="btn secondary" href="/admin/panel">← Back to Admin Panel</a></p>
     `;
@@ -269,10 +271,12 @@ export default async function adminTasksScriptsRoutes(app: FastifyInstance) {
       ${scriptFlashHtml}
       <p class="muted">${scripts.length} script${scripts.length === 1 ? '' : 's'} total.</p>
 
+<div class="table-wrap">
       <table>
         <tr><th>Name</th><th>Owner</th><th>Language</th><th>Description</th><th>Updated</th><th>Actions</th></tr>
         ${rowsHtml}
       </table>
+</div>
 
       <p style="margin-top:16px"><a class="btn secondary" href="/admin/panel">← Back to Admin Panel</a></p>
     `;

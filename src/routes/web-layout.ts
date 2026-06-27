@@ -328,6 +328,7 @@ export function buildPage(opts: PageOptions): string {
   .footer-links { display: flex; gap: 18px; flex-wrap: wrap; }
   .footer-links a { color: var(--text-muted); text-decoration: none; }
   .footer-links a:hover { color: var(--text); }
+  @media (prefers-reduced-motion: reduce) { .faq-item summary::after { transition: none; } }
   @media (max-width: 600px) {
     main { padding: 30px 0 50px; }
     .container { padding: 0 16px; }
@@ -355,7 +356,7 @@ export function buildPage(opts: PageOptions): string {
   </div>
 </header>
 
-<main>
+<main id="main-content">
   <div class="container">
     ${bodyHTML}
   </div>

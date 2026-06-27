@@ -150,10 +150,12 @@ export default async function adminUsersRoutes(app: FastifyInstance) {
         ${searchQuery ? `<a class="btn secondary" href="/admin/panel/users">Clear</a>` : ''}
       </div>
 
+<div class="table-wrap">
       <table>
         <tr><th>Email</th><th>Display Name</th><th>Admin?</th><th>Active?</th><th>Created</th><th>Actions</th></tr>
         ${rowsHtml || '<tr><td colspan="6" style="text-align:center;padding:20px" class="muted">No users match your search.</td></tr>'}
       </table>
+</div>
 
       <h2>+ Create New User</h2>
       <form method="POST" action="/admin/panel/users/create" style="max-width:600px">
@@ -433,6 +435,7 @@ export default async function adminUsersRoutes(app: FastifyInstance) {
       ${isSelf ? '<p class="muted" style="font-size:0.85em">(this is your account)</p>' : ''}
 
       <div class="card">
+<div class="table-wrap">
         <table>
           <tr><th style="width:140px">User ID</th><td><code>${escapeHtml(user.id)}</code></td></tr>
           <tr><th>Email</th><td>${escapeHtml(user.email)}</td></tr>
@@ -445,6 +448,7 @@ export default async function adminUsersRoutes(app: FastifyInstance) {
             <tr><th>Memories</th><td>${fullUser.memory_count ?? 0}</td></tr>
           ` : ''}
         </table>
+</div>
       </div>
 
       <h2>⚡ Quick Actions</h2>

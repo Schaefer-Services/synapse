@@ -221,10 +221,12 @@ export default async function adminMindsRoutes(app: FastifyInstance) {
         </form>
       </div>
       <p class="muted">${minds.length} mind${minds.length === 1 ? '' : 's'}${filterUserId ? ' for this owner' : ' across all users'}</p>
+<div class="table-wrap">
       <table>
         <tr><th>Name</th><th>Owner</th><th>Description</th><th>Memories</th><th>Last Access</th><th>Created</th><th>Actions</th></tr>
         ${rowsHtml}
       </table>
+</div>
       <h2 style="margin-top:24px">📥 Import Mind (JSON)</h2>
       <div class="card">
         <form method="POST" action="/admin/panel/minds/import" style="max-width:800px">
@@ -307,6 +309,7 @@ export default async function adminMindsRoutes(app: FastifyInstance) {
       ${flash}
 
       <div class="card" style="margin-bottom:16px">
+<div class="table-wrap">
         <table>
           <tr><th style="width:140px">Mind ID</th><td><code>${escapeHtml(mind.id)}</code></td></tr>
           <tr><th>Mind Key</th><td><code>${maskKey(mind.mind_key)}</code> <span class="muted" style="font-size:0.8em">(masked — <button type="button" class="btn secondary" style="font-size:0.8em;padding:0 12px;min-height:44px;min-width:44px;display:inline-flex;align-items:center" onclick="fetch('/admin/panel/minds/${encodeURIComponent(mind.id)}/reveal-key').then(r=>r.json()).then(d=>{navigator.clipboard.writeText(d.mind_key);this.textContent='Copied!';setTimeout(()=>this.textContent='copy',1500)}).catch(()=>{this.textContent='Error';setTimeout(()=>this.textContent='copy',1500)})">copy</button>)</span></td></tr>
@@ -316,6 +319,7 @@ export default async function adminMindsRoutes(app: FastifyInstance) {
           <tr><th>Last Access</th><td>${mind.last_access ? formatDate(mind.last_access) : 'never'}</td></tr>
           <tr><th>Memories</th><td><strong>${memCount}</strong>${stats ? ` · ${stats.verified || 0} verified ✓ · ${stats.unverified || 0} pending` : ''}</td></tr>
         </table>
+</div>
       </div>
 
       <h2>Actions</h2>

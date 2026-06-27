@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed — Cycle C (3rd pass) — Iteration 1 (Mobile/PWA & Accessibility, 2026-06-27)
+
+**Fixed — `src/routes/web-layout.ts` (HIGH — 2 fixes):**
+- **C3-1 (H-2)**: `buildPage()` rendered `<main>` without `id="main-content"`. The skip-to-content link (`href="#main-content"`) was a dead end on /privacy, /support, /privacy_appletv. Added `id="main-content"`.
+- **C3-7 (L-2)**: FAQ accordion `summary::after` rotation transition ignored `prefers-reduced-motion`. Added `@media (prefers-reduced-motion: reduce)` override.
+
+**Fixed — `src/admin/routes.ts` (HIGH — RTL regression; MEDIUM — nav touch targets, grid, select):**
+- **C3-2 (M-1)**: Global `th, td` CSS rule had `text-align: left` (physical), overriding RTL document direction for all admin tables. Changed to `text-align: start` (logical).
+- **C3-3 (M-2)**: Admin shell nav links had no padding or min-height — 13 nav items were tiny and hard to tap on mobile. Added `padding: 8px 12px; min-height: 44px; display: inline-flex; align-items: center`.
+- **C3-4 (M-4)**: Tasks stats grid used inline `grid-template-columns: 1fr 1fr 1fr` which overrode the `.grid2` responsive breakpoint. Created dedicated `.grid3` class with `repeat(3, 1fr)` and `@media (max-width: 700px) { grid-template-columns: 1fr }` fallback.
+- **C3-8 (L-1)**: Tasks page status `<select>` missing `min-height: 44px` (adjacent mind select had it). Added.
+
+**Fixed — 6 admin panel files (HIGH — 22 bare tables without .table-wrap):**
+- **C3-5 (H-1)**: 22 tables across dashboard.ts (5), users.ts (2), minds.ts (2), tasks-scripts.ts (2), import-export.ts (7), routes.ts (4) lacked `.table-wrap` div, causing horizontal overflow on mobile. All wrapped.
+
+**Deferred — `src/admin/*.ts` (MEDIUM — no `<thead>` on 30+ tables):**
+- All tables use `<tr><th>...</th></tr>` as first row without `<thead>` wrapper. Screen readers cannot distinguish headers from data. Deferred due to scale (30+ tables, high regression risk in inline HTML templates).
+
 ### Fixed — Cycle B (3rd pass) — Iteration 1 (User-Journey: Power-User, 2026-06-27)
 
 **Fixed — `src/routes/import.ts` (CRITICAL — import breaks for Mind Key auth):**

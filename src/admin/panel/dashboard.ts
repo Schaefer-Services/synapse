@@ -315,6 +315,7 @@ export default async function adminDashboardRoutes(app: FastifyInstance) {
     // System health card
     const systemHealthHtml = `
       <div class="card" style="margin-bottom:16px">
+<div class="table-wrap">
         <table>
           <tr><th style="width:180px">Database Size</th><td>${dbSize}</td></tr>
           <tr><th>Server Uptime</th><td>${uptimeStr}</td></tr>
@@ -323,6 +324,7 @@ export default async function adminDashboardRoutes(app: FastifyInstance) {
           <tr><th>Platform</th><td>${escapeHtml(process.platform)} / ${escapeHtml(process.arch)}</td></tr>
           <tr><th>PID</th><td>${process.pid}</td></tr>
         </table>
+</div>
       </div>`;
 
     // Quick actions
@@ -652,6 +654,7 @@ export default async function adminDashboardRoutes(app: FastifyInstance) {
 
       <h2>📋 Runtime</h2>
       <div class="card" style="margin-bottom:16px">
+<div class="table-wrap">
         <table>
           <tr><th style="width:180px">Node.js Version</th><td>${escapeHtml(nodeVersion)}</td></tr>
           <tr><th>Platform</th><td>${escapeHtml(platform)}</td></tr>
@@ -659,29 +662,36 @@ export default async function adminDashboardRoutes(app: FastifyInstance) {
           <tr><th>Uptime</th><td>${uptimeStr}</td></tr>
           <tr><th>Active Sessions (1h)</th><td>${activeSessions}</td></tr>
         </table>
+</div>
       </div>
 
       <h2>🗄️ Database</h2>
       <div class="card" style="margin-bottom:16px">
+<div class="table-wrap">
         <table>
           <tr><th style="width:180px">Path</th><td><code>${escapeHtml(dbPath)}</code></td></tr>
           <tr><th>Size</th><td>${dbSize}</td></tr>
         </table>
+</div>
       </div>
 
       <h2>🧠 Memory</h2>
       <div class="card" style="margin-bottom:16px">
+<div class="table-wrap">
         <table>
           ${memInfoHtml}
         </table>
+</div>
       </div>
 
       <h2>🔒 Environment Variables <span class="muted" style="font-size:0.7em">(${envKeys.length} keys, secrets redacted)</span></h2>
       <div style="max-height:400px;overflow-y:auto;margin-bottom:16px">
+<div class="table-wrap">
         <table>
           <tr><th style="width:30%">Key</th><th>Value</th></tr>
           ${envHtml}
         </table>
+</div>
       </div>
 
       <h2>⚠️ Recent Errors</h2>

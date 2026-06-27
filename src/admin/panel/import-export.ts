@@ -1002,12 +1002,14 @@ export default async function adminImportExportRoutes(app: FastifyInstance) {
     const metaInfo = metaData ? `
       <div class="card" style="margin-bottom:16px">
         <h3 style="margin-top:0">Export Metadata</h3>
+<div class="table-wrap">
         <table>
           <tr><td class="muted">Exported At</td><td>${escapeHtml(metaData.exported_at || 'Unknown')}</td></tr>
           <tr><td class="muted">Source</td><td>${escapeHtml(metaData.exported_by || 'Unknown')}</td></tr>
           <tr><td class="muted">Entities</td><td>${escapeHtml((metaData.entity_types || []).join(', '))}</td></tr>
           ${metaData.filters?.userId ? `<tr><td class="muted">Filtered User</td><td>${escapeHtml(metaData.filters.userId)}</td></tr>` : ''}
         </table>
+</div>
       </div>
     ` : '';
 
@@ -1019,6 +1021,7 @@ export default async function adminImportExportRoutes(app: FastifyInstance) {
 
       <div class="card" style="margin-bottom:16px">
         <h3 style="margin-top:0">Import Summary</h3>
+<div class="table-wrap">
         <table>
           <tr><th>Entity Type</th><th style="text-align:center">Records</th><th style="text-align:center">Notes</th></tr>
           ${entitySummaryRows}
@@ -1028,10 +1031,12 @@ export default async function adminImportExportRoutes(app: FastifyInstance) {
             <td></td>
           </tr>
         </table>
+</div>
       </div>
 
       <div class="card" style="margin-bottom:16px">
         <h3 style="margin-top:0">Settings</h3>
+<div class="table-wrap">
         <table>
           <tr><td class="muted">Merge Strategy</td><td><strong>${escapeHtml(mergeStrategy)}</strong>
             ${mergeStrategy === 'overwrite' ? '<span style="color:var(--warn)"> — existing records will be updated!</span>' : ''}
@@ -1039,6 +1044,7 @@ export default async function adminImportExportRoutes(app: FastifyInstance) {
           </td></tr>
           <tr><td class="muted">Mode</td><td><strong>${dryRun ? '🔍 Dry Run (no data written)' : '⚠️ Live Import'}</strong></td></tr>
         </table>
+</div>
       </div>
 
       <form method="POST" action="/admin/panel/import/execute">
@@ -1117,6 +1123,7 @@ export default async function adminImportExportRoutes(app: FastifyInstance) {
         <div class="card" style="margin-bottom:16px;border:1px solid var(--err)">
           <h3 style="margin-top:0;color:var(--err)">❌ Errors (${results.errors.length})</h3>
           <div style="max-height:300px;overflow-y:auto">
+<div class="table-wrap">
             <table>
               <tr><th>Entity</th><th>ID/Name</th><th>Error</th></tr>
               ${results.errors.slice(0, 100).map(e => `
@@ -1128,6 +1135,7 @@ export default async function adminImportExportRoutes(app: FastifyInstance) {
               `).join('')}
               ${results.errors.length > 100 ? `<tr><td colspan="3" class="muted">…and ${results.errors.length - 100} more errors</td></tr>` : ''}
             </table>
+</div>
           </div>
         </div>
       `
@@ -1139,6 +1147,7 @@ export default async function adminImportExportRoutes(app: FastifyInstance) {
 
       <div class="card" style="margin-bottom:16px">
         <h3 style="margin-top:0">Summary</h3>
+<div class="table-wrap">
         <table>
           <tr><th>Entity Type</th><th style="text-align:center">Total</th><th style="text-align:center">Processed</th><th style="text-align:center">Skipped</th><th style="text-align:center">Errors</th></tr>
           ${entityResultRows}
@@ -1150,16 +1159,19 @@ export default async function adminImportExportRoutes(app: FastifyInstance) {
             <td style="text-align:center;color:${results.errors.length > 0 ? 'var(--err)' : 'var(--acc2)'}">${results.errors.length}</td>
           </tr>
         </table>
+</div>
       </div>
 
       ${errorDetails}
 
       <div class="card" style="margin-bottom:16px">
         <h3 style="margin-top:0">Settings Used</h3>
+<div class="table-wrap">
         <table>
           <tr><td class="muted">Merge Strategy</td><td>${escapeHtml(mergeStrategy)}</td></tr>
           <tr><td class="muted">Mode</td><td>${effectiveDryRun ? 'Dry Run' : 'Live Import'}</td></tr>
         </table>
+</div>
       </div>
 
       <p>
@@ -1220,12 +1232,14 @@ export default async function adminImportExportRoutes(app: FastifyInstance) {
 
         <div class="card" style="margin-bottom:16px;border:1px solid var(--err)">
           <h3 style="margin-top:0;color:var(--err)">Purge Details</h3>
+<div class="table-wrap">
           <table>
             <tr><td class="muted">Entity Type</td><td>${def.icon} ${escapeHtml(def.label)}</td></tr>
             <tr><td class="muted">Table</td><td><code>${escapeHtml(table)}</code></td></tr>
             <tr><td class="muted">Records Deleted</td><td><strong style="color:var(--err)">${countBefore.toLocaleString()}</strong></td></tr>
             <tr><td class="muted">Executed At</td><td>${escapeHtml(new Date().toISOString())}</td></tr>
           </table>
+</div>
         </div>
 
         <p>

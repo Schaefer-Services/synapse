@@ -117,7 +117,7 @@ export function shell(
   nav { background: #11141c; padding: 12px 24px; border-bottom: 1px solid #232834; display: flex; gap: 20px; align-items: center; flex-wrap: wrap; }
   nav .brand { font-size: 1.1em; font-weight: 700; margin-right: auto; }
   nav .brand span { color: var(--acc); }
-  nav a { color: var(--muted); text-decoration: none; }
+  nav a { color: var(--muted); text-decoration: none; padding: 8px 12px; min-height: 44px; display: inline-flex; align-items: center; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
   nav a:hover { color: var(--acc); }
   nav a:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; border-radius: 4px; }
   main { max-width: 1000px; margin: 0 auto; padding: 24px 20px; }
@@ -137,7 +137,7 @@ export function shell(
   button.secondary { background: #2a3142; color: var(--fg); }
   .muted { color: var(--muted); }
   table { width: 100%; border-collapse: collapse; }
-  th, td { padding: 8px 10px; text-align: left; border-bottom: 1px solid #1f242f; font-size: 0.9em; vertical-align: top; }
+  th, td { padding: 8px 10px; text-align: start; border-bottom: 1px solid #1f242f; font-size: 0.9em; vertical-align: top; }
   th { color: var(--muted); font-weight: 600; font-size: 0.8em; text-transform: uppercase; letter-spacing: 0.04em; }
   .badge { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 0.76em; }
   .badge.critical { background: #4a1a1a; color: var(--err); }
@@ -147,6 +147,7 @@ export function shell(
   .badge.cat { background: #232834; color: var(--fg); }
   .tag { display: inline-block; padding: 1px 6px; margin: 1px; background: #1a2030; border-radius: 3px; font-size: 0.78em; color: var(--muted); }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
   .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
   .table-wrap { overflow-x: auto; }
   @media (max-width: 900px) {
@@ -157,6 +158,7 @@ export function shell(
   }
   @media (max-width: 700px) {
     .grid2 { grid-template-columns: 1fr; }
+    .grid3 { grid-template-columns: 1fr; }
     nav { padding: 8px 12px; gap: 8px; }
     nav a { padding: 6px 10px; font-size: 0.88em; }
     main { padding: 16px 12px; }
@@ -304,7 +306,8 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
             </td>
           </tr>
         `).join('')}
-      </table>` : `<p class="muted">${t(lang, 'dash.no_minds')}</p>`;
+      </table>
+` : `<p class="muted">${t(lang, 'dash.no_minds')}</p>`;
 
     // Show a prominent alert if there are unverified memories.
     const verifyAlert = totalUnverified > 0 ? `
@@ -867,6 +870,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
       </form>
       <div class="card muted" style="font-size:0.9em">${t(lang, 'audit.entries_count', { count: String(log.length) })}</div>
       ${log.length === 0 ? `<div class="card muted">${t(lang, 'audit.no_entries_yet')}</div>` : `
+<div class="table-wrap">
         <table>
           <tr><th>${t(lang, 'audit.time')}</th><th>${t(lang, 'audit.action')}</th><th>${t(lang, 'audit.target')}</th><th>${t(lang, 'audit.actor')}</th><th>${t(lang, 'audit.source_col')}</th><th>${t(lang, 'audit.details')}</th></tr>
           ${log.map((e: any) => `
@@ -880,6 +884,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
             </tr>
           `).join('')}
         </table>
+</div>
       `}
     `, userId, lang));
   });
@@ -1111,14 +1116,14 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
 
     return reply.type('text/html').send(shell(t(lang, 'tasks.title'), `
       <h1>${t(lang, 'tasks.title')}</h1>
-      <div class="grid2" style="grid-template-columns:1fr 1fr 1fr;margin-bottom:16px">
+      <div class="grid3" style="margin-bottom:16px">
         <div class="card" style="text-align:center"><strong style="color:#fbbf24">${pending}</strong><br><span class="muted" style="font-size:0.85em">${t(lang, 'tasks.pending')}</span></div>
         <div class="card" style="text-align:center"><strong style="color:#7c9cff">${inProgress}</strong><br><span class="muted" style="font-size:0.85em">${t(lang, 'tasks.in_progress')}</span></div>
         <div class="card" style="text-align:center"><strong style="color:#4ade80">${done}</strong><br><span class="muted" style="font-size:0.85em">${t(lang, 'tasks.done')}</span></div>
       </div>
       <form method="GET" action="/user/tasks" style="display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap">
         <select name="mind" style="width:auto;min-height:44px" aria-label="${t(lang, 'tasks.mind_badge')}">${mindSelect}</select>
-        <select name="status" style="width:auto" aria-label="${t(lang, 'tasks.status')}">
+        <select name="status" style="width:auto;min-height:44px" aria-label="${t(lang, 'tasks.status')}">
           <option value="" ${!statusFilter ? 'selected' : ''}>${t(lang, 'tasks.filter_all')}</option>
           <option value="pending" ${statusFilter === 'pending' ? 'selected' : ''}>${t(lang, 'tasks.pending')}</option>
           <option value="in_progress" ${statusFilter === 'in_progress' ? 'selected' : ''}>${t(lang, 'tasks.in_progress')}</option>
@@ -1359,10 +1364,12 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
     `).join('');
     return reply.type('text/html').send(shell(t(lang, 'admin.user_management_title'), `
       <h1>${t(lang, 'admin.user_management_title')}</h1>
+<div class="table-wrap">
       <table>
         <tr><th>${t(lang, 'auth.email')}</th><th>${t(lang, 'settings.name')}</th><th>${t(lang, 'nav.minds')}</th><th>${t(lang, 'nav.memories')}</th><th>${t(lang, 'admin.th_registered')}</th></tr>
         ${usersHtml}
       </table>
+</div>
     `, userId, lang));
   });
 
@@ -1803,6 +1810,7 @@ python install.py --synapse ${proto}://${host} --code ${escapeHtml(installCode)}
       <p><a href="/user/computers">${t(lang, 'comp.back_to_computers')}</a></p>
       <h1>${escapeHtml(computer.name)} ${onlineBadge}</h1>
       <div class="card">
+<div class="table-wrap">
         <table>
           <tr><th>${t(lang, 'comp.id_th')}</th><td><code>${escapeHtml(computer.id)}</code></td></tr>
           <tr><th>${t(lang, 'comp.platform')}</th><td>${escapeHtml(computer.platform || '?')} ${escapeHtml(computer.platform_release || '')}</td></tr>
@@ -1810,6 +1818,7 @@ python install.py --synapse ${proto}://${host} --code ${escapeHtml(installCode)}
           <tr><th>${t(lang, 'comp.created')}</th><td>${new Date(computer.created_at * 1000).toISOString()}</td></tr>
           <tr><th>${t(lang, 'comp.last_seen')}</th><td>${computer.last_seen ? new Date(computer.last_seen * 1000).toISOString() : t(lang, 'chat.never')}</td></tr>
         </table>
+</div>
       </div>
 
       <h2>${t(lang, 'comp.quick_actions')}</h2>
