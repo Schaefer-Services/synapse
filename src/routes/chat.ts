@@ -276,11 +276,11 @@ export default async function (app: FastifyInstance) {
   header .brand span { color: var(--acc); }
   header .badge { background: var(--err); color: #0a0c10; border-radius: 10px; padding: 1px 8px; font-size: 0.75em; display: none; font-weight: 600; }
   header .badge.show { display: inline-block; }
-  header .status-led { width: 10px; height: 10px; border-radius: 50%; background: #f87171; display: inline-block; margin-left: 8px; transition: background 0.3s; }
+  header .status-led { width: 10px; height: 10px; border-radius: 50%; background: #f87171; display: inline-block; margin-inline-start: 8px; transition: background 0.3s; }
   header .status-led.online { background: #4ade80; box-shadow: 0 0 6px #4ade80; }
   header .status-led.idle { background: #fbbf24; }
   header .status-text { font-size: 0.75em; color: var(--muted); }
-  header a { color: var(--muted); text-decoration: none; font-size: 0.85em; margin-left: auto; min-height: 44px; display: inline-flex; align-items: center; }
+  header a { color: var(--muted); text-decoration: none; font-size: 0.85em; margin-inline-start: auto; min-height: 44px; display: inline-flex; align-items: center; }
   #push-btn { background: none; border: 1px solid #232834; color: var(--muted); padding: 8px 12px; border-radius: 8px; cursor: pointer; font-size: 0.85em; min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; -webkit-tap-highlight-color: transparent; touch-action: manipulation; position: relative; z-index: 100; }
   #messages { flex: 1; overflow-y: auto; padding: 16px 20px; display: flex; flex-direction: column; gap: 8px; }
   .msg { max-width: 80%; display: flex; flex-direction: column; }
@@ -295,17 +295,18 @@ export default async function (app: FastifyInstance) {
   #send-btn { background: var(--acc); color: #0a0c10; border: none; padding: 0 20px; border-radius: 10px; font-weight: 600; cursor: pointer; font-size: 1em; }
   #send-btn:disabled { opacity: 0.5; }
   .quote-btn { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 0.7em; padding: 2px 6px; opacity: 0; transition: opacity 0.2s; min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
-  .msg:hover .quote-btn { opacity: 1; }
-  .quote-preview { background: #11141c; padding: 8px 14px; border-left: 3px solid var(--acc); margin-bottom: 4px; font-size: 0.85em; color: var(--muted); display: none; position: relative; }
+  .msg:hover .quote-btn, .msg:focus-within .quote-btn { opacity: 1; }
+  .quote-btn:focus-visible { opacity: 1; outline: 2px solid var(--acc); outline-offset: -2px; border-radius: 4px; }
+  .quote-preview { background: #11141c; padding: 8px 14px; border-inline-start: 3px solid var(--acc); margin-bottom: 4px; font-size: 0.85em; color: var(--muted); display: none; position: relative; }
   .quote-preview.show { display: block; }
   .quote-preview .cancel { position: absolute; right: 8px; top: 8px; cursor: pointer; color: var(--err); font-size: 1.2em; background: none; border: none; min-height: 44px; min-width: 44px; display: flex; align-items: center; justify-content: center; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
-  .quoted-msg { border-left: 3px solid var(--muted); padding: 4px 8px; margin-bottom: 4px; font-size: 0.85em; color: var(--muted); background: rgba(255,255,255,0.03); border-radius: 4px; max-height: 60px; overflow: hidden; }
+  .quoted-msg { border-inline-start: 3px solid var(--muted); padding: 4px 8px; margin-bottom: 4px; font-size: 0.85em; color: var(--muted); background: rgba(255,255,255,0.03); border-radius: 4px; max-height: 60px; overflow: hidden; }
   .files { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
   .file-chip { display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px; background: rgba(124,156,255,0.12); border: 1px solid rgba(124,156,255,0.25); border-radius: 8px; text-decoration: none; color: var(--fg); font-size: 0.88em; transition: background 0.15s; max-width: 100%; overflow: hidden; }
   .file-chip:hover { background: rgba(124,156,255,0.22); }
   .file-ico { font-size: 1.1em; flex-shrink: 0; }
   .file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .file-size { color: var(--muted); font-size: 0.85em; flex-shrink: 0; margin-left: auto; }
+  .file-size { color: var(--muted); font-size: 0.85em; flex-shrink: 0; margin-inline-start: auto; }
   #input-bar { flex-wrap: wrap; }
   #attach-btn { background: none; border: 1px solid #232834; color: var(--muted); padding: 0 14px; border-radius: 10px; cursor: pointer; font-size: 1.2em; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
   #attach-btn:hover { color: var(--acc); border-color: var(--acc); }
@@ -313,12 +314,12 @@ export default async function (app: FastifyInstance) {
   #file-input { display: none; }
   #file-queue { flex: 1 1 100%; display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
   .queued-file { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: rgba(124,156,255,0.08); border-radius: 6px; font-size: 0.85em; }
-  .queued-file .rm { margin-left: auto; cursor: pointer; color: var(--err); padding: 0 6px; }
+  .queued-file .rm { margin-inline-start: auto; cursor: pointer; color: var(--err); padding: 0 6px; }
   /* Empty state + waiting indicator (onboarding UX) */
   .chat-empty { text-align: center; padding: 40px 24px; color: var(--muted); max-width: 560px; margin: 0 auto; }
   .chat-empty h2 { color: var(--fg); font-size: 1.25em; margin-bottom: 10px; }
   .chat-empty p { font-size: 0.95em; line-height: 1.6; margin-bottom: 16px; }
-  .chat-empty ol { text-align: left; display: inline-block; margin: 0 auto; padding-left: 20px; line-height: 2; font-size: 0.92em; }
+  .chat-empty ol { text-align: start; display: inline-block; margin: 0 auto; padding-inline-start: 20px; line-height: 2; font-size: 0.92em; }
   .chat-empty code { background: var(--code, #141923); padding: 2px 6px; border-radius: 4px; font-size: 0.9em; color: var(--acc); }
   #waiting-indicator { display: none; align-self: flex-start; max-width: 80%; margin-top: 4px; }
   #waiting-indicator.show { display: flex; align-items: center; gap: 8px; }
@@ -328,6 +329,15 @@ export default async function (app: FastifyInstance) {
   #waiting-indicator.timeout .spinner { display: none; }
   @keyframes spin { to { transform: rotate(360deg); } }
   a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+  @media (max-width: 480px) {
+    header { padding: 10px 12px; gap: 8px; }
+    header .brand { font-size: 1em; }
+    .msg { max-width: 90%; }
+    #input-bar { padding: 10px 12px; gap: 8px; }
+    #messages { padding: 12px 12px; }
+    #send-btn { padding: 0 14px; }
+    .chat-empty { padding: 24px 16px; }
+  }
 </style>
 </head>
 <body>

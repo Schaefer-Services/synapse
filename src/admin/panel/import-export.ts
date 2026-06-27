@@ -612,7 +612,7 @@ export default async function adminImportExportRoutes(app: FastifyInstance) {
       <label style="display:flex;align-items:center;gap:8px;padding:6px 0;cursor:pointer">
         <input type="checkbox" name="entities" value="${def.key}" checked style="width:auto">
         <span>${def.icon} ${def.label}</span>
-        <span class="muted" style="margin-left:auto">(${counts[def.key] >= 0 ? counts[def.key].toLocaleString() : 'N/A'})</span>
+        <span class="muted" style="margin-inline-start:auto">(${counts[def.key] >= 0 ? counts[def.key].toLocaleString() : 'N/A'})</span>
       </label>
     `).join('');
 
@@ -682,7 +682,7 @@ export default async function adminImportExportRoutes(app: FastifyInstance) {
         </div>
 
         <button type="submit" class="btn">🚀 Generate Export</button>
-        <a class="btn secondary" href="/admin/panel/export" style="margin-left:8px">Reset</a>
+        <a class="btn secondary" href="/admin/panel/export" style="margin-inline-start:8px">Reset</a>
       </form>
 
       <p style="margin-top:16px"><a class="btn secondary" href="/admin/panel">← Back to Admin Panel</a></p>
@@ -877,7 +877,7 @@ export default async function adminImportExportRoutes(app: FastifyInstance) {
         </div>
 
         <button type="submit" class="btn">🔍 Analyze Import</button>
-        <a class="btn secondary" href="/admin/panel/import" style="margin-left:8px">Reset</a>
+        <a class="btn secondary" href="/admin/panel/import" style="margin-inline-start:8px">Reset</a>
       </form>
 
       <p style="margin-top:16px"><a class="btn secondary" href="/admin/panel">← Back to Admin Panel</a></p>
@@ -1041,7 +1041,7 @@ export default async function adminImportExportRoutes(app: FastifyInstance) {
                <button type="submit" class="btn" style="background:var(--warn)" onclick="if(confirm('Switch to LIVE import? Data will be written to the database!')){document.getElementById('confirm-flag').value='1';return true;}return false;">⚠️ Execute Live Import</button>`
             : `<button type="submit" class="btn" style="background:var(--err)" onclick="return confirm('CONFIRM: This will write ${totalRecords} records to the database. Are you sure?')">🚀 Execute Import (${totalRecords} records)</button>`
           }
-          <a class="btn secondary" href="/admin/panel/import" style="margin-left:8px">Cancel</a>
+          <a class="btn secondary" href="/admin/panel/import" style="margin-inline-start:8px">Cancel</a>
         </p>
       </form>
 

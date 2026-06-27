@@ -432,8 +432,8 @@ function buildHumanPage(lang: string): string {
   nav .btn-login { background: var(--acc); color: #0a0c10; padding: 6px 16px; border-radius: 6px; font-weight: 600; min-height: 44px; display: inline-flex; align-items: center; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
   nav .btn-register { border: 1px solid #2a3142; padding: 6px 16px; border-radius: 6px; min-height: 44px; display: inline-flex; align-items: center; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
   nav select { background: #11141c; color: var(--fg); border: 1px solid #2a3142; padding: 8px 12px; border-radius: 6px; font-size: 0.85em; cursor: pointer; min-height: 44px; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
-  .hero { padding: 120px 20px 60px; text-align: center; max-width: 800px; margin: 0 auto; }
-  .hero h1 { font-size: 3rem; margin-bottom: 16px; }
+  .hero { padding: clamp(80px, 15vh, 120px) 20px 60px; text-align: center; max-width: 800px; margin: 0 auto; }
+  .hero h1 { font-size: clamp(1.8rem, 5vw, 3rem); margin-bottom: 16px; }
   .hero h1 span { color: var(--acc); }
   .hero p { font-size: 1.2rem; color: var(--muted); margin-bottom: 32px; }
   .hero .cta { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }

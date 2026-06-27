@@ -119,10 +119,10 @@ export default async function adminComputersRoutes(app: FastifyInstance) {
       <p class="muted">${computers.length} total · ${onlineCount} online · ${offlineCount} offline · ${disabledCount} disabled</p>
       ${flashHtml}
       ${filterHtml}
-      <table>
+      <div class="table-wrap"><table>
         <tr><th>Name</th><th>Owner</th><th>Platform</th><th>Online?</th><th>Last Seen</th><th>Disabled?</th><th>Actions</th></tr>
         ${rowsHtml}
-      </table>
+      </table></div>
       <p style="margin-top:16px"><a class="btn secondary" href="/admin/panel">← Back to Admin Panel</a></p>
     `;
 
@@ -192,7 +192,7 @@ export default async function adminComputersRoutes(app: FastifyInstance) {
       <h1>🖥️ ${escapeHtml(computer.name || 'unnamed')}</h1>
       ${detailFlash}
       <div class="card">
-        <table>
+        <div class="table-wrap"><table>
           <tr><th>Computer ID</th><td><code>${escapeHtml(computer.id)}</code></td></tr>
           <tr><th>Name</th><td><strong>${escapeHtml(computer.name || 'unnamed')}</strong></td></tr>
           <tr><th>Platform</th><td><code>${escapeHtml(computer.platform || 'unknown')}</code>${computer.platform_release ? ` <span class="muted">(${escapeHtml(computer.platform_release)})</span>` : ''}</td></tr>
@@ -201,16 +201,16 @@ export default async function adminComputersRoutes(app: FastifyInstance) {
           <tr><th>Created</th><td>${formatDate(computer.created_at)}</td></tr>
           <tr><th>Last Seen</th><td>${formatDate(computer.last_seen)}</td></tr>
           <tr><th>Token</th><td><code style="font-size:0.8em;word-break:break-all">${escapeHtml(computer.computer_token || '—')}</code></td></tr>
-        </table>
+        </table></div>
       </div>
 
       <h2>Owner</h2>
       <div class="card">
-        <table>
+        <div class="table-wrap"><table>
           <tr><th>User ID</th><td><code>${escapeHtml(computer.user_id)}</code></td></tr>
           <tr><th>Email</th><td><strong>${escapeHtml(computer.user_email || '')}</strong></td></tr>
           <tr><th>Display Name</th><td>${escapeHtml(computer.user_display_name || '—')}</td></tr>
-        </table>
+        </table></div>
       </div>
 
       <h2>Actions</h2>
@@ -224,10 +224,10 @@ export default async function adminComputersRoutes(app: FastifyInstance) {
       </div>
 
       <h2>Command History (${commands.length} total, showing latest ${recentCommands.length})</h2>
-      <table>
+      <div class="table-wrap"><table>
         <tr><th>Type</th><th>Status</th><th>Payload</th><th>Created</th><th>Completed</th></tr>
         ${commandRowsHtml}
-      </table>
+      </table></div>
       ${commands.length > 20 ? `<p class="muted" style="text-align:center">${commands.length - 20} older commands not shown.</p>` : ''}
 
       <p style="margin-top:16px"><a class="btn secondary" href="/admin/panel/computers">← Back to Computers</a></p>

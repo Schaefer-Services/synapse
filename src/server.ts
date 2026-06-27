@@ -607,10 +607,17 @@ app.get('/openapi.json', async () => {
 // No npm dependencies — pure HTML/CSS/JS, loads /openapi.json at runtime.
 app.get('/playground', async (_req, reply) => {
   reply.type('text/html').send(`<!doctype html>
-<html lang="en">
+<html lang="en" dir="ltr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0c10">
+<meta name="description" content="Synapse API Playground — explore and test all Synapse API endpoints">
+<link rel="manifest" href="/static/manifest.json">
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.svg">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <title>Synapse API Playground</title>
 <style>
   :root { --bg:#0a0c10; --fg:#e6e9ef; --muted:#8b94a3; --acc:#7c9cff; --acc2:#4ade80; --warn:#fbbf24; --err:#f87171; --code:#141923; --border:#232834; }
@@ -619,7 +626,7 @@ app.get('/playground', async (_req, reply) => {
   .header { background: #11141c; padding: 16px 24px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
   .header h1 { font-size: 1.3rem; }
   .header h1 span { color: var(--acc); }
-  .header .links { margin-left: auto; display: flex; gap: 12px; }
+  .header .links { margin-inline-start: auto; display: flex; gap: 12px; }
   .header a { color: var(--muted); text-decoration: none; font-size: 0.85em; }
   .header a:hover { color: var(--acc); }
   .container { display: grid; grid-template-columns: 380px 1fr; height: calc(100vh - 57px); }
@@ -628,7 +635,7 @@ app.get('/playground', async (_req, reply) => {
   .sidebar .group-header:hover { color: var(--acc); }
   .sidebar .endpoint { padding: 8px 16px; border-bottom: 1px solid #1a1f2a; cursor: pointer; display: flex; align-items: center; gap: 8px; }
   .sidebar .endpoint:hover { background: #161b26; }
-  .sidebar .endpoint.active { background: rgba(124,156,255,0.1); border-left: 3px solid var(--acc); padding-left: 13px; }
+  .sidebar .endpoint.active { background: rgba(124,156,255,0.1); border-inline-start: 3px solid var(--acc); padding-inline-start: 13px; }
   .method { display: inline-block; min-width: 48px; padding: 2px 6px; border-radius: 3px; font-size: 0.7em; font-weight: 700; text-align: center; font-family: ui-monospace, monospace; }
   .method.GET { background: #1f3a2a; color: #6ee787; }
   .method.POST { background: #3a2f1f; color: #ffb45c; }
@@ -662,10 +669,19 @@ app.get('/playground', async (_req, reply) => {
   .loading { color: var(--acc); }
   details summary { cursor: pointer; color: var(--muted); font-size: 0.85em; padding: 4px 0; }
   details pre { margin-top: 8px; }
+  a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
   @media (max-width: 768px) {
     .container { grid-template-columns: 1fr; height: auto; }
     .sidebar { max-height: 300px; }
     .main .toolbar input.token { width: 100%; }
+    .header { padding: 12px 16px; }
+    .main .toolbar { padding: 10px 16px; flex-direction: column; align-items: stretch; }
+    .main .toolbar input.token { width: 100%; }
+  }
+  @media (max-width: 480px) {
+    .header .links { gap: 8px; }
+    .header a { font-size: 0.8em; }
+    .main .toolbar input.token { font-size: 0.8em; }
   }
 </style>
 </head>
@@ -886,11 +902,13 @@ app.setNotFoundHandler((req, reply) => {
   const path = req.url;
 
   if (acceptHtml) {
-    reply.type('text/html').send(`<!doctype html><html><head><meta charset="utf-8"><title>404 - Not Found</title>
+    reply.type('text/html').send(`<!doctype html><html lang="en" dir="ltr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0a0c10"><title>404 - Not Found</title>
 <style>body{background:#0a0c10;color:#e6e9ef;font:15px/1.6 monospace;padding:40px;max-width:800px;margin:0 auto}
 h1{color:#f87171}code{background:#141923;padding:2px 6px;border-radius:4px;color:#d6deeb}
-a{color:#7c9cff}table{border-collapse:collapse}th,td{padding:6px 12px;text-align:left;border-bottom:1px solid #1f242f}
-th{color:#8b94a3;font-size:.85em}.GET{color:#6ee787}.POST{color:#ffb45c}.DELETE{color:#f87171}</style></head>
+a{color:#7c9cff}a:focus-visible{outline:2px solid #7c9cff;outline-offset:2px}.table-wrap{overflow-x:auto}
+table{border-collapse:collapse;min-width:500px}th,td{padding:6px 12px;text-align:left;border-bottom:1px solid #1f242f}
+th{color:#8b94a3;font-size:.85em}.GET{color:#6ee787}.POST{color:#ffb45c}.DELETE{color:#f87171}
+@media(max-width:480px){body{padding:20px 16px}h1{font-size:1.3em}}</style></head>
 <body>
 <h1>404 — ${escapeHtml(path)} does not exist</h1>
 <p>You tried to access <code>${escapeHtml(path)}</code> but this endpoint does not exist.</p>
@@ -901,12 +919,12 @@ open https://synapse.schaefer.zone/memory/store?key=YOUR_MIND_KEY&content=text&c
 open https://synapse.schaefer.zone/chat/poll?key=YOUR_MIND_KEY
 open https://synapse.schaefer.zone/endpoints?key=YOUR_MIND_KEY</pre>
 <h2>All Valid Endpoints</h2>
-<table>
+<div class="table-wrap"><table>
 <tr><th>Method</th><th>Path</th><th>Description</th></tr>
 ${Object.entries(VALID_ENDPOINTS.endpoints).flatMap(([group, endpoints]) =>
   (endpoints as any[]).map(ep => `<tr><td class="${ep.method}">${ep.method}</td><td><code>${ep.path}</code></td><td>${ep.description}</td></tr>`)
 ).join('\n')}
-</table>
+</table></div>
 <p>Full documentation: <a href="/help">/help</a> | Machine-readable: <a href="/endpoints">/endpoints</a> | <a href="/endpoints?format=text">/endpoints?format=text</a></p>
 </body></html>`);
   }

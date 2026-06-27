@@ -18,7 +18,7 @@ import {
   createCommand, listCommands,
 } from '../db/index.js';
 import { sendPasswordResetEmail, isSmtpConfigured } from '../lib/smtp.js';
-import { detectLang, t, buildLangSelector, LANGUAGES } from '../lib/i18n.js';
+import { detectLang, isRTL, t, buildLangSelector, LANGUAGES } from '../lib/i18n.js';
 import { SESSION_TTL } from '../lib/config.js';
 
 const SESSION_COOKIE = 'memory_session';
@@ -147,6 +147,7 @@ export function shell(
   .tag { display: inline-block; padding: 1px 6px; margin: 1px; background: #1a2030; border-radius: 3px; font-size: 0.78em; color: var(--muted); }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
   .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+  .table-wrap { overflow-x: auto; }
   @media (max-width: 700px) {
     .grid2 { grid-template-columns: 1fr; }
     nav { padding: 8px 12px; gap: 8px; }
@@ -266,10 +267,10 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
 
     // Onboarding nudge for new users with 0 minds
     const onboardingNudge = minds.length === 0 ? `
-      <div class="card ok" style="margin-bottom:16px;border-left:4px solid var(--acc2)">
+      <div class="card ok" style="margin-bottom:16px;border-inline-start:4px solid var(--acc2)">
         <h2 style="margin-top:0">${t(lang, 'dash.onboarding_title')}</h2>
         <p style="margin:0 0 12px 0">${t(lang, 'dash.onboarding_body')}</p>
-        <ol style="margin:0;padding-left:20px;color:var(--muted);font-size:0.92em;line-height:1.9">
+        <ol style="margin:0;padding-inline-start:20px;color:var(--muted);font-size:0.92em;line-height:1.9">
           <li>${t(lang, 'dash.onboarding_step1')}</li>
           <li>${t(lang, 'dash.onboarding_step2')}</li>
           <li>${t(lang, 'dash.onboarding_step3')}</li>
@@ -352,7 +353,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
         <pre id="sys-prompt-pre" style="font-size:0.85em">${escapeHtml(systemPrompt)}</pre>
         <button type="button" class="btn secondary" onclick="copyText(document.getElementById('sys-prompt-pre').textContent, this)">${t(lang, 'mindkey.copy_prompt')}</button>
       </div>
-      <div class="card" style="border-left:4px solid var(--warn)">
+      <div class="card" style="border-inline-start:4px solid var(--warn)">
         <p style="margin:0;font-size:0.9em">${t(lang, 'mindkey.security')}</p>
       </div>
       <p>
@@ -414,9 +415,10 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
     return reply.type('text/html').send(shell(t(lang, 'mem.title'), `
       <h1>${t(lang, 'mem.title')}</h1>
       <form method="GET" action="/user/memories" style="display:flex;gap:10px;margin-bottom:16px">
-        <select name="mind" style="width:auto" aria-label="${t(lang, 'tasks.mind_badge')}">${mindSelect}</select>
-        <input type="text" name="q" placeholder="${t(lang, 'mem.search_placeholder')}" value="${escapeHtml(q || '')}" style="flex:1">
-        <select name="category" style="width:auto" aria-label="${t(lang, 'mem.category')}">
+        <select name="mind" style="width:auto;min-height:44px" aria-label="${t(lang, 'tasks.mind_badge')}">${mindSelect}</select>
+        <label for="mem-search" class="sr-only">${t(lang, 'mem.search_placeholder')}</label>
+        <input id="mem-search" type="text" name="q" placeholder="${t(lang, 'mem.search_placeholder')}" value="${escapeHtml(q || '')}" style="flex:1">
+        <select name="category" style="width:auto;min-height:44px" aria-label="${t(lang, 'mem.category')}">
           <option value="">${t(lang, 'mem.all_categories')}</option>
           ${CATEGORIES.map(c => `<option value="${c}" ${category === c ? 'selected' : ''}>${c}</option>`).join('')}
         </select>
@@ -923,7 +925,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
 
     // Clear session cookie and redirect to landing page
     reply.clearCookie(SESSION_COOKIE, { path: '/' });
-    return reply.type('text/html').send(`<!doctype html><html><head><meta http-equiv="refresh" content="3;url=/"></head><body style="background:#0a0c10;color:#e6e9ef;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh"><div style="text-align:center"><h1>✅ ${escapeHtml(t(lang, 'settings.deleted'))}</h1><p>Redirecting...</p></div></body></html>`);
+    return reply.type('text/html').send(`<!doctype html><html lang="${lang}"${isRTL ? ' dir="rtl"' : ''}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0a0c10"><meta http-equiv="refresh" content="3;url=/"></head><body style="background:#0a0c10;color:#e6e9ef;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh"><div style="text-align:center"><h1>✅ ${escapeHtml(t(lang, 'settings.deleted'))}</h1><p>Redirecting...</p></div></body></html>`);
   });
 
   // ===== Agent Task Management =====
@@ -988,7 +990,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
       : tasks.map((tk: any) => {
         const tm = mindById.get(tk.mind_id);
         return `
-        <div class="card" style="margin-bottom:8px;border-left:4px solid ${statusColors[tk.status] || '#8b94a3'}">
+        <div class="card" style="margin-bottom:8px;border-inline-start:4px solid ${statusColors[tk.status] || '#8b94a3'}">
           <div style="display:flex;justify-content:space-between;align-items:start;gap:12px">
             <div style="flex:1">
               <div style="display:flex;gap:8px;align-items:center;margin-bottom:4px;flex-wrap:wrap">
@@ -1027,7 +1029,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
         <div class="card" style="text-align:center"><strong style="color:#4ade80">${done}</strong><br><span class="muted" style="font-size:0.85em">${t(lang, 'tasks.done')}</span></div>
       </div>
       <form method="GET" action="/user/tasks" style="display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap">
-        <select name="mind" style="width:auto" aria-label="${t(lang, 'tasks.mind_badge')}">${mindSelect}</select>
+        <select name="mind" style="width:auto;min-height:44px" aria-label="${t(lang, 'tasks.mind_badge')}">${mindSelect}</select>
         <select name="status" style="width:auto" aria-label="${t(lang, 'tasks.status')}">
           <option value="" ${!statusFilter ? 'selected' : ''}>${t(lang, 'tasks.filter_all')}</option>
           <option value="pending" ${statusFilter === 'pending' ? 'selected' : ''}>${t(lang, 'tasks.pending')}</option>
@@ -1582,7 +1584,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
       const host = req.headers.host;
       const proto = req.protocol;
       installCodeCard = `
-        <div class="card ok" style="border-left:4px solid var(--acc2)">
+        <div class="card ok" style="border-inline-start:4px solid var(--acc2)">
           <h2 style="margin-top:0;color:var(--acc2)">${t(lang, 'comp.install_code_created')}</h2>
           <p class="muted">${t(lang, 'comp.code_expires')}</p>
           <pre style="font-size:1.5em;letter-spacing:0.1em;text-align:center;background:#0a1a0a;padding:20px;border-radius:6px">${escapeHtml(installCode)}</pre>

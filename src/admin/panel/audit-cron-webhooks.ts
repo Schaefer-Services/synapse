@@ -21,19 +21,21 @@ const PAGE_SIZE = 100;
 // ---------------------------------------------------------------------------
 
 /** Build a <select> dropdown for action types found in audit_log. */
-function actionSelect(selected: string, actions: string[]): string {
+function actionSelect(selected: string, actions: string[], id?: string): string {
   const opts = actions.map(a =>
     `<option value="${escapeHtml(a)}"${a === selected ? ' selected' : ''}>${escapeHtml(a)}</option>`
   ).join('');
-  return `<select name="action"><option value="">All actions</option>${opts}</select>`;
+  const idAttr = id ? ` id="${id}"` : '';
+  return `<select name="action"${idAttr}><option value="">All actions</option>${opts}</select>`;
 }
 
 /** Build a <select> dropdown for mind IDs. */
-function mindSelect(selected: string, minds: { id: string; name?: string }[]): string {
+function mindSelect(selected: string, minds: { id: string; name?: string }[], id?: string): string {
   const opts = minds.map(m =>
     `<option value="${escapeHtml(m.id)}"${m.id === selected ? ' selected' : ''}>${escapeHtml(m.name || m.id)}</option>`
   ).join('');
-  return `<select name="mind_id"><option value="">All minds</option>${opts}</select>`;
+  const idAttr = id ? ` id="${id}"` : '';
+  return `<select name="mind_id"${idAttr}><option value="">All minds</option>${opts}</select>`;
 }
 
 /** Pagination links for audit log. */
@@ -162,34 +164,34 @@ export default async function adminAuditCronWebhooksRoutes(app: FastifyInstance)
       <div class="card" style="margin-bottom:16px">
         <form method="GET" action="/admin/panel/audit" style="display:flex;flex-wrap:wrap;gap:10px;align-items:end">
           <div style="flex:1;min-width:140px">
-            <label style="display:block;font-size:0.8em;color:var(--muted);margin-bottom:4px">Action</label>
-            ${actionSelect(filterAction, distinctActions)}
+            <label for="audit-action" style="display:block;font-size:0.8em;color:var(--muted);margin-bottom:4px">Action</label>
+            ${actionSelect(filterAction, distinctActions, 'audit-action')}
           </div>
           <div style="flex:1;min-width:140px">
-            <label style="display:block;font-size:0.8em;color:var(--muted);margin-bottom:4px">Mind</label>
-            ${mindSelect(filterMind, distinctMinds)}
+            <label for="audit-mind" style="display:block;font-size:0.8em;color:var(--muted);margin-bottom:4px">Mind</label>
+            ${mindSelect(filterMind, distinctMinds, 'audit-mind')}
           </div>
           <div style="flex:1;min-width:120px">
-            <label style="display:block;font-size:0.8em;color:var(--muted);margin-bottom:4px">Actor</label>
-            <input type="text" name="actor" value="${escapeHtml(filterActor)}" placeholder="actor name">
+            <label for="audit-actor" style="display:block;font-size:0.8em;color:var(--muted);margin-bottom:4px">Actor</label>
+            <input id="audit-actor" type="text" name="actor" value="${escapeHtml(filterActor)}" placeholder="actor name">
           </div>
           <div style="flex:1;min-width:130px">
-            <label style="display:block;font-size:0.8em;color:var(--muted);margin-bottom:4px">From</label>
-            <input type="date" name="date_from" value="${escapeHtml(filterDateFrom)}">
+            <label for="audit-date-from" style="display:block;font-size:0.8em;color:var(--muted);margin-bottom:4px">From</label>
+            <input id="audit-date-from" type="date" name="date_from" value="${escapeHtml(filterDateFrom)}">
           </div>
           <div style="flex:1;min-width:130px">
-            <label style="display:block;font-size:0.8em;color:var(--muted);margin-bottom:4px">To</label>
-            <input type="date" name="date_to" value="${escapeHtml(filterDateTo)}">
+            <label for="audit-date-to" style="display:block;font-size:0.8em;color:var(--muted);margin-bottom:4px">To</label>
+            <input id="audit-date-to" type="date" name="date_to" value="${escapeHtml(filterDateTo)}">
           </div>
           <button type="submit">Filter</button>
           <a class="btn secondary" href="/admin/panel/audit">Clear</a>
         </form>
       </div>
 
-      <table>
+      <div class="table-wrap"><table>
         <tr><th>Time</th><th>Mind</th><th>Action</th><th>Target</th><th>Actor</th><th>IP</th></tr>
         ${tableRows}
-      </table>
+      </table></div>
 
       ${paginationHtml(page, totalPages, '/admin/panel/audit', qsParams)}
 
@@ -264,13 +266,13 @@ export default async function adminAuditCronWebhooksRoutes(app: FastifyInstance)
       : '<tr><td colspan="7" style="text-align:center;color:var(--muted)">No cron jobs found.</td></tr>';
 
     const enabledSelect = `
-      <select name="enabled">
+      <select id="cron-enabled" name="enabled">
         <option value="">All</option>
         <option value="1"${filterEnabled === '1' ? ' selected' : ''}>Enabled</option>
         <option value="0"${filterEnabled === '0' ? ' selected' : ''}>Disabled</option>
       </select>`;
 
-    const mindFilterHtml = mindSelect(filterMind, mindRows.map((r: any) => ({ id: r.mind_id })));
+    const mindFilterHtml = mindSelect(filterMind, mindRows.map((r: any) => ({ id: r.mind_id })), 'cron-mind');
 
     const html = `
       <h1>⏰ Cron Jobs</h1>
@@ -279,11 +281,11 @@ export default async function adminAuditCronWebhooksRoutes(app: FastifyInstance)
       <div class="card" style="margin-bottom:16px">
         <form method="GET" action="/admin/panel/cron" style="display:flex;flex-wrap:wrap;gap:10px;align-items:end">
           <div style="flex:1;min-width:120px">
-            <label style="display:block;font-size:0.8em;color:var(--muted);margin-bottom:4px">Status</label>
+            <label for="cron-enabled" style="display:block;font-size:0.8em;color:var(--muted);margin-bottom:4px">Status</label>
             ${enabledSelect}
           </div>
           <div style="flex:1;min-width:160px">
-            <label style="display:block;font-size:0.8em;color:var(--muted);margin-bottom:4px">Mind</label>
+            <label for="cron-mind" style="display:block;font-size:0.8em;color:var(--muted);margin-bottom:4px">Mind</label>
             ${mindFilterHtml}
           </div>
           <button type="submit">Filter</button>
@@ -291,10 +293,10 @@ export default async function adminAuditCronWebhooksRoutes(app: FastifyInstance)
         </form>
       </div>
 
-      <table>
+      <div class="table-wrap"><table>
         <tr><th>Name</th><th>Mind</th><th>Schedule</th><th>Endpoint</th><th>Enabled</th><th>Next Run</th><th>Actions</th></tr>
         ${tableRows}
-      </table>
+      </table></div>
 
       <p style="margin-top:16px"><a class="btn secondary" href="/admin/panel">← Back to Admin Panel</a></p>
     `;
@@ -422,13 +424,13 @@ export default async function adminAuditCronWebhooksRoutes(app: FastifyInstance)
       : '<tr><td colspan="7" style="text-align:center;color:var(--muted)">No webhooks found.</td></tr>';
 
     const enabledSelect = `
-      <select name="enabled">
+      <select id="webhook-enabled" name="enabled">
         <option value="">All</option>
         <option value="1"${filterEnabled === '1' ? ' selected' : ''}>Enabled</option>
         <option value="0"${filterEnabled === '0' ? ' selected' : ''}>Disabled</option>
       </select>`;
 
-    const mindFilterHtml = mindSelect(filterMind, mindRows.map((r: any) => ({ id: r.mind_id })));
+    const mindFilterHtml = mindSelect(filterMind, mindRows.map((r: any) => ({ id: r.mind_id })), 'webhook-mind');
 
     const html = `
       <h1>🔗 Webhooks</h1>
@@ -437,11 +439,11 @@ export default async function adminAuditCronWebhooksRoutes(app: FastifyInstance)
       <div class="card" style="margin-bottom:16px">
         <form method="GET" action="/admin/panel/webhooks" style="display:flex;flex-wrap:wrap;gap:10px;align-items:end">
           <div style="flex:1;min-width:120px">
-            <label style="display:block;font-size:0.8em;color:var(--muted);margin-bottom:4px">Status</label>
+            <label for="webhook-enabled" style="display:block;font-size:0.8em;color:var(--muted);margin-bottom:4px">Status</label>
             ${enabledSelect}
           </div>
           <div style="flex:1;min-width:160px">
-            <label style="display:block;font-size:0.8em;color:var(--muted);margin-bottom:4px">Mind</label>
+            <label for="webhook-mind" style="display:block;font-size:0.8em;color:var(--muted);margin-bottom:4px">Mind</label>
             ${mindFilterHtml}
           </div>
           <button type="submit">Filter</button>
@@ -449,10 +451,10 @@ export default async function adminAuditCronWebhooksRoutes(app: FastifyInstance)
         </form>
       </div>
 
-      <table>
+      <div class="table-wrap"><table>
         <tr><th>URL</th><th>Mind</th><th>Events</th><th>Enabled</th><th>Calls</th><th>Failures</th><th>Actions</th></tr>
         ${tableRows}
-      </table>
+      </table></div>
 
       <p style="margin-top:16px"><a class="btn secondary" href="/admin/panel">← Back to Admin Panel</a></p>
     `;

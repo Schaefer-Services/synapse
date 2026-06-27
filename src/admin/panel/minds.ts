@@ -116,14 +116,14 @@ function paginationHtml(currentPage: number, totalPages: number, basePath: strin
     if (p === currentPage) {
       pages.push(`<strong style="margin:0 4px">${p}</strong>`);
     } else {
-      pages.push(`<a href="${basePath}?page=${p}" style="margin:0 4px">${p}</a>`);
+      pages.push(`<a href="${basePath}?page=${p}" style="margin:0 4px;min-height:44px;min-width:44px;display:inline-flex;align-items:center;justify-content:center;padding:4px 12px">${p}</a>`);
     }
   }
   const prev = currentPage > 1
     ? `<a href="${basePath}?page=${currentPage - 1}" class="btn secondary" style="margin-right:8px">← Prev</a>`
     : '';
   const next = currentPage < totalPages
-    ? `<a href="${basePath}?page=${currentPage + 1}" class="btn secondary" style="margin-left:8px">Next →</a>`
+    ? `<a href="${basePath}?page=${currentPage + 1}" class="btn secondary" style="margin-inline-start:8px">Next →</a>`
     : '';
   return `<div style="display:flex;align-items:center;gap:4px;margin:12px 0">${prev}${pages.join('')}${next}</div>`;
 }
@@ -287,7 +287,7 @@ export default async function adminMindsRoutes(app: FastifyInstance) {
               ${m.key ? `<code style="font-size:0.8em">${escapeHtml(m.key)}</code>` : ''}
               <span class="badge cat">${escapeHtml(m.source || 'agent')}</span>
               ${m.verified_at ? '<span class="badge" style="background:#1a3a26;color:var(--acc2)">✓ verified</span>' : ''}
-              <span class="muted" style="font-size:0.75em;margin-left:auto">${formatDate(m.created_at)}</span>
+              <span class="muted" style="font-size:0.75em;margin-inline-start:auto">${formatDate(m.created_at)}</span>
             </div>
             <pre style="margin:4px 0;font-size:0.9em;white-space:pre-wrap">${escapeHtml(m.content)}</pre>
             ${m.tags && m.tags.length > 0 ? `<div>${(m.tags as string[]).map((t: string) => `<span class="tag">${escapeHtml(t)}</span>`).join('')}</div>` : ''}
@@ -309,8 +309,8 @@ export default async function adminMindsRoutes(app: FastifyInstance) {
       <div class="card" style="margin-bottom:16px">
         <table>
           <tr><th style="width:140px">Mind ID</th><td><code>${escapeHtml(mind.id)}</code></td></tr>
-          <tr><th>Mind Key</th><td><code>${maskKey(mind.mind_key)}</code> <span class="muted" style="font-size:0.8em">(masked — <a href="#" onclick="navigator.clipboard.writeText('${escapeHtml(mind.mind_key)}');this.textContent='Copied!';setTimeout(()=>this.textContent='copy',1500);return false">copy</a>)</span></td></tr>
-          <tr><th>Owner</th><td>${escapeHtml(owner?.email || mind.user_id)}${owner?.display_name ? ` (${escapeHtml(owner.display_name)})` : ''}${owner ? ` <a class="btn secondary" href="/admin/panel/impersonate/${encodeURIComponent(owner.id)}" style="font-size:0.8em;margin-left:8px">🕵️ Impersonate</a>` : ''}</td></tr>
+          <tr><th>Mind Key</th><td><code>${maskKey(mind.mind_key)}</code> <span class="muted" style="font-size:0.8em">(masked — <a href="#" onclick="navigator.clipboard.writeText('${escapeHtml(mind.mind_key)}');this.textContent='Copied!';setTimeout(()=>this.textContent='copy',1500);return false" style="min-height:44px;min-width:44px;display:inline-flex;align-items:center;padding:0 12px">copy</a>)</span></td></tr>
+          <tr><th>Owner</th><td>${escapeHtml(owner?.email || mind.user_id)}${owner?.display_name ? ` (${escapeHtml(owner.display_name)})` : ''}${owner ? ` <a class="btn secondary" href="/admin/panel/impersonate/${encodeURIComponent(owner.id)}" style="font-size:0.8em;margin-inline-start:8px">🕵️ Impersonate</a>` : ''}</td></tr>
           <tr><th>Description</th><td>${escapeHtml(mind.description || '—')}</td></tr>
           <tr><th>Created</th><td>${formatDate(mind.created_at)}</td></tr>
           <tr><th>Last Access</th><td>${mind.last_access ? formatDate(mind.last_access) : 'never'}</td></tr>

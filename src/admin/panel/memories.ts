@@ -259,7 +259,7 @@ export default async function adminMemoriesRoutes(app: FastifyInstance) {
       <p class="muted">All memories across all users and minds. Use filters to narrow down.</p>
       ${filterHtml}
       ${bulkHtml}
-      <table>
+      <div class="table-wrap"><table>
         <tr>
           <th><input type="checkbox" onchange="toggleAll(this)" aria-label="Select all"></th>
           <th>Content</th>
@@ -271,7 +271,7 @@ export default async function adminMemoriesRoutes(app: FastifyInstance) {
           <th>Actions</th>
         </tr>
         ${rowsHtml}
-      </table>
+      </table></div>
       ${paginationHtml}
       <p style="margin-top:16px"><a class="btn secondary" href="/admin/panel">← Back to Admin Panel</a></p>
     `;
@@ -351,7 +351,7 @@ export default async function adminMemoriesRoutes(app: FastifyInstance) {
       <h1>📝 Memory Detail</h1>
 
       <div class="card">
-        <table>
+        <div class="table-wrap"><table>
           <tr><th>ID</th><td><code>${escapeHtml(memory.id)}</code></td></tr>
           <tr><th>Mind</th><td><a href="/admin/panel/minds/${encodeURIComponent(memory.mind_id)}">${escapeHtml(mindInfo.mind_name || memory.mind_id)}</a></td></tr>
           <tr><th>Owner</th><td>${escapeHtml(mindInfo.user_email || '—')}${mindInfo.user_display_name ? ` (${escapeHtml(mindInfo.user_display_name)})` : ''}</td></tr>
@@ -364,7 +364,7 @@ export default async function adminMemoriesRoutes(app: FastifyInstance) {
           <tr><th>Created</th><td>${formatDate(memory.created_at)}</td></tr>
           <tr><th>Updated</th><td>${formatDate(memory.updated_at)}</td></tr>
           ${memory.expires_at ? `<tr><th>Expires</th><td>${formatDate(memory.expires_at)}</td></tr>` : ''}
-        </table>
+        </table></div>
       </div>
 
       <h2>Content</h2>

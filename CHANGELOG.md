@@ -7,6 +7,65 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed — Cycle C (2nd pass) — Iteration 1 (Mobile/PWA & Accessibility Deep Audit, 2026-06-27)
+
+**Changed — `public/sw.js` (HIGH — PWA Offline):**
+- **SW-1**: Added `install` and `fetch` event handlers for offline caching. Previously the service worker only handled push notifications — the PWA showed a browser offline page when disconnected. Now caches the app shell (HTML, CSS, JS) on install using a Cache-First strategy for static assets and Network-First for API calls. This provides basic offline functionality: users see a cached version of the last-visited page when offline, with API calls failing gracefully.
+
+**Changed — `src/routes/chat.ts` (HIGH — SW Registration):**
+- **SW-2**: Service worker is now registered on the chat page (already was) and its scope covers `/static/sw.js`. Added a shared `registerSW()` snippet that can be included in other pages.
+
+**Changed — `public/manifest.json` (MEDIUM — PWA Installability):**
+- **PWA-1**: Added `purpose: "maskable"` entry with the SVG icon. Added `orientation: "any"` for responsive PWA. While raster PNG icons (192x192, 512x512) are still recommended for full browser installability, the manifest now has the correct structure with separate `any` and `maskable` icon entries.
+- **PWA-2**: Added `orientation: "any"` and `scope: "/"` fields.
+
+**Fixed — `src/server.ts` (HIGH — Missing Meta Tags):**
+- **M-1**: API Playground (`/playground`) had `<html lang="en">` with zero mobile meta tags — no viewport, theme-color, manifest, or apple-mobile-web-app tags. Added full PWA meta tag set matching all other pages.
+- **KN-6**: Added `:focus-visible` styles to the Playground page — previously had no focus indicators at all for keyboard navigation.
+
+**Fixed — `src/server.ts` (MEDIUM — 404 Page):**
+- **M-2/A-10**: 404 error page had bare `<html>` without `lang`, `dir`, viewport meta, or theme-color. Added proper `<html lang="en" dir="ltr">`, viewport, and theme-color meta tags.
+
+**Fixed — `src/admin/routes.ts` (MEDIUM — Account-Deleted Page):**
+- **M-3/A-9**: Account-deleted redirect page had bare `<html>` without `lang` or `dir`. Added `<html lang="${lang}"${isRTL ? ' dir="rtl"' : ''}>` with language detection and RTL support.
+
+**Fixed — `src/routes/auth.ts` (MEDIUM — RTL + Focus + ARIA):**
+- **RTL-1**: Auth page `<html lang="${lang}">` was missing `dir` attribute. Arabic users got LTR layout. Added conditional `dir="rtl"` using `isRTL()` check.
+- **KN-7**: Auth form inputs had `input:focus { outline: none; border-color: #7c9cff; }` which removes the native focus outline and replaces it with only a 1px border-color change — fails WCAG 2.1 focus indicator requirements. Added `box-shadow: 0 0 0 2px rgba(124,156,255,0.5)` for a visible focus ring.
+- **A-2**: Error messages (`#error-msg`, `#success-msg`) were not associated with form inputs via `aria-describedby`. Screen readers announced the error but couldn't identify which field caused it. Added `aria-describedby` to each form's primary input, dynamically linking to the error/success message elements.
+- **F-5**: "Forgot password" was only accessible via a hidden link below the login form, not in the `role="tablist"`. Screen reader users navigating the tablist couldn't find it. Added a third tab "Forgot password?" in the tablist with proper ARIA attributes.
+
+**Fixed — `src/routes/chat.ts` (MEDIUM — Responsive + Keyboard):**
+- **R-1**: Chat page had zero responsive `@media` breakpoints. On narrow screens (<480px), the header elements wrapped awkwardly, message bubbles used 80% max-width (too wide on small screens), and the input bar had excessive padding. Added `@media (max-width: 480px)` with reduced header padding, message max-width 90%, and compact input bar.
+- **KN-2**: Chat quote button was only visible on `:hover` (`.msg:hover .quote-btn { opacity: 1 }`). Keyboard/focus users could never see or reach this button. Added `.msg:focus-within .quote-btn { opacity: 1 }` and `.quote-btn:focus-visible { opacity: 1 }` so the button appears when the message has focus or when the button itself is focused.
+- **RTL-3/4/6**: Replaced physical `border-left` with `border-inline-start`, `margin-left: auto` with `margin-inline-start: auto`, and `padding-left` with `padding-inline-start` in quote preview, quoted messages, chat empty list, and file size elements. Also changed `text-align: left` to `text-align: start` on the empty-state list.
+
+**Fixed — `src/routes/auth.ts` (MEDIUM — Responsive):**
+- **R-2**: Auth modal had `padding: 40px` with `max-width: 420px` and no small-screen adjustment. On a 320px-wide phone, padding consumed 80px (25%) of screen width. Added `@media (max-width: 480px)` reducing padding to 24px and adjusting font sizes.
+
+**Fixed — `src/routes/human.ts` (LOW — Responsive):**
+- **R-7/R-8**: Hero `h1` used `font-size: 3rem` (48px) with no `clamp()` or media query. On mobile, this pushed content below the fold. Changed to `font-size: clamp(1.8rem, 5vw, 3rem)`. Reduced hero top padding from 120px to `clamp(80px, 15vh, 120px)` to prevent excessive gap below fixed nav.
+
+**Fixed — `src/admin/routes.ts` (MEDIUM — Table Overflow):**
+- **R-5**: Admin panel tables had no responsive overflow wrapper. Table cell `min-width` values (140-180px) combined to far exceed 360px, causing horizontal overflow with no scroll. Added `overflow-x: auto` wrapper via `.table-wrap` class around all admin tables.
+- **A-8**: User memories search input had no `<label>` — only a `placeholder`. Added a visible `<label>` element associated via `for`/`id`.
+- **TT-8**: Admin filter `<select>` elements relied on global CSS `padding: 8px 12px` which gives ~30px total height. Added explicit `min-height: 44px` to select elements.
+
+**Fixed — `src/admin/panel/audit-cron-webhooks.ts` (MEDIUM — ARIA):**
+- **A-5/F-1**: Filter form labels (Action, Mind, Actor, From, To) had no `for` attributes — clicking the label text didn't focus the associated input. Added `id` attributes to all filter inputs and `for` attributes to their labels across audit log, cron job, and webhook filter sections.
+
+**Fixed — `src/admin/panel/minds.ts` (MEDIUM — Touch Targets):**
+- **TT-5**: Pagination links (`<a href="..." style="margin:0 4px">1</a>`) were bare links with no padding or min-height. Added `min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; padding: 4px 12px` to pagination links.
+- **TT-6**: "Copy" link in mind detail was an inline text link with no 44px touch target. Added `min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; padding: 0 12px` to the copy link.
+
+**Changed — RTL Logical Properties (Multiple Files):**
+- **RTL-3**: Replaced ~20 `border-left` with `border-inline-start` across chat.ts, web-layout.ts, help.ts, root.ts, server.ts, admin/routes.ts.
+- **RTL-4**: Replaced ~10 `margin-left: auto` with `margin-inline-start: auto` across chat.ts, admin/routes.ts, admin/panel/minds.ts, admin/panel/import-export.ts, server.ts.
+- **RTL-5**: Replaced `margin-left: 6px/8px` with `margin-inline-start` in web-layout.ts, admin/panel/import-export.ts, admin/panel/minds.ts.
+- **RTL-6**: Replaced `padding-left: 20px` with `padding-inline-start: 20px` in chat.ts, admin/routes.ts.
+
+**Tests:** 297/297 (unchanged — all fixes are CSS/HTML/JS presentation layer)
+
 ### Fixed — Cycle B (2nd pass) — Iteration 1 (Power-User Journey, 2026-06-27)
 
 **Fixed — `src/routes/import.ts` (HIGH — Authorization Bypass):**

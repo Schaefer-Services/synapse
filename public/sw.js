@@ -1,6 +1,85 @@
-// Service Worker for Synapse Chat - handles Web Push notifications
+// Service Worker for Synapse Chat - handles Web Push notifications + offline caching
 // iOS 16.4+ requires PWA (added to Home Screen) for Web Push
 
+const CACHE_NAME = 'synapse-shell-v1';
+const STATIC_ASSETS = [
+  '/chat',
+  '/user/dashboard',
+  '/auth',
+  '/user/login',
+  '/help',
+  '/endpoints',
+  '/static/logo.svg',
+  '/static/favicon.svg',
+  '/static/apple-touch-icon.svg',
+  '/static/manifest.json'
+];
+
+// Install: pre-cache app shell
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(CACHE_NAME).then((cache) => {
+      // Don't fail the install if some assets aren't reachable
+      return cache.addAll(STATIC_ASSETS).catch(() => {});
+    })
+  );
+  self.skipWaiting();
+});
+
+// Activate: clean up old caches
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys().then((keys) =>
+      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+    )
+  );
+  self.clients.claim();
+});
+
+// Fetch: Cache-First for static assets, Network-First for API calls
+self.addEventListener('fetch', (event) => {
+  const url = new URL(event.request.url);
+
+  // Only handle same-origin GET requests
+  if (event.request.method !== 'GET' || url.origin !== self.location.origin) return;
+
+  // API calls: Network-First (always try fresh data)
+  if (url.pathname.startsWith('/memory/') ||
+      url.pathname.startsWith('/chat/') ||
+      url.pathname.startsWith('/mind/') ||
+      url.pathname.startsWith('/minds') ||
+      url.pathname.startsWith('/push/') ||
+      url.pathname.startsWith('/user/') ||
+      url.pathname === '/health') {
+    event.respondWith(
+      fetch(event.request).catch(() => {
+        // Return a minimal JSON error for API calls when offline
+        return new Response(JSON.stringify({ error: 'offline', message: 'No network connection' }), {
+          headers: { 'Content-Type': 'application/json' },
+          status: 503
+        });
+      })
+    );
+    return;
+  }
+
+  // Static pages/assets: Stale-While-Revalidate
+  event.respondWith(
+    caches.open(CACHE_NAME).then((cache) =>
+      cache.match(event.request).then((cached) => {
+        const fetchPromise = fetch(event.request).then((response) => {
+          if (response && response.status === 200) {
+            cache.put(event.request, response.clone());
+          }
+          return response;
+        }).catch(() => cached);
+        return cached || fetchPromise;
+      })
+    )
+  );
+});
+
+// Push notification handler
 self.addEventListener('push', (event) => {
   let data = { title: '🧠 Synapse Chat', body: 'New message' };
   try {
@@ -21,6 +100,7 @@ self.addEventListener('push', (event) => {
   );
 });
 
+// Notification click handler
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const url = event.notification.data?.url || '/chat';

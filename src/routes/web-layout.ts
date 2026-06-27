@@ -302,11 +302,11 @@ export function buildPage(opts: PageOptions): string {
     border-radius: 4px;
     font-size: 12px;
     font-weight: 600;
-    margin-left: 6px;
+    margin-inline-start: 6px;
   }
   .tv-note {
     background: rgba(124, 156, 255, 0.08);
-    border-left: 3px solid var(--acc);
+    border-inline-start: 3px solid var(--acc);
     border-radius: 0 var(--radius) var(--radius) 0;
     padding: 14px 18px;
     margin: 16px 0 24px;

@@ -5,7 +5,7 @@
  */
 import type { FastifyInstance } from 'fastify';
 import { isSmtpConfigured } from '../lib/smtp.js';
-import { detectLang } from '../lib/i18n.js';
+import { detectLang, isRTL } from '../lib/i18n.js';
 
 /** Minimal auth-page translations (subset of full i18n — onboarding-critical strings only). */
 const AUTH_T: Record<string, Record<string, string>> = {
@@ -328,7 +328,7 @@ export default async function (app: FastifyInstance) {
                      : (req.query as any).tab === 'forgot' ? 'forgot'
                      : 'login';
     const html = `<!doctype html>
-<html lang="${lang}">
+<html lang="${lang}"${isRTL ? ' dir="rtl"' : ''}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -350,7 +350,7 @@ export default async function (app: FastifyInstance) {
   .form-group { margin-bottom: 16px; }
   .form-group label { display: block; color: #8b94a3; font-size: 0.85em; margin-bottom: 6px; }
   .form-group input { width: 100%; background: #0a0c10; color: #e6e9ef; border: 1px solid #232834; padding: 12px 16px; border-radius: 10px; font: inherit; }
-  .form-group input:focus { outline: none; border-color: #7c9cff; }
+  .form-group input:focus { outline: none; border-color: #7c9cff; box-shadow: 0 0 0 2px rgba(124,156,255,0.5); }
   .btn-primary { width: 100%; background: #7c9cff; color: #0a0c10; border: none; padding: 12px; border-radius: 10px; font-weight: 700; font-size: 1em; cursor: pointer; margin-top: 8px; }
   .btn-primary:hover { background: #6b8aef; }
   .switch-text { text-align: center; margin-top: 20px; color: #8b94a3; font-size: 0.9em; }
@@ -366,6 +366,12 @@ export default async function (app: FastifyInstance) {
   .tab { flex: 1; text-align: center; padding: 10px; color: #8b94a3; cursor: pointer; font-size: 0.9em; border-bottom: 2px solid transparent; min-height: 44px; display: flex; align-items: center; justify-content: center; }
   .tab.active { color: #7c9cff; border-bottom-color: #7c9cff; }
   .tab:focus-visible { outline: 2px solid #7c9cff; outline-offset: -2px; border-radius: 4px; }
+  @media (max-width: 480px) {
+    .modal { padding: 24px 20px; margin: 12px; }
+    .modal h1 { font-size: 1.5em; }
+    .modal .subtitle { font-size: 0.85em; margin-bottom: 20px; }
+    .tab { font-size: 0.85em; padding: 8px 6px; }
+  }
 </style>
 </head>
 <body>
@@ -378,6 +384,7 @@ export default async function (app: FastifyInstance) {
   <div class="tab-row" role="tablist">
     <div class="tab${initialTab === 'login' ? ' active' : ''}" role="tab" aria-selected="${initialTab === 'login'}" aria-controls="login-section" tabindex="0" onclick="switchTab('login')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();switchTab('login')}">${at(lang, 'tab_login')}</div>
     <div class="tab${initialTab === 'register' ? ' active' : ''}" role="tab" aria-selected="${initialTab === 'register'}" aria-controls="register-section" tabindex="0" onclick="switchTab('register')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();switchTab('register')}">${at(lang, 'tab_register')}</div>
+    <div class="tab${initialTab === 'forgot' ? ' active' : ''}" role="tab" aria-selected="${initialTab === 'forgot'}" aria-controls="forgot-section" tabindex="0" onclick="switchTab('forgot')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();switchTab('forgot')}">${at(lang, 'tab_forgot')}</div>
   </div>
 
   <div id="error-msg" class="error-msg" role="alert" aria-live="assertive"></div>
@@ -388,15 +395,14 @@ export default async function (app: FastifyInstance) {
     <form id="login-form" onsubmit="return doLogin(event)">
       <div class="form-group">
         <label for="login-email">${at(lang, 'lbl_email')}</label>
-        <input type="email" id="login-email" name="email" required autocomplete="email">
+        <input type="email" id="login-email" name="email" required autocomplete="email" aria-describedby="error-msg success-msg">
       </div>
       <div class="form-group">
         <label for="login-password">${at(lang, 'lbl_password')}</label>
-        <input type="password" id="login-password" name="password" required autocomplete="current-password">
+        <input type="password" id="login-password" name="password" required autocomplete="current-password" aria-describedby="error-msg success-msg">
       </div>
       <button type="submit" class="btn-primary">${at(lang, 'btn_login')}</button>
     </form>
-    <p class="switch-text"><a href="#" onclick="switchTab('forgot'); return false;">${at(lang, 'tab_forgot')}</a></p>
   </div>
 
   <!-- Register -->
@@ -404,7 +410,7 @@ export default async function (app: FastifyInstance) {
     <form id="register-form" onsubmit="return doRegister(event)">
       <div class="form-group">
         <label for="reg-email">${at(lang, 'lbl_email')}</label>
-        <input type="email" id="reg-email" name="email" required autocomplete="email">
+        <input type="email" id="reg-email" name="email" required autocomplete="email" aria-describedby="error-msg success-msg">
       </div>
       <div class="form-group">
         <label for="reg-display">${at(lang, 'lbl_display')}</label>
@@ -412,7 +418,7 @@ export default async function (app: FastifyInstance) {
       </div>
       <div class="form-group">
         <label for="reg-password">${at(lang, 'lbl_password_reg')}</label>
-        <input type="password" id="reg-password" name="password" required minlength="6" autocomplete="new-password">
+        <input type="password" id="reg-password" name="password" required minlength="6" autocomplete="new-password" aria-describedby="error-msg success-msg">
       </div>
       <button type="submit" class="btn-primary">${at(lang, 'btn_register')}</button>
     </form>
@@ -424,7 +430,7 @@ export default async function (app: FastifyInstance) {
     <form id="forgot-form" onsubmit="return doForgot(event)">
       <div class="form-group">
         <label for="forgot-email">${at(lang, 'lbl_email')}</label>
-        <input type="email" id="forgot-email" name="email" required autocomplete="email">
+        <input type="email" id="forgot-email" name="email" required autocomplete="email" aria-describedby="error-msg success-msg">
       </div>
       <button type="submit" class="btn-primary" ${!smtpOk ? 'disabled' : ''}>${at(lang, 'btn_forgot')}</button>
     </form>

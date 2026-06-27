@@ -3,7 +3,9 @@
   "short_name": "Synapse",
   "description": "AI Memory & Chat",
   "start_url": "/chat",
+  "scope": "/",
   "display": "standalone",
+  "orientation": "any",
   "background_color": "#0a0c10",
   "theme_color": "#0a0c10",
   "icons": [
@@ -14,10 +16,16 @@
       "purpose": "any"
     },
     {
+      "src": "/static/logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    },
+    {
       "src": "/static/apple-touch-icon.svg",
       "sizes": "180x180",
       "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "purpose": "any"
     }
   ]
 }
