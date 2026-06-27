@@ -185,7 +185,7 @@ await app.register(docsRoute);
 // Machine-readable list of ALL valid endpoints for LLMs that guess paths
 const VALID_ENDPOINTS = {
   service: 'Synapse Memory API',
-  version: '1.5.1',
+  version: '1.5.2',
   base_url: 'https://synapse.schaefer.zone',
   auth_method: 'Authorization: Bearer YOUR_MIND_KEY OR ?key=YOUR_MIND_KEY',
   warning: 'ONLY the endpoints listed below exist. All other paths return 404. Do NOT guess or invent paths.',
@@ -416,7 +416,7 @@ app.get('/openapi.json', async () => {
     openapi: '3.0.3',
     info: {
       title: 'Synapse Memory API',
-      version: '1.5.1',
+      version: '1.5.2',
       description: 'Persistent memory for AI agents. Never forget again. Provides memory storage, chat, scheduled tasks, variables, and more.',
       contact: { name: 'Synapse API Support' },
     },
