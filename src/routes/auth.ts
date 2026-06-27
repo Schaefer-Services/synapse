@@ -5,7 +5,8 @@
  */
 import type { FastifyInstance } from 'fastify';
 import { isSmtpConfigured } from '../lib/smtp.js';
-import { detectLang, isRTL } from '../lib/i18n.js';
+import { detectLang } from '../lib/i18n.js';
+import { isRTL } from './i18n/index.js';
 
 /** Minimal auth-page translations (subset of full i18n — onboarding-critical strings only). */
 const AUTH_T: Record<string, Record<string, string>> = {
@@ -330,7 +331,7 @@ export default async function (app: FastifyInstance) {
                      : (req.query as any).tab === 'forgot' ? 'forgot'
                      : 'login';
     const html = `<!doctype html>
-<html lang="${lang}"${isRTL ? ' dir="rtl"' : ''}>
+<html lang="${lang}"${isRTL(lang) ? ' dir="rtl"' : ''}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">

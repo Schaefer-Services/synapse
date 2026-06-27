@@ -506,7 +506,7 @@ export default async function (app: FastifyInstance) {
   </select>
 </div>
 
-<label for="content"><span class="required">*</span> ${impT(lang, 'content_label', impT(lang, 'step2'))}</label>
+<label for="content"><span class="required">*</span> ${impT(lang, 'content_label')} ${impT(lang, 'step2')}</label>
 <textarea id="content" placeholder="${impT(lang, 'placeholder')}" required></textarea>
 
 <div class="row" style="margin-top:10px">

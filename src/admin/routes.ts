@@ -18,7 +18,8 @@ import {
   createCommand, listCommands,
 } from '../db/index.js';
 import { sendPasswordResetEmail, isSmtpConfigured } from '../lib/smtp.js';
-import { detectLang, isRTL, t, buildLangSelector, LANGUAGES } from '../lib/i18n.js';
+import { detectLang, t, buildLangSelector, LANGUAGES } from '../lib/i18n.js';
+import { isRTL } from '../routes/i18n/index.js';
 import { SESSION_TTL } from '../lib/config.js';
 
 const SESSION_COOKIE = 'memory_session';
@@ -1018,7 +1019,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
 
     // Clear session cookie and redirect to landing page
     reply.clearCookie(SESSION_COOKIE, { path: '/' });
-    return reply.type('text/html').send(`<!doctype html><html lang="${lang}"${isRTL ? ' dir="rtl"' : ''}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0a0c10"><meta http-equiv="refresh" content="3;url=/"></head><body style="background:#0a0c10;color:#e6e9ef;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh"><div style="text-align:center"><h1>✅ ${escapeHtml(t(lang, 'settings.deleted'))}</h1><p>Redirecting...</p></div></body></html>`);
+    return reply.type('text/html').send(`<!doctype html><html lang="${lang}"${isRTL(lang) ? ' dir="rtl"' : ''}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0a0c10"><meta http-equiv="refresh" content="3;url=/"></head><body style="background:#0a0c10;color:#e6e9ef;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh"><div style="text-align:center"><h1>✅ ${escapeHtml(t(lang, 'settings.deleted'))}</h1><p>Redirecting...</p></div></body></html>`);
   });
 
   // ===== Agent Task Management =====
