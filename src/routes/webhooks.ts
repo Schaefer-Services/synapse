@@ -401,7 +401,7 @@ export default async function webhookRoutes(app: FastifyInstance) {
 
     await pool.query(`UPDATE webhooks SET ${updates.join(', ')} WHERE id = $${nextParamIdx}`, values);
 
-    const { rows: updatedRows } = await pool.query('SELECT * FROM webhooks WHERE id = $1', [req.params.id]);
+    const { rows: updatedRows } = await pool.query('SELECT id, mind_id, url, events, enabled, created_at, updated_at FROM webhooks WHERE id = $1', [req.params.id]); // D3-3: exclude secret
     const updated = updatedRows[0] as any;
     updated.enabled = !!updated.enabled;
     return updated;

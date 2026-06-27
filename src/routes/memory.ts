@@ -632,8 +632,9 @@ export default async function (app: FastifyInstance) {
     let nextParamIdx = 2;
 
     if (query.tag) {
+      const safeTag = String(query.tag).replace(/%/g, '\\%').replace(/_/g, '\\_'); // D3-7: escape LIKE wildcards
       sql += ` AND tags LIKE $${nextParamIdx}`;
-      params.push(`%"${query.tag}"%`);
+      params.push(`%"${safeTag}"%`);
       nextParamIdx++;
     }
     if (query.category) {
@@ -864,6 +865,9 @@ export default async function (app: FastifyInstance) {
         });
       }
       mindId = query.mind_id;
+      // D3-2: Ownership check — JWT users can only access their own minds
+      const { rows: ownRows } = await pool.query('SELECT id FROM minds WHERE id = $1 AND user_id = $2', [mindId, result.userId]);
+      if (!ownRows[0]) return reply.code(403).send({ error: 'forbidden', message: 'This mind does not belong to your account.' });
     }
 
     const query = req.query as any;
@@ -1027,6 +1031,9 @@ export default async function (app: FastifyInstance) {
         });
       }
       mindId = query.mind_id;
+      // D3-1: Ownership check — JWT users can only access their own minds
+      const { rows: ownRows } = await pool.query('SELECT id FROM minds WHERE id = $1 AND user_id = $2', [mindId, result.userId]);
+      if (!ownRows[0]) return reply.code(403).send({ error: 'forbidden', message: 'This mind does not belong to your account.' });
     }
 
     const query = req.query as any;

@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — Cycle D (3rd pass) — Iteration 1 (Security Audit, 2026-06-27)
+
+**Fixed — `src/routes/memory.ts` (HIGH — 3 IDOR vulnerabilities, LOW — 1 LIKE injection):**
+- **D3-1**: `GET /memory/semantic-search` JWT auth with `?mind_id=` did not verify mind ownership. Any authenticated user could search any other user's mind's full memory content. Added ownership check (`minds.user_id = auth.userId`).
+- **D3-2**: `GET /memory/expiring` same IDOR pattern — returned up to 500 full memory rows for any mind_id. Added ownership check.
+- **D3-5**: `GET /memory/health` same IDOR pattern — leaked aggregate stats for any mind. Added ownership check.
+- **D3-7**: `GET /memory/bulk-delete` tag filter built LIKE pattern without escaping `%` and `_` wildcards. Tag value `%` would match all memories. Added `safeTag` escaping.
+
+**Fixed — `src/routes/webhooks.ts` (MEDIUM — webhook secret in PUT response):**
+- **D3-3**: `PUT /webhooks/:id` returned `SELECT *` including the `secret` column. Changed to select only safe columns (id, mind_id, url, events, enabled, created_at, updated_at), consistent with GET /webhooks.
+
+**Deferred:**
+- **D3-4**: Computer token in URL query parameter (logs, referer leakage) — requires deprecation notice + migration.
+- **D3-6**: Sharing ACL not enforced on JWT-authenticated data endpoints — requires architecture decision (UNION query vs middleware).
+- **D3-8**: Import 10MB body parsed without request-level size guard — requires Fastify per-route bodyLimit.
+
 ### Changed — Cycle C (3rd pass) — Iteration 1 (Mobile/PWA & Accessibility, 2026-06-27)
 
 **Fixed — `src/routes/web-layout.ts` (HIGH — 2 fixes):**
