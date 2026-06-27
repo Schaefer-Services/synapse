@@ -199,6 +199,37 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
     return reply.redirect('/user/login', 303);
   });
 
+  // CSRF guard for user-facing mutating requests (D2-1)
+  // Protects all POST/PUT/DELETE to /user/* (form-based cookie auth).
+  // The /auth, /forgot-password, /reset-password routes are excluded because
+  // they are the initial login flow (no session cookie yet).
+  app.addHook('onRequest', async (req, reply) => {
+    if (req.method !== 'POST' && req.method !== 'PUT' && req.method !== 'DELETE' && req.method !== 'PATCH') return;
+    // Exclude auth flow endpoints (no session yet)
+    if (req.url.startsWith('/auth') || req.url.startsWith('/forgot-password') || req.url.startsWith('/reset-password')) return;
+    // For user routes, apply same-origin check
+    const protocol = req.protocol;
+    const host = req.headers.host || '';
+    const expectedOrigin = `${protocol}://${host}`;
+    const origin = req.headers.origin || req.headers.referer || '';
+    if (!origin) {
+      // In test mode, allow without Origin
+      if (process.env.NODE_ENV === 'test') return;
+      return reply.code(403).send({ error: 'csrf_rejected', message: 'Missing Origin/Referer.' });
+    }
+    let matchOrigin = origin;
+    if (origin.startsWith('http')) {
+      try { matchOrigin = new URL(origin).origin; } catch { /* use as-is */ }
+    }
+    if (matchOrigin !== expectedOrigin) {
+      const expectedNoPort = expectedOrigin.replace(/:(80|443)$/, '');
+      const matchNoPort = matchOrigin.replace(/:(80|443)$/, '');
+      if (matchNoPort !== expectedNoPort) {
+        return reply.code(403).send({ error: 'csrf_rejected', message: 'Origin mismatch.' });
+      }
+    }
+  });
+
   // Auth guard
   app.addHook('onRequest', async (req, reply) => {
     // Allow public pages

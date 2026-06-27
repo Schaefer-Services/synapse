@@ -309,7 +309,7 @@ export default async function adminMindsRoutes(app: FastifyInstance) {
       <div class="card" style="margin-bottom:16px">
         <table>
           <tr><th style="width:140px">Mind ID</th><td><code>${escapeHtml(mind.id)}</code></td></tr>
-          <tr><th>Mind Key</th><td><code>${maskKey(mind.mind_key)}</code> <span class="muted" style="font-size:0.8em">(masked — <a href="#" onclick="navigator.clipboard.writeText('${escapeHtml(mind.mind_key)}');this.textContent='Copied!';setTimeout(()=>this.textContent='copy',1500);return false" style="min-height:44px;min-width:44px;display:inline-flex;align-items:center;padding:0 12px">copy</a>)</span></td></tr>
+          <tr><th>Mind Key</th><td><code>${maskKey(mind.mind_key)}</code> <span class="muted" style="font-size:0.8em">(masked — <button type="button" class="btn secondary" style="font-size:0.8em;padding:0 12px;min-height:44px;min-width:44px;display:inline-flex;align-items:center" onclick="fetch('/admin/panel/minds/${encodeURIComponent(mind.id)}/reveal-key').then(r=>r.json()).then(d=>{navigator.clipboard.writeText(d.mind_key);this.textContent='Copied!';setTimeout(()=>this.textContent='copy',1500)}).catch(()=>{this.textContent='Error';setTimeout(()=>this.textContent='copy',1500)})">copy</button>)</span></td></tr>
           <tr><th>Owner</th><td>${escapeHtml(owner?.email || mind.user_id)}${owner?.display_name ? ` (${escapeHtml(owner.display_name)})` : ''}${owner ? ` <a class="btn secondary" href="/admin/panel/impersonate/${encodeURIComponent(owner.id)}" style="font-size:0.8em;margin-inline-start:8px">🕵️ Impersonate</a>` : ''}</td></tr>
           <tr><th>Description</th><td>${escapeHtml(mind.description || '—')}</td></tr>
           <tr><th>Created</th><td>${formatDate(mind.created_at)}</td></tr>
@@ -397,6 +397,18 @@ export default async function adminMindsRoutes(app: FastifyInstance) {
       `admin_flash=${encodeURIComponent('✅ Mind updated successfully.')}; Path=/admin/panel; Max-Age=10; SameSite=Lax`,
     ]);
     return reply.redirect(`/admin/panel/minds/${encodeURIComponent(mindId)}`, 303);
+  });
+
+  // ===================================================================
+  // GET /admin/panel/minds/:id/reveal-key — Return full mind key (D2-4)
+  // ===================================================================
+  // Returns the full mind key as JSON so the admin copy button can
+  // fetch it on demand, rather than embedding it in the HTML/DOM.
+  app.get<{ Params: { id: string } }>('/admin/panel/minds/:id/reveal-key', async (req, reply) => {
+    if (!(await requireAdmin(req, reply))) return;
+    const mind = await getMindById(req.params.id);
+    if (!mind) return reply.code(404).send({ error: 'not_found' });
+    return { mind_key: mind.mind_key };
   });
 
   // ===================================================================

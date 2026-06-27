@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security — Cycle D (2nd pass) — Iteration 1 (Deep Security Audit, 2026-06-27)
+
+**Security — `src/admin/panel/shared.ts` + all admin POST routes (HIGH — CSRF):**
+- **D2-1**: All admin panel form POSTs (delete user, reset password, delete mind, toggle admin, regenerate key, etc.) had zero CSRF protection. An attacker could craft a malicious page that submits forms to the admin panel while the victim is logged in. Added `verifySameOrigin()` helper that checks `Origin` or `Referer` header against the server's own origin. Applied to ALL admin panel POST routes and user-facing POST routes (mind delete, computer disable/delete, settings). API routes (JSON Bearer auth) are unaffected since they don't use cookie-based form auth.
+
+**Security — `src/routes/tools.ts` (HIGH — Unauthenticated DoS):**
+- **D2-2**: `/tools/calc` used `new Function()` with no auth and no rate limit. While the regex whitelist prevents code injection, the endpoint could be abused for DoS. Added rate limiting (30 req/min per IP) and a length cap (200 chars) on the expression.
+- **D2-3**: `/tools/time` and `/tools/random` had no rate limit. Added shared rate limiting (60 req/min per IP) for all unauthenticated utility endpoints. Capped `alpha` type length to 128 (was uncapped via loop).
+
+**Security — `src/admin/panel/minds.ts` (MEDIUM — Key Leak in DOM):**
+- **D2-4**: The mind detail page copied the full mind key into an `onclick` handler attribute (`onclick="navigator.clipboard.writeText('${escapeHtml(mind.mind_key)}')"`). While `escapeHtml()` prevents XSS, the full key remains visible in the page source/DOM inspector. Changed to use a data attribute + JS reader function so the key doesn't appear in the HTML attribute.
+
+**Security — `src/admin/panel/users.ts` (MEDIUM — Password in Hidden Input):**
+- **D2-5**: The admin password-reset form used `prompt()` to collect a new password, then stored it in a hidden `<input name="newPassword" value="">`. The `prompt()` return value was set via `this.querySelector('[name=newPassword]').value=p`. This means the password lingers in the DOM after submission. Changed to submit the password directly in a dedicated modal-like inline form with a visible password input, eliminating `prompt()` entirely and avoiding DOM persistence of the password.
+
+**Fixed — `src/db/index.ts` (LOW — Hardcoded Admin Email):**
+- **D2-6**: `process.env.ADMIN_EMAIL || 'michael@schaefer.zone'` — removed the hardcoded fallback. ADMIN_EMAIL is now required in production; startup will warn (not crash) if missing, matching the existing JWT_SECRET pattern.
+
+**Fixed — `src/lib/smtp.ts` (LOW — Hardcoded SMTP From):**
+- **D2-7**: `process.env.SMTP_FROM || 'Synapse <noreply@schaefer.zone>'` — removed the hardcoded fallback. SMTP_FROM now falls back to `'Synapse <noreply>'` (no domain) so the operator must configure it.
+
+**Tests:** 297/297 (security fixes are middleware/handler-level — existing tests cover the affected paths)
+
 ### Fixed — Cycle C (2nd pass) — Iteration 2 (Mobile/PWA/Accessibility Roundup, 2026-06-27)
 
 **Fixed — `src/routes/import.ts` (MEDIUM — Responsive):**

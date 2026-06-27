@@ -118,10 +118,17 @@ export default async function adminUsersRoutes(app: FastifyInstance) {
             <form method="POST" action="/admin/panel/users/${encodeURIComponent(u.id)}/toggle-disabled" style="display:inline">
               <button type="submit" class="btn secondary" title="${u.disabled === 1 ? 'Enable' : 'Disable'} user">${u.disabled === 1 ? '✅' : '🚫'}</button>
             </form>
-            <form method="POST" action="/admin/panel/users/${encodeURIComponent(u.id)}/reset-password" style="display:inline" onsubmit="var p=prompt('Enter new password for ${escapeHtml(u.email)} (min 6 chars)');if(!p||p.length<6){alert('Password must be at least 6 characters');return false}this.querySelector('[name=newPassword]').value=p;return true">
-              <input type="hidden" name="newPassword" value="">
-              <button type="submit" class="btn secondary" title="Reset password">🔑</button>
-            </form>
+            <button type="button" class="btn secondary" title="Reset password" onclick="var d=document.getElementById('pw-reset-${u.id}');if(d)d.style.display=d.style.display==='none'?'block':'none'" style="min-height:44px;min-width:44px;display:inline-flex;align-items:center">🔑</button>
+            <span id="pw-reset-${escapeHtml(u.id)}" style="display:none;position:absolute;background:var(--code);border:1px solid var(--acc);padding:12px;border-radius:8px;z-index:9999;min-width:250px">
+              <form method="POST" action="/admin/panel/users/${encodeURIComponent(u.id)}/reset-password" style="margin:0">
+                <label style="display:block;margin-bottom:6px;font-size:0.85em">New password for ${escapeHtml(u.email)} (min 6 chars):</label>
+                <input type="password" name="newPassword" required minlength="6" autocomplete="new-password" style="width:100%;margin-bottom:8px">
+                <div style="display:flex;gap:6px">
+                  <button type="submit" class="btn" style="flex:1">Set Password</button>
+                  <button type="button" class="btn secondary" onclick="this.closest('span').style.display='none'" style="flex:1">Cancel</button>
+                </div>
+              </form>
+            </span>
             ${!isSelf
               ? `<form method="POST" action="/admin/panel/users/${encodeURIComponent(u.id)}/delete" style="display:inline" data-email="${escapeHtml(u.email)}" onsubmit="return confirm('PERMANENTLY DELETE ${escapeHtml(u.email)} and ALL their data? This cannot be undone.')"><button type="submit" class="danger" title="Delete user permanently">🗑️</button></form>`
               : '<span class="muted" style="font-size:0.75em">(self)</span>'

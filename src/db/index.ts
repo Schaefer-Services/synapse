@@ -94,17 +94,19 @@ try {
 // the operator if their admin flag was somehow cleared.
 // Configurable via ADMIN_EMAIL env var; defaults to the project owner.
 {
-  const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'michael@schaefer.zone';
-  try {
-    const { rows } = await pool.query('SELECT id, is_admin FROM users WHERE email = $1', [ADMIN_EMAIL]);
-    if (rows.length > 0 && rows[0].is_admin !== 1) {
-      await pool.query('UPDATE users SET is_admin = 1 WHERE id = $1', [rows[0].id]);
-      console.log(`[migration] Promoted ${ADMIN_EMAIL} to admin (is_admin=1)`);
+  const ADMIN_EMAIL = process.env.ADMIN_EMAIL;
+  if (!ADMIN_EMAIL) {
+    console.warn('[migration] ADMIN_EMAIL env var not set — admin bootstrap skipped. Set it to auto-promote the operator.');
+  } else {
+    try {
+      const { rows } = await pool.query('SELECT id, is_admin FROM users WHERE email = $1', [ADMIN_EMAIL]);
+      if (rows.length > 0 && rows[0].is_admin !== 1) {
+        await pool.query('UPDATE users SET is_admin = 1 WHERE id = $1', [rows[0].id]);
+        console.log(`[migration] Promoted ${ADMIN_EMAIL} to admin (is_admin=1)`);
+      }
+    } catch (e) {
+      console.error('[migration] Failed to bootstrap admin user:', e);
     }
-  } catch (e) {
-    // Don't crash startup if the users table somehow isn't there yet — the
-    // schema exec above should have created it, but we log just in case.
-    console.error('[migration] Failed to bootstrap admin user:', e);
   }
 }
 

@@ -3,8 +3,9 @@
  *
  * This file serves as the single entry point for the admin panel. It:
  *   1. Registers an onRequest auth hook (JWT + disabled-user check)
- *   2. Registers the dashboard with impersonation
- *   3. Delegates to sub-modules for users, minds, memories, computers,
+ *   2. Registers a CSRF guard on all mutating requests (POST/PUT/DELETE)
+ *   3. Registers the dashboard with impersonation
+ *   4. Delegates to sub-modules for users, minds, memories, computers,
  *      audit/cron/webhooks, tasks/scripts, and import/export
  *
  * All routes are under `/admin/panel/*`.
@@ -20,6 +21,7 @@ import {
   verifyToken, isAdmin, isUserDisabled, createToken,
 } from '../db/index.js';
 import { SESSION_TTL } from '../lib/config.js';
+import { verifySameOrigin } from './panel/shared.js';
 
 import adminDashboardRoutes from './panel/dashboard.js';
 import adminUsersRoutes from './panel/users.js';
@@ -50,6 +52,19 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
       return reply.redirect('/auth?tab=login&error=disabled', 303);
     }
     (req as any).userId = payload.userId;
+  });
+
+  // ===================================================================
+  // CSRF guard for mutating requests (D2-1)
+  // ===================================================================
+  // All POST/PUT/DELETE/PATCH requests to the admin panel must originate
+  // from the same site. This prevents CSRF attacks where a malicious page
+  // submits forms to the admin panel while the victim is logged in.
+  // GET requests are unaffected (they are idempotent and don't modify state).
+  app.addHook('onRequest', async (req, reply) => {
+    if (req.method === 'POST' || req.method === 'PUT' || req.method === 'DELETE' || req.method === 'PATCH') {
+      if (!verifySameOrigin(req, reply)) return;
+    }
   });
 
   // ===================================================================

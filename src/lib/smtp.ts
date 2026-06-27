@@ -44,7 +44,7 @@ export async function sendPasswordResetEmail(toEmail: string, resetLink: string,
     const htmlWithFallback = htmlBody + `<p style="font-size:0.85em;color:#888">or copy: ${resetLink}</p><hr><p style="color:#888;font-size:0.85em">— Synapse Memory API</p>`;
 
     await tr.sendMail({
-      from: process.env.SMTP_FROM || 'Synapse <noreply@schaefer.zone>',
+      from: process.env.SMTP_FROM || 'Synapse <noreply>',
       to: toEmail,
       subject,
       text: textBody,

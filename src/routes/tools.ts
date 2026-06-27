@@ -495,9 +495,38 @@ export default async function (app: FastifyInstance) {
 
   // ===== Utility Tools (no auth required) =====
 
+  // Rate limiter for unauthenticated utility endpoints (D2-2, D2-3)
+  const utilRateLimit = new Map<string, { count: number; resetAt: number }>();
+  const UTIL_RATE_LIMIT = 60;       // max requests per window per IP
+  const UTIL_RATE_WINDOW = 60_000;   // 1 minute window
+  const CALC_RATE_LIMIT = 30;        // stricter for calc (new Function)
+  setInterval(() => {
+    const now = Date.now();
+    for (const [key, entry] of utilRateLimit) {
+      if (now >= entry.resetAt) utilRateLimit.delete(key);
+    }
+  }, 300_000).unref();
+
+  function checkUtilRateLimit(ip: string, limit: number = UTIL_RATE_LIMIT): boolean {
+    if (process.env.NODE_ENV === 'test') return true;
+    const now = Date.now();
+    const entry = utilRateLimit.get(ip);
+    if (!entry || now > entry.resetAt) {
+      utilRateLimit.set(ip, { count: 1, resetAt: now + UTIL_RATE_WINDOW });
+      return true;
+    }
+    entry.count++;
+    return entry.count <= limit;
+  }
+
   // GET /tools/time – Current server time, timezone, UTC offset
   // No auth required — this is a utility endpoint
   app.get('/tools/time', async (req, reply) => {
+    const ip = req.ip || 'unknown';
+    if (!checkUtilRateLimit(ip)) {
+      reply.header('Retry-After', '60');
+      return reply.code(429).send({ error: 'rate_limited' });
+    }
     const now = new Date();
     return {
       iso: now.toISOString(),
@@ -512,10 +541,19 @@ export default async function (app: FastifyInstance) {
   });
 
   // GET /tools/calc?expr=(10+5)*3 — Safe calculator
-  // No auth required
+  // No auth required (D2-2: rate-limited, expression length-capped)
   app.get('/tools/calc', async (req, reply) => {
+    const ip = req.ip || 'unknown';
+    if (!checkUtilRateLimit(ip, CALC_RATE_LIMIT)) {
+      reply.header('Retry-After', '60');
+      return reply.code(429).send({ error: 'rate_limited' });
+    }
     const expr = (req.query as any)?.expr;
     if (!expr) return reply.code(400).send({ error: 'missing_expr', message: 'Use ?expr=(10+5)*3' });
+    // D2-2: Cap expression length to prevent abuse
+    if (expr.length > 200) {
+      return reply.code(400).send({ error: 'expr_too_long', message: 'Expression must be at most 200 characters.' });
+    }
 
     // Only allow safe math characters: digits, +, -, *, /, (, ), ., %, space
     if (!/^[\d+\-*/().%\s]+$/.test(expr)) {
@@ -535,9 +573,14 @@ export default async function (app: FastifyInstance) {
   });
 
   // GET /tools/random — Generate random values
-  // No auth required
+  // No auth required (D2-3: rate-limited)
   // ?type=uuid (default) | ?type=int&min=1&max=100 | ?type=float&min=0&max=1 | ?type=hex&length=16 | ?type=alpha&length=8
   app.get('/tools/random', async (req, reply) => {
+    const ip = req.ip || 'unknown';
+    if (!checkUtilRateLimit(ip)) {
+      reply.header('Retry-After', '60');
+      return reply.code(429).send({ error: 'rate_limited' });
+    }
     const query = req.query as any;
     const type = query?.type || 'uuid';
 
