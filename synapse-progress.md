@@ -245,8 +245,86 @@ Create Mind → Mind Key Page (`/minds/:id/key`) → Store Memory → Recall + S
 
 ---
 
+### Zyklus E (2nd pass) — Performance & Architektur  ✅ ABGESCHLOSSEN
+- **Datum**: 2026-06-27 (Cron, 3 Iterationen)
+- **Commits**: `7fd725b`, `abd07ce`, `c7f19f5` auf `main`
+
+---
+
+### Zyklus F (2nd pass) — Tests & Edge-Cases  ✅ ABGESCHLOSSEN
+- **Datum**: 2026-06-27 (Cron, 2 Iterationen)
+- **Commits**: `04f1da0`, `ddea28f` auf `main`
+
+---
+
+### Zyklus G (2nd pass) — Dokumentation & API-Konsistenz  ✅ ABGESCHLOSSEN
+- **Datum**: 2026-06-27 (Cron, 1 Iteration)
+- **Commit**: `69ffcec` auf `main`
+
+---
+
+### Zyklus A (3rd pass) — User-Journey: Onboarding  ✅ ABGESCHLOSSEN
+- **Datum**: 2026-06-27 (Cron, 1 Iteration)
+- **Commit**: `834e9e1` auf `main`
+
+---
+
+### Zyklus B (3rd pass) — User-Journey: Power-User  ✅ ABGESCHLOSSEN
+- **Datum**: 2026-06-27 (Cron, 1 Iteration)
+- **Commit**: `0b77321` auf `main`
+
+---
+
+### Zyklus C (3rd pass) — Mobile/PWA & Accessibility  ✅ ABGESCHLOSSEN
+- **Datum**: 2026-06-27 (Cron, 1 Iteration)
+- **Commit**: `1f5ea7c` auf `main`
+
+---
+
+### Zyklus D (3rd pass) — Sicherheits-Audit  ✅ ABGESCHLOSSEN
+- **Datum**: 2026-06-27 (Cron, 1 Iteration)
+- **Commit**: `895798a` auf `main`
+
+---
+
+### Zyklus E (3rd pass) — Performance & Architektur  ✅ ABGESCHLOSSEN
+- **Datum**: 2026-06-27 (Cron, 1 Iteration)
+- **Commit**: `63e1521` auf `main`
+
+---
+
+### Zyklus F (3rd pass) — Tests & Edge-Cases  ✅ ABGESCHLOSSEN
+- **Datum**: 2026-06-27 (Cron, 1 Iteration)
+- **Commit**: `f956b63` auf `main`
+
+---
+
+### Zyklus G (3rd pass) — Dokumentation & API-Konsistenz  🔧 ITERATION 1 ABGESCHLOSSEN
+- **Datum**: 2026-06-27 (Cron #234617, fortgesetzt)
+- **Commit**: `ff89a54` auf `main`
+- **Tests**: TypeScript kompiliert (PG nicht lokal verfügbar)
+
+#### Iteration 1 — Deep Consistency Audit (7 Fixes, 4 Dateien)
+
+| # | Schwere | Issue | Fix |
+|---|---------|-------|-----|
+| G3-1 | 🟡 MEDIUM | README verweist auf nicht-existierenden `/verify` Pfad | → `/user/verify` |
+| G3-2 | 🟡 MEDIUM | Help HTML Cron-Beispiel `interval_sec` (existiert nicht) | → `schedule` |
+| G3-3 | 🟡 MEDIUM | Help (HTML+text+JSON): Computer-Result `{output, exit_code?, error?}` | → `{ok: boolean, ...}` |
+| G3-4 | 🟡 MEDIUM | OpenAPI `ComputerCommandResult` `required:['output']` | → `required:['ok']` + `additionalProperties` |
+| G3-5 | 🟢 LOW | OpenAPI `Memory.confidence` irreführend `default:1.0` | Source-abhängige Defaults dokumentiert |
+| G3-6 | 🟢 LOW | README fehlt `POST /logout` | Hinzugefügt |
+| G3-7 | 🟢 LOW | Help fehlt `/status` (307→/health) | In HTML+text+JSON hinzugefügt |
+
+#### Betroffene Dateien
+- `README.md` — `/verify`→`/user/verify`, `POST /logout` hinzugefügt
+- `src/routes/help.ts` — Cron-Beispiel, Computer-Result, `/status` in allen 3 Formaten
+- `src/server.ts` — OpenAPI Computer-Register-Schema, ComputerCommandResult, Memory.confidence
+
+---
+
 ## Nächster Zyklus
-- **Zyklus E (2nd pass) — Performance & Architektur**
+- **Zyklus A (4th pass) — User-Journey: Onboarding**
 
 ## Offene Arbeit / Resume-Stack
 Keine — alle Tasks abgeschlossen.
