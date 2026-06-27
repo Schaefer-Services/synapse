@@ -331,6 +331,25 @@ describe('Security: Referer-based Open Redirect Fix (M-13)', async () => {
   });
 });
 
+describe('Security: IDOR on /memory/health with JWT auth (D3-5 regression)', async () => {
+  let app: FastifyInstance;
+  beforeAll(async () => { app = await buildApp(); });
+
+  it('/memory/health ownership check exists in source code', async () => {
+    const fs = await import('node:fs');
+    const source = fs.readFileSync('src/routes/memory.ts', 'utf-8');
+    // D3-5: After JWT mind_id extraction, there MUST be an ownership check
+    // Find the /memory/health handler block
+    const healthIdx = source.indexOf("'/memory/health'");
+    expect(healthIdx).toBeGreaterThan(-1);
+    // Within 1000 chars after handler start, there must be an ownership check
+    const snippet = source.slice(healthIdx, healthIdx + 1200);
+    // The ownership check pattern used by D3-1, D3-2, D3-5
+    expect(snippet).toContain("D3-5");
+    expect(snippet).toContain('SELECT id FROM minds WHERE id = $1 AND user_id = $2');
+  });
+});
+
 describe('Security: Impersonation Cookie Secure Flag (L-7)', async () => {
   it('impersonation cookies include secure flag (conditional on NODE_ENV)', async () => {
     const fs = await import('node:fs');

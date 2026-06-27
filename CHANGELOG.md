@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — CHANGELOG Audit — D3-5 IDOR Regression (2026-06-27)
+
+**Fixed — `src/routes/memory.ts` (HIGH — IDOR on /memory/health was not actually fixed):**
+- **D3-5 (regression)**: The Cycle D(3rd pass) CHANGELOG entry documented an ownership check on `GET /memory/health`, but the code change was never applied. Any JWT-authenticated user could query `?mind_id=<any-uuid>` and retrieve the full health score (total/verified/unverified/contradictions/avg_confidence/oldest/expired) of any mind on the system. Added the ownership check (`minds.user_id = auth.userId`) matching the D3-1/D3-2 pattern.
+
+**Tests — `tests/security.test.ts` (1 new test):**
+- Source-code regression test: verifies the D3-5 ownership check pattern exists in memory.ts.
+
 ### Performance — Cycle E (3rd pass) — Iteration 1 (Performance & Architecture, 2026-06-27)
 
 **Performance — `src/db/schema-postgres.sql` (HIGH — missing GIN index on JSONB tags):**

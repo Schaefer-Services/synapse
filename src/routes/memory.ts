@@ -769,6 +769,9 @@ export default async function (app: FastifyInstance) {
         });
       }
       mindId = query.mind_id;
+      // D3-5: Ownership check — JWT users can only access their own minds' health
+      const { rows: ownRows } = await pool.query('SELECT id FROM minds WHERE id = $1 AND user_id = $2', [mindId, result.userId]);
+      if (!ownRows[0]) return reply.code(403).send({ error: 'forbidden', message: 'This mind does not belong to your account.' });
     }
 
     const now = Math.floor(Date.now() / 1000);
