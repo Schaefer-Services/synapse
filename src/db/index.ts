@@ -343,7 +343,7 @@ export async function createMind(userId: string, name: string, description?: str
 
 export async function listMinds(userId: string) {
   const { rows } = await pool.query(
-    'SELECT id, name, description, mind_key, created_at, last_access FROM minds WHERE user_id = $1 ORDER BY created_at DESC',
+    'SELECT id, name, description, mind_key, created_at, last_access FROM minds WHERE user_id = $1 ORDER BY created_at DESC LIMIT 500',
     [userId]
   );
   return rows;
@@ -829,7 +829,21 @@ export async function syncMemories(mindId: string, memories: any[]) {
 
 // === Recall as LLM-optimized prompt text ===
 export async function recallAsPrompt(mindId: string, mindName: string): Promise<string> {
-  const memories = await listMemories(mindId, { limit: 1000 });
+  // E2-iter3 M1: Only fetch the 6 columns used by the prompt builder,
+  // not the full memory row (which includes content up to 50KB, embedding
+  // BLOBs, etc.). For a mind with 1000 memories this can save megabytes
+  // of data transfer and serialization time.
+  const { rows: memories } = await pool.query(
+    `SELECT content, tags, priority, source, confidence, verified_at
+     FROM memories WHERE mind_id = $1
+     ORDER BY
+       CASE priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 WHEN 'low' THEN 3 ELSE 2 END,
+       updated_at DESC
+     LIMIT 1000`,
+    [mindId]
+  );
+  // Normalize tags (PG returns array or null)
+  for (const m of memories) { if (!m.tags) m.tags = []; }
   if (memories.length === 0) {
     return `🧠 YOUR MEMORY IS EMPTY\n\nYou have no stored memories yet.\nUse POST /memory to store what you learn.\nCategories: identity, preference, fact, project, skill, mistake, context, note\nPriorities: critical, high, normal, low\nSources: user, agent, tool, system (default: agent)\n`;
   }
@@ -1008,7 +1022,7 @@ export async function listAllUsers() {
     `SELECT u.id, u.email, u.display_name, u.created_at, u.is_admin, u.disabled,
       (SELECT COUNT(*) FROM minds WHERE user_id = u.id) as mind_count,
       (SELECT COUNT(*) FROM memories m JOIN minds mi ON m.mind_id = mi.id WHERE mi.user_id = u.id) as memory_count
-     FROM users u ORDER BY u.created_at ASC`
+     FROM users u ORDER BY u.created_at ASC LIMIT 1000`
   );
   return rows;
 }
@@ -1593,11 +1607,13 @@ function cosineSimilarity(a: Float32Array, b: Float32Array): number {
 /** List all minds across all users, joined with owner info and memory count. */
 export async function listAllMinds(): Promise<any[]> {
   const { rows } = await pool.query(`
-    SELECT m.*, u.email AS user_email, u.display_name AS user_display_name,
+    SELECT m.id, m.name, m.description, m.created_at, m.last_access, m.user_id,
+           u.email AS user_email, u.display_name AS user_display_name,
            (SELECT COUNT(*) FROM memories WHERE mind_id = m.id) AS memory_count
     FROM minds m
     JOIN users u ON m.user_id = u.id
     ORDER BY m.created_at DESC
+    LIMIT 1000
   `);
   return rows;
 }

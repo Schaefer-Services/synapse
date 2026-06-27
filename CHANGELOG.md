@@ -72,7 +72,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **Tests:** 297/297
 
-### Security — Cycle D (2nd pass) — Iteration 1 (Deep Security Audit, 2026-06-27)
+### Performance — Cycle E (2nd pass) — Iteration 3 (Final, 2026-06-27)
+
+**Performance — `src/db/index.ts` (MEDIUM — recallAsPrompt column pruning):**
+- **E2-iter3 M1**: `recallAsPrompt()` (called at the start of every LLM session via `GET /memory/recall`) used `listMemories(mindId, { limit: 1000 })` which fetches ALL columns including `content` (up to 50KB each). For 1000 memories this could be 50MB+ of text. Only 6 columns are actually used: `content`, `tags`, `priority`, `source`, `confidence`, `verified_at`. Replaced with a targeted `SELECT content, tags, priority, source, confidence, verified_at FROM memories ... LIMIT 1000` query that excludes `id`, `key`, `mind_id`, `created_at`, `updated_at`, `expires_at`, `embedding`, and all other columns.
+
+**Performance — `src/db/index.ts` (MEDIUM — Unbounded admin list functions):**
+- **E2-iter3 M4**: `listAllUsers()` returned all users with correlated subqueries (mind_count, memory_count) and no LIMIT. Added `LIMIT 1000`.
+- **E2-iter3 M5**: `listMinds()` returned all minds for a user with no LIMIT. Added `LIMIT 500`.
+- **E2-iter3 M6**: `listAllMinds()` used `SELECT m.*` (includes `mind_key` — a secret credential!) and had no LIMIT. Changed to explicit column list (excluding `mind_key`) and added `LIMIT 1000`.
+
+**Deferred items (M2/M3/M8/M11):**
+- M2/M3: `syncMemories()`/`importMind()`/`importIntoMind()` sequential N+1 inserts → batch upserts. Significant refactor, deferred.
+- M8: `listAllUsers().find()` → `getUserBannerInfo()` in 4 admin call sites. Minor, deferred.
+- M11: Export dashboard 10 sequential `countTable()` → single UNION ALL. Minor, deferred.
+
+**Tests:** 297/297
 
 **Security — `src/admin/panel/shared.ts` + all admin POST routes (HIGH — CSRF):**
 - **D2-1**: All admin panel form POSTs (delete user, reset password, delete mind, toggle admin, regenerate key, etc.) had zero CSRF protection. An attacker could craft a malicious page that submits forms to the admin panel while the victim is logged in. Added `verifySameOrigin()` helper that checks `Origin` or `Referer` header against the server's own origin. Applied to ALL admin panel POST routes and user-facing POST routes (mind delete, computer disable/delete, settings). API routes (JSON Bearer auth) are unaffected since they don't use cookie-based form auth.
