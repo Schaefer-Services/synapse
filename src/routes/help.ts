@@ -755,11 +755,7 @@ const HELP_JSON = {
       { method: 'GET', path: '/memory/audit?key=...', description: 'Audit log (GET alternative, Mind Key or JWT auth)' }
     ],
     chat: [
-<<<<<<< HEAD
-      { method: 'GET', path: '/chat/poll?since=ID', auth: 'Mind Key', description: 'Get unread messages (auto-marks as read)' },
-=======
       { method: 'GET', path: '/chat/poll?since=ID', auth: 'Mind Key', description: 'Get unread messages (?since=message_id, auto-marks read)' },
->>>>>>> bce8283 (fix(cycle-g3-iter1): 8 documentation consistency fixes — broken admin links, e.message leaks, i18n, /verify refs, chat param docs in all 3 help representations)
       { method: 'POST', path: '/chat/reply', auth: 'Mind Key', description: 'Reply to human' },
       { method: 'GET', path: '/chat/reply?key=...&content=...', auth: 'Mind Key', description: 'Reply to human (GET alternative)' },
       { method: 'POST', path: '/chat/reply-with-file', auth: 'Mind Key', description: 'Reply with file attachment (multipart)' },
