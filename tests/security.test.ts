@@ -281,9 +281,10 @@ describe('Security: Script Import URL SSRF Protection (H-7)', async () => {
     // E5-CB-5-6: SSRF protection consolidated into shared ssrf-guard module
     const source = fs.readFileSync('src/lib/ssrf-guard.ts', 'utf-8');
     expect(source).toContain('isPrivate');
-    expect(source).toContain('169.254.169.254');
+    expect(source).toContain('169.254.'); // full link-local range
     expect(source).toContain('100.64.0.0');
     expect(source).toContain('198.18.0.0');
+    expect(source).toContain('fc00::');
   });
 });
 
