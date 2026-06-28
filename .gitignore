@@ -15,3 +15,8 @@ CREDENTIALS.txt
 credentials.*
 .git
 postcss.config.cjs
+
+tool-results/
+screenshots/
+*.patch
+/tmp/
