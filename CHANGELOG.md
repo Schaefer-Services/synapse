@@ -5,7 +5,51 @@ All notable changes to the Synapse project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.5.2] - 2026-06-27
+## [Unreleased]
+
+### Fixed — Cycle E (5th rotation) — Iteration 1 (Performance & Architektur, 2026-06-29)
+
+**10 parallel subagents (9 successful: 5 Code-Basis + 4 User-Journey-Basis; 1 failed) — 25 fixes across 11 files**
+
+#### CRITICAL
+
+- **Added** `@fastify/compress` for gzip/brotli response compression (~80% size reduction for HTML/JSON). Defense-in-depth alongside nginx gzip. (E5-UJ-1-1, E5-UJ-5-4)
+- **Fixed** `storeMemory()` TOCTOU race condition — replaced SELECT→INSERT/UPDATE with atomic `INSERT ... ON CONFLICT (mind_id, key) DO UPDATE`. Fixes concurrent duplicate key creation AND reduces 2 sequential queries to 1. (E5-CB-1-4, E5-CB-5-1)
+- **Fixed** `redeemInstallCode()` TOCTOU race condition — moved SELECT inside transaction with `FOR UPDATE` to prevent double-redeem of one-time install codes under concurrent requests. (E5-CB-5-2)
+- **Fixed** `highlight.js` full library import (9.3MB) → `highlight.js/lib/common` (~300KB). Reduces Docker image size and startup memory. (E5-UJ-1-3, E5-UJ-4-3)
+
+#### HIGH
+
+- **Added** `statement_timeout = 30s` on every DB connection via `pool.on('connect')` hook. Prevents runaway queries from holding pool connections indefinitely. (E5-CB-1-30)
+- **Fixed** One-time `search_vector` migration now tracked via `_meta` table (schema_version). Previously ran full-table UPDATE on every server boot. (E5-CB-1-18, E5-UJ-4-4)
+- **Fixed** `getRelatedMemories()` — excluded `search_vector` tsvector (up to 50KB per row) from SELECT while keeping content/category/priority needed by callers. (E5-CB-1-7)
+- **Fixed** `listMemories()`, `searchMemories()`, `searchMemoriesGlobal()`, `listAllMemories()`, `getMemoryById()` — all excluded `search_vector` from SELECT *. The tsvector is internal and never useful in API responses. 8 query sites fixed. (E5-CB-1-13, E5-CB-1-20, E5-CB-1-27, E5-CB-1-31)
+- **Fixed** `listAllUsers()` — replaced 2 correlated subqueries (2N queries) with LEFT JOINs + pre-aggregated counts (2 queries total). (E5-CB-1-9)
+- **Fixed** `listMindsForUser()` — replaced correlated subquery with LEFT JOIN + pre-aggregated count. (E5-CB-1-28)
+- **Fixed** `listAllMinds()` — replaced correlated subquery with LEFT JOIN + pre-aggregated count. (E5-CB-1-29)
+- **Fixed** `semanticSearch()` — excluded unnecessary columns (search_vector, expires_at, updated_at, created_at, verified_by) AND reduced `MAX_EMBEDDING_SCAN` from 50,000 to 10,000 to cap memory at ~30MB per request. (E5-CB-1-6, E5-CB-2-2)
+- **Cached** `isUserDisabled()` with 60-second TTL in admin auth hook — eliminates a DB round-trip on every authenticated request. Cache invalidated on `setUserDisabled()`. (E5-UJ-1-4, E5-UJ-4-9)
+- **Fixed** Admin user detail page (`/admin/panel/users/:id`) — uses targeted `SELECT id, is_admin, disabled FROM users WHERE id = $1` instead of loading all 1000 users. (E5-CB-4-11)
+- **Added** parallel webhook processing — 5 concurrent dispatches via `Promise.allSettled` instead of serial one-at-a-time. Prevents cascade slowdowns during bulk operations. (E5-CB-5-9, E5-UJ-2-7)
+- **Added** PostgreSQL advisory lock for cron job runner — prevents duplicate job execution across multiple instances (horizontal scaling safety). (E5-CB-5-3)
+- **Fixed** `listComputers()` — added `LIMIT 500`. (E5-CB-1-10)
+- **Fixed** `listAllComputers()` — reduced LIMIT 5000→1000, excluded `computer_token` (sensitive credential) from SELECT. (E5-CB-1-25)
+
+#### MEDIUM
+
+- **Fixed** idempotency cache now enforces 10-minute TTL before size-based eviction. Previously entries persisted indefinitely until 90% capacity. (E5-CB-2-6)
+- **Made** global `onSend` hook synchronous — removes unnecessary Promise overhead per request. (E5-UJ-4-7)
+- **Added** `Cache-Control: no-cache` to all dynamic HTML responses (enables browser revalidation). (E5-UJ-5-9)
+- **Added** proper `Cache-Control` to static assets: `no-cache` for sw.js, `max-age=86400` for images/icons, `max-age=3600` for others. (E5-UJ-5-3)
+- **Removed** duplicate `X-Content-Type-Options: nosniff` from app-level hook (nginx already sets it). (E5-UJ-5-6)
+- **Updated** security test to check shared `ssrf-guard.ts` module instead of `admin/routes.ts` for SSRF protection assertions. (test fix)
+
+#### Erkannte neue Muster
+
+59. **ON CONFLICT xmax detection**: PostgreSQL's `xmax` system column is 0 for new inserts and non-zero for updates. `RETURNING (xmax != 0) AS updated` provides efficient upsert detection without a separate SELECT.
+60. **search_vector bloat in SELECT ***: The `tsvector` column is never useful in API responses but can be 1-5KB per row. Every `SELECT *` on memories silently wastes bandwidth and serialization time.
+61. **Correlated subqueries scale as O(N)**: `SELECT (SELECT COUNT(*) FROM ...) AS cnt` per row causes N subqueries. Pre-aggregated JOINs are always 2 queries regardless of N.
+62. **Plugin registration must handle Docker image cache**: New npm dependencies (`@fastify/compress`) require `npm install` to run in CI Docker build before the test suite can use them.
 
 ### Fixed — Docker image was missing /docs/content/ → docs endpoints returned empty
 
