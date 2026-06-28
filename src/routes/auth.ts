@@ -342,7 +342,7 @@ export default async function (app: FastifyInstance) {
     const smtpOk = isSmtpConfigured();
     const rawRedirect = String((req.query as any).redirect || '/user/dashboard');
     // Security: only allow relative paths starting with single / (not //)
-    const redirect = (rawRedirect.startsWith('/') && !rawRedirect.startsWith('//'))
+    const redirect = (rawRedirect.startsWith("/") && !rawRedirect.startsWith("//") && !rawRedirect.includes("\\") && !rawRedirect.match(/^[\\/]/))
       ? rawRedirect : '/user/dashboard';
     // A3-2: Detect disabled-user error from auth guard redirect
     const errorDisabled = (req.query as any).error === 'disabled';
@@ -381,7 +381,7 @@ export default async function (app: FastifyInstance) {
   .error-msg { background: rgba(248,113,113,0.1); border: 1px solid rgba(248,113,113,0.3); color: #f87171; padding: 10px 14px; border-radius: 8px; margin-bottom: 16px; font-size: 0.9em; display: none; }
   .success-msg { background: rgba(74,222,128,0.1); border: 1px solid rgba(74,222,128,0.3); color: #4ade80; padding: 10px 14px; border-radius: 8px; margin-bottom: 16px; font-size: 0.9em; display: none; }
   .back-link { text-align: center; margin-top: 16px; }
-  .back-link a { color: #8b94a3; text-decoration: none; font-size: 0.85em; }
+  .back-link a { color: #8b94a3; text-decoration: none; font-size: 0.85em; min-height: 44px; display: inline-flex; align-items: center; padding: 4px 8px; }
   .form-section { display: none; }
   .form-section.active { display: block; }
   .tab-row { display: flex; gap: 0; margin-bottom: 24px; border-bottom: 1px solid #232834; }

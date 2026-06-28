@@ -16,6 +16,9 @@ function buildLandingHtml(lang: string, dir: string): string {
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <title>🧠 LLM Memory API</title>
 <style>
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+  .sr-only:focus-visible { position: static; width: auto; height: auto; padding: 8px 16px; margin: 0; overflow: visible; clip: auto; background: #7c9cff; color: #0a0c10; z-index: 9999; }
+
   :root { --bg:#0a0c10; --fg:#e6e9ef; --muted:#8b94a3; --acc:#7c9cff; --acc2:#4ade80; --warn:#fbbf24; --err:#f87171; --code:#141923; }
   * { box-sizing: border-box; }
   body { background: var(--bg); color: var(--fg); font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; max-width: 900px; margin: 0 auto; padding: 40px 20px; }
@@ -44,7 +47,7 @@ function buildLandingHtml(lang: string, dir: string): string {
 </style>
 </head>
 <body>
-<a href="#main-content" class="sr-only" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0">Skip to main content</a>
+<a href="#main-content" class="sr-only">Skip to main content</a>
 <main id="main-content">
 
 <h1>🧠 LLM Memory API</h1>

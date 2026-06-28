@@ -14,6 +14,9 @@ function buildHelpHtml(lang: string, dir: string): string { return `<!doctype ht
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <title>🧠 Synapse API · Help</title>
 <style>
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+  .sr-only:focus-visible { position: static; width: auto; height: auto; padding: 8px 16px; margin: 0; overflow: visible; clip: auto; background: #7c9cff; color: #0a0c10; z-index: 9999; }
+
   :root { --bg:#0a0c10; --fg:#e6e9ef; --muted:#8b94a3; --acc:#7c9cff; --acc2:#4ade80; --warn:#fbbf24; --err:#f87171; --code:#141923; }
   * { box-sizing: border-box; }
   body { background: var(--bg); color: var(--fg); font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; max-width: 1100px; margin: 0 auto; padding: 40px 20px; }
@@ -23,6 +26,7 @@ function buildHelpHtml(lang: string, dir: string): string { return `<!doctype ht
   code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
   code { background: var(--code); padding: 2px 6px; border-radius: 4px; color: #d6deeb; font-size: 0.92em; }
   pre { background: var(--code); padding: 16px; border-radius: 8px; overflow-x: auto; border: 1px solid #232834; }
+  table { display: block; overflow-x: auto; max-width: 100%; -webkit-overflow-scrolling: touch; }
   pre code { background: transparent; padding: 0; }
   .warn { border-inline-start: 4px solid var(--warn); padding: 12px 16px; background: rgba(251,191,36,0.08); border-start-end-radius: 8px; border-end-end-radius: 8px; margin: 16px 0; }
   .ok { border-inline-start: 4px solid var(--acc2); padding: 12px 16px; background: rgba(74,222,128,0.08); border-start-end-radius: 8px; border-end-end-radius: 8px; margin: 16px 0; }
@@ -41,7 +45,7 @@ function buildHelpHtml(lang: string, dir: string): string { return `<!doctype ht
 </style>
 </head>
 <body>
-<a href="#main-content" class="sr-only" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0">Skip to main content</a>
+<a href="#main-content" class="sr-only">Skip to main content</a>
 <main id="main-content">
 
 <h1>🧠 Synapse Memory API · Help</h1>
@@ -433,6 +437,7 @@ The <code>?key=</code> parameter works on ALL endpoints. In <code>/memory/store<
 </html>`; }
 
 const HELP_TEXT = `# Synapse Memory API - Help
+Version: 1.5.2
 
 Persistent memory for AI agents. Never forget again.
 

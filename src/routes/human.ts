@@ -256,7 +256,7 @@ const TRANSLATIONS: Record<string, any> = {
     f_tags_t: 'Categorieën en Tags', f_tags_d: '8 categorieën, 4 prioriteitsniveaus, aangepaste tags.',
     f_chat_t: 'Asynchrone Chat', f_chat_d: 'Chat terwijl de AI werkt. Met browsermeldingen.',
     f_isolation_t: 'Multi-Mind Isolatie', f_isolation_d: 'Elk LLM heeft zijn eigen geïsoleerde mind.',
-    f_hosted_t: 'Self-Hosted', f_host_d: 'Docker container, deploy met één commando.',
+    f_hosted_t: 'Self-Hosted', f_hosted_d: 'Docker container, deploy met één commando.',
     nav_login: 'Inloggen', nav_register: 'Registreren',
     footer: 'Gemaakt voor Michael Schäfer door Super Z (Z.ai) · 2026',
     footer_tagline: '🧠 Synapse – Blijvend Geheugen voor AI Agenten',

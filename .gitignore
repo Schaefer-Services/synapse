@@ -21,3 +21,9 @@ screenshots/
 *.patch
 /tmp/
 synapse/
+a11y_audit.py
+a11y_*.py
+a11y_*.json
+verify_*.png
+*.png
+worklog.md

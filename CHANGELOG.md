@@ -28,6 +28,28 @@ This completes Phase 3 §7.2 (robots.txt + sitemap) and §9.2 (error handler wit
 
 ## [Unreleased]
 
+### Fixed — Cycle A (5th rotation) — Iteration 1 (User-Journey: Onboarding, 2026-06-28)
+
+**10 parallel subagents (5 Code-Basis + 5 User-Journey-Basis) — 13 fixes across 8 files**
+
+- **Fixed** 🔴 CRITICAL: Password-reset email link used `/reset-password` but actual route is `/user/reset-password` — password recovery was completely broken (A5-1)
+- **Fixed** 🔴 HIGH: Open-redirect bypass via backslash — `?redirect=/\evil.com` bypassed validator because browsers normalize `\` to `/`. Added backslash rejection to redirect validation in auth.ts and admin/routes.ts (A5-2)
+- **Fixed** 🔴 HIGH: `/user/minds` page rendered full `mind_key` in DOM — truncated to 20 chars + ellipsis, matching dashboard pattern (A5-3)
+- **Fixed** 🔴 HIGH: Chat send button permanently disabled after any HTTP error — `return;` in error branches exited before `sendBtn.disabled = false`. Moved to `finally` block (A5-4)
+- **Fixed** 🔴 HIGH: Three i18n keys in chat.ts didn't exist (`chat.err_send`, `chat.file_upload_label`, `chat.file_too_large`) — users saw raw key strings. Fixed to use existing keys `chat.send_error`, `chat.file_upload`, `chat.file_too_large` (A5-5)
+- **Fixed** 🔴 HIGH: Dutch translation typo `f_host_d` → `f_hosted_d` — "Self-Hosted" feature description was missing for Dutch visitors (A5-6)
+- **Fixed** 🔴 HIGH: OpenAPI spec missing `POST /cron/{id}/toggle` — added path entry with request body schema (A5-7)
+- **Fixed** 🔴 HIGH: Skip-to-content link invisible when focused (WCAG 2.4.7) — added `.sr-only:focus-visible` CSS override in admin/routes.ts, root.ts, help.ts, web-layout.ts (A5-8)
+- **Fixed** 🔴 HIGH: `/help` page 644px horizontal overflow on mobile (WCAG 1.4.10) — added `table { display: block; overflow-x: auto; }` CSS (A5-9)
+- **Fixed** 🟡 MEDIUM: Onboarding step strings had "1. " prefix but rendered in `<ol><li>` → "1. 1. Create a Mind". Removed numeric prefixes from all 20 languages (A5-10)
+- **Fixed** 🟡 MEDIUM: Settings page used wrong i18n key names (`settings.new_password` → `settings.new_password_min`, `settings.confirm_password` → `settings.confirm_password_new`) — users saw literal key strings (A5-11)
+- **Fixed** 🟡 MEDIUM: Mind creation form lacked server-side field-length validation — added 100/500 char limits + specific error codes (`name_required`, `name_too_long`, `description_too_long`) with i18n messages (A5-12)
+- **Fixed** 🟡 MEDIUM: `/help?format=text` missing version string — added `Version: 1.5.2` line (A5-13)
+- **Fixed** 🟡 MEDIUM: `/auth` mobile touch targets below 44px (WCAG 2.5.8) — added `min-height: 44px` to back-link anchors (A5-14)
+- **Fixed** 🟡 MEDIUM: `/dashboard` returned 404 — added 301 redirects for legacy paths (`/dashboard` → `/user/dashboard`, `/login` → `/auth?tab=login`, `/register` → `/auth?tab=register`) (A5-15)
+
+
+
 ### Fixed — Cycle G (4th pass) — Iteration 3 (Documentation & API Consistency, 2026-06-28)
 
 - **Fixed** `HELP_JSON.version` was `'1.4.0'` — 2 minor versions behind actual. LLMs consuming `/help?format=json` saw incorrect API version. Updated to `'1.5.2'` matching `VALID_ENDPOINTS` and `OpenAPI info.version` (G7-1)

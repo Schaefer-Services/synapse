@@ -150,6 +150,7 @@ export function shell(
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
   .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
   .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+  .sr-only:focus-visible, a.sr-only:focus-visible { position: static; width: auto; height: auto; padding: 8px 16px; margin: 0; overflow: visible; clip: auto; background: var(--acc); color: #0a0c10; z-index: 9999; }
   .table-wrap { overflow-x: auto; }
   @media (max-width: 900px) {
     table { font-size: 0.85em; }
@@ -184,6 +185,11 @@ ${body}
 const adminPlugin: FastifyPluginAsync = async (app) => {
 
   // GET /register → redirect to /auth
+  // Legacy path redirects for onboarding UX
+  app.get('/dashboard', async (_req, reply) => { return reply.redirect('/user/dashboard', 301); });
+  app.get('/login', async (_req, reply) => { return reply.redirect('/auth?tab=login', 301); });
+  app.get('/register', async (_req, reply) => { return reply.redirect('/auth?tab=register', 301); });
+
   app.get('/user/register', async (_req, reply) => {
     return reply.redirect('/auth?tab=register', 303);
   });
@@ -191,7 +197,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
   // GET /login → redirect to /auth
   app.get('/user/login', async (req, reply) => {
     const rawRedirect = String((req.query as any).redirect || '/user/dashboard');
-    const redirect = (rawRedirect.startsWith('/') && !rawRedirect.startsWith('//'))
+    const redirect = (rawRedirect.startsWith("/") && !rawRedirect.startsWith("//") && !rawRedirect.includes("\\") && !rawRedirect.match(/^[\\/]/))
       ? rawRedirect : '/user/dashboard';
     return reply.redirect(`/auth?redirect=${encodeURIComponent(redirect)}`, 303);
   });
@@ -334,10 +340,13 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
     // Error flash from redirect (e.g. ?error=mind_create_failed)
     const errorParam = (req.query as any).error;
     const errorMsg = errorParam ? (errorParam === 'mind_create_failed'
-      ? (lang === 'de' ? 'Fehler beim Erstellen des Mind. Bitte erneut versuchen.'
-        : lang === 'zh' ? '创建 Mind 失败，请重试。'
-        : lang === 'ja' ? 'Mindの作成に失敗しました。もう一度お試しください。'
-        : 'Failed to create mind. Please try again.')
+      ? t(lang, 'dash.error_flash')
+      : errorParam === 'name_required'
+      ? t(lang, 'dash.name_required')
+      : errorParam === 'name_too_long'
+      ? t(lang, 'dash.name_too_long')
+      : errorParam === 'description_too_long'
+      ? t(lang, 'dash.description_too_long')
       : escapeHtml(errorParam)) : '';
     const errorFlash = errorMsg ? `
       <div class="card warn" style="margin-bottom:16px" role="alert">
@@ -398,9 +407,12 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
     const lang = detectLang(req);
     const body = req.body as any;
     const name = body?.name?.trim();
-    if (!name) return reply.redirect('/user/dashboard', 303);
+    if (!name) return reply.redirect('/user/dashboard?error=name_required', 303);
+    if (name.length > 100) return reply.redirect('/user/dashboard?error=name_too_long', 303);
+    const description = body.description?.trim() || undefined;
+    if (description && description.length > 500) return reply.redirect('/user/dashboard?error=description_too_long', 303);
     try {
-      const mind = await createMind(userId, name, body.description?.trim(), lang);
+      const mind = await createMind(userId, name, description, lang);
       return reply.redirect(`/user/minds/${mind.id}/key`, 303);
     } catch (e: any) {
       console.error('[/minds/new]', e);
@@ -923,7 +935,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
             <h2>${escapeHtml(m.name)}</h2>
             <p class="muted">${escapeHtml(m.description || '')}</p>
             <p><strong>${stats.total}</strong> ${t(lang, 'mem.x_memories')}</p>
-            <p><code style="font-size:0.8em;word-break:break-all">${escapeHtml(m.mind_key)}</code></p>
+            <p><code style="font-size:0.8em;word-break:break-all">${escapeHtml(m.mind_key.slice(0, 20))}…</code></p>
             <div style="display:flex;gap:8px">
               <a class="btn secondary" href="/user/memories?mind=${m.id}">${t(lang, 'minds.browse_memories')}</a>
               <a class="btn secondary" href="/user/minds/${m.id}/key">${t(lang, 'dash.show_key')}</a>
@@ -975,8 +987,8 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
         <h2>${t(lang, 'settings.change_password')}</h2>
         <form method="POST" action="/user/settings/password" style="max-width:400px">
           <p><label for="settings-old-pw">${t(lang, 'settings.current_password') || 'Current Password'}</label><input type="password" id="settings-old-pw" name="old_password" required autocomplete="current-password"></p>
-          <p><label for="settings-new-pw">${t(lang, 'settings.new_password') || 'New Password (min 6 chars)'}</label><input type="password" id="settings-new-pw" name="new_password" required minlength="6" autocomplete="new-password"></p>
-          <p><label for="settings-confirm-pw">${t(lang, 'settings.confirm_password') || 'Confirm New Password'}</label><input type="password" id="settings-confirm-pw" name="confirm_password" required autocomplete="new-password"></p>
+          <p><label for="settings-new-pw">${t(lang, 'settings.new_password_min')}</label><input type="password" id="settings-new-pw" name="new_password" required minlength="6" autocomplete="new-password"></p>
+          <p><label for="settings-confirm-pw">${t(lang, 'settings.confirm_password_new')}</label><input type="password" id="settings-confirm-pw" name="confirm_password" required autocomplete="new-password"></p>
           <button type="submit">${t(lang, 'settings.change_password')}</button>
         </form>
       </div>
@@ -1322,7 +1334,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
     const token = await createPasswordReset(email);
     if (token) {
       const baseUrl = process.env.BASE_URL || `https://${req.hostname}`;
-      const resetLink = `${baseUrl}/reset-password?token=${token}`;
+      const resetLink = `${baseUrl}/user/reset-password?token=${token}`;
       const sent = await sendPasswordResetEmail(email, resetLink, lang);
       if (sent) {
         return reply.type('text/html').send(shell(t(lang, 'forgot.title'), `<div class="card ok">${t(lang, 'forgot.reset_sent')}</div>`, undefined, lang));

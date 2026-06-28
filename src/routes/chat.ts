@@ -387,9 +387,9 @@ export default async function (app: FastifyInstance) {
   const WAITING_TEXT = ${JSON.stringify(t(lang, 'chat.waiting'))};
   const WAITING_HINT = ${JSON.stringify(t(lang, 'chat.waiting_hint'))};
   const TIMEOUT_TEXT = ${JSON.stringify(t(lang, 'chat.timeout').replace(/<[^>]+>/g, ''))};
-  const _ERR_SEND = ${JSON.stringify(t(lang, 'chat.err_send') || 'Error sending message')};
-  const _FILE_UPLOAD_LABEL = ${JSON.stringify(t(lang, 'chat.file_upload_label') || t(lang, 'chat.file_upload') || 'File Upload')};
-  const _FILE_TOO_LARGE = ${JSON.stringify(t(lang, 'chat.file_too_large') || 'File too large (max 10MB):')};
+  const _ERR_SEND = ${JSON.stringify(t(lang, 'chat.send_error'))};
+  const _FILE_UPLOAD_LABEL = ${JSON.stringify(t(lang, 'chat.file_upload'))};
+  const _FILE_TOO_LARGE = ${JSON.stringify(t(lang, 'chat.file_too_large'))};
   const _YOU_TEXT = ${JSON.stringify(t(lang, 'chat.you_text'))};
   const _AI_TEXT = ${JSON.stringify(t(lang, 'chat.ai_text'))};
   const _PUSH_DENIED = ${JSON.stringify(t(lang, 'chat.push_denied'))};
@@ -576,9 +576,10 @@ export default async function (app: FastifyInstance) {
     } catch (e) {
       msgEl.querySelector('.bubble').style.opacity = '0.5';
       msgEl.querySelector('.meta').textContent = _ERR_SEND;
+    } finally {
+      sendBtn.disabled = false;
+      inputEl.focus();
     }
-    sendBtn.disabled = false;
-    inputEl.focus();
   }
 
   // Poll for new agent messages every 3 seconds
