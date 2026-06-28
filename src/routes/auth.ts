@@ -342,7 +342,7 @@ export default async function (app: FastifyInstance) {
     const smtpOk = isSmtpConfigured();
     const rawRedirect = String((req.query as any).redirect || '/user/dashboard');
     // Security: only allow relative paths starting with single / (not //)
-    const redirect = (rawRedirect.startsWith("/") && !rawRedirect.startsWith("//") && !rawRedirect.includes("\\") && !rawRedirect.match(/^[\\/]/))
+    const redirect = (rawRedirect.startsWith("/") && !rawRedirect.startsWith("//") && !rawRedirect.includes("\\"))
       ? rawRedirect : '/user/dashboard';
     // A3-2: Detect disabled-user error from auth guard redirect
     const errorDisabled = (req.query as any).error === 'disabled';
