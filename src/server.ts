@@ -14,7 +14,7 @@ import { attachRateLimitHeaders } from './lib/auth.js';
 let globalStatsCache: { data: any; ts: number } | null = null;
 const GLOBAL_STATS_TTL_MS = 10_000; // 10 seconds
 
-export async function getCachedGlobalStats() {
+async function getCachedGlobalStats() {
   const now = Date.now();
   if (globalStatsCache && now - globalStatsCache.ts < GLOBAL_STATS_TTL_MS) {
     return globalStatsCache.data;

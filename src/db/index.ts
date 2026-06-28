@@ -837,8 +837,12 @@ export async function getRelatedMemories(mindId: string, memoryId: string, limit
   // filter into SQL efficiently. The cap matches semanticSearch / /mind/export.
   // At ~1KB per memory row, 50k rows ≈ 50MB — bounded memory spike per request.
   const MAX_RELATED_SCAN = 50_000;
-  // E5-CB-1-7: Only fetch id + tags — content/search_vector not needed for tag overlap.
-  const { rows: allMemories } = await pool.query('SELECT id, tags FROM memories WHERE mind_id = $1 AND id != $2 LIMIT $3', [mindId, memoryId, MAX_RELATED_SCAN]);
+  // E5-CB-1-7: Exclude search_vector (large tsvector) but keep content,
+  // category, priority since callers need them for the response.
+  const { rows: allMemories } = await pool.query(
+    'SELECT id, category, key, content, tags, priority, source, confidence, created_at, updated_at, expires_at, verified_at, verified_by FROM memories WHERE mind_id = $1 AND id != $2 LIMIT $3',
+    [mindId, memoryId, MAX_RELATED_SCAN]
+  );
   const related = allMemories
     .map(m => {
       const mTags = (m.tags ?? []) as string[];

@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { getCachedGlobalStats } from '../server.js';
+import { getGlobalStats } from '../db/index.js';
 import { detectLang, t, buildLangSelector, LANGUAGES } from '../lib/i18n.js';
 
 function buildLandingHtml(lang: string, dir: string): string {
@@ -632,7 +632,7 @@ export default async function (app: FastifyInstance) {
   app.get('/', async (req, reply) => {
     const lang = detectLang(req);
     const dir = LANGUAGES[lang]?._rtl ? 'rtl' : 'ltr';
-    const stats = await getCachedGlobalStats();
+    const stats = await getGlobalStats();
     const html = buildLandingHtml(lang, dir).replace(
       '<p class="muted">Persistent memory for AI agents. Never forget again.</p>',
       `<p class="muted">Persistent memory for AI agents. Never forget again.</p>

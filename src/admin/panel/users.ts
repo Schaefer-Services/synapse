@@ -81,17 +81,15 @@ export default async function adminUsersRoutes(app: FastifyInstance) {
     const adminOk = await requireAdmin(req, reply);
     if (!adminOk) return;
     const userId = getUserId(req);
-    // E5-CB-4-11: Use targeted query instead of loading all 1000 users
-const { rows: allUsersArr } = await pool.query('SELECT id, is_admin, disabled FROM users');
-const users = allUsersArr;
+    const allUsers = await listAllUsers();
     const searchQuery = ((req.query as any).q as string || '').toLowerCase().trim();
 
     // Filter by search query if provided
     const filtered = searchQuery
-      ? users.filter((u: any) =>
+      ? allUsers.filter((u: any) =>
           u.email.toLowerCase().includes(searchQuery) ||
           (u.display_name || '').toLowerCase().includes(searchQuery))
-      : users;
+      : allUsers;
 
     const flashHtml = renderFlash(req);
 
@@ -142,7 +140,7 @@ const users = allUsersArr;
     const html = await adminShell('User Management', `
       ${flashHtml}
       <h1>👥 User Management</h1>
-      <p class="muted">${users.length} users total · ${users.filter((u: any) => u.is_admin === 1).length} admins · ${users.filter((u: any) => u.disabled === 1).length} disabled</p>
+      <p class="muted">${filtered.length} users total · ${filtered.filter((u: any) => u.is_admin === 1).length} admins · ${filtered.filter((u: any) => u.disabled === 1).length} disabled</p>
 
       <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:16px">
         <form method="GET" action="/admin/panel/users" style="display:flex;gap:8px;flex:1;min-width:200px;max-width:400px">
@@ -368,9 +366,10 @@ const users = allUsersArr;
       return reply.code(404).type('text/html').send(html);
     }
 
-    // Get full user info (including admin/disabled flags) from listAllUsers
-    const allUsers = await listAllUsers();
-    const fullUser = allUsers.find((u: any) => u.id === req.params.id) as any;
+    // E5-CB-4-11: Use targeted query instead of loading all 1000 users
+    // just to get is_admin/disabled flags for a single user.
+    const { rows: allUsersArr } = await pool.query('SELECT id, is_admin, disabled FROM users WHERE id = $1', [req.params.id]);
+    const fullUser = allUsersArr[0];
 
     // Get user's minds
     const minds = await listMindsForUser(req.params.id);

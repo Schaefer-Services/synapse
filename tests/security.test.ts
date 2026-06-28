@@ -278,12 +278,12 @@ describe('Security: Webhook SSRF Redirect Protection (H-6)', async () => {
 describe('Security: Script Import URL SSRF Protection (H-7)', async () => {
   it('script import validates URLs and blocks private IPs', async () => {
     const fs = await import('node:fs');
-    const source = fs.readFileSync('src/admin/routes.ts', 'utf-8');
-    // Verify SSRF protection exists in script import endpoint
+    // E5-CB-5-6: SSRF protection consolidated into shared ssrf-guard module
+    const source = fs.readFileSync('src/lib/ssrf-guard.ts', 'utf-8');
     expect(source).toContain('isPrivate');
     expect(source).toContain('169.254.169.254');
-    expect(source).toContain("redirect: 'manual'");
-    expect(source).toContain('Redirect to private IP blocked');
+    expect(source).toContain('100.64.0.0');
+    expect(source).toContain('198.18.0.0');
   });
 });
 
