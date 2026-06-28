@@ -179,6 +179,7 @@ export default async function (app: FastifyInstance) {
 
     const q = (req.query as any).q;
     if (!q) return reply.code(400).send({ error: 'missing_query', message: 'Use ?q=your+search+term' });
+    if (q.length > 1000) return reply.code(400).send({ error: 'query_too_long', message: 'Search query must be under 1000 characters.' });
 
     const results = await searchMemories(mind.id, q, 50);
     return {

@@ -102,6 +102,7 @@ function parseSchedule(schedule: string, from: number): number {
   // If it's just a number, treat as interval in seconds
   const asNum = parseInt(schedule, 10);
   if (!isNaN(asNum) && schedule.trim() === String(asNum)) {
+    if (asNum < 60) throw new Error(`Interval too small: ${asNum}s. Minimum is 60 seconds.`);
     return from + asNum;
   }
 
@@ -620,6 +621,7 @@ export default async function (app: FastifyInstance) {
       case 'float': {
         const min = parseFloat(query?.min || '0');
         const max = parseFloat(query?.max || '1');
+        if (min >= max) return reply.code(400).send({ error: 'invalid_range', message: 'min must be less than max' });
         return { type: 'float', value: Math.random() * (max - min) + min, min, max };
       }
       case 'hex': {

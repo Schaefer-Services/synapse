@@ -259,7 +259,7 @@ export default async function adminAuditCronWebhooksRoutes(app: FastifyInstance)
                 <button type="submit" class="btn secondary" style="font-size:0.82em">${c.enabled ? 'Disable' : 'Enable'}</button>
               </form>
               <form method="POST" action="/admin/panel/cron/${encodeURIComponent(c.id)}/delete" style="display:inline"
-                    onsubmit="return confirm('Delete cron job &quot;${escapeHtml(c.name)}&quot;? This cannot be undone.')">
+                    data-confirm="Delete cron job &quot;${escapeHtml(c.name)}&quot;? This cannot be undone." onsubmit="return confirm(this.dataset.confirm)">
                 <button type="submit" class="danger" style="font-size:0.82em">Delete</button>
               </form>
             </td>

@@ -105,7 +105,7 @@ export default async function adminComputersRoutes(app: FastifyInstance) {
               <td>${disabledBadge || '<span class="muted">—</span>'}</td>
               <td style="white-space:nowrap">
                 <a class="btn secondary" href="/admin/panel/computers/${encodeURIComponent(c.id)}">View</a>
-                <form method="POST" action="/admin/panel/computers/${encodeURIComponent(c.id)}/toggle-disabled" style="display:inline" onsubmit="return confirm('${c.disabled === 1 ? 'Enable' : 'Disable'} computer ${escapeHtml(c.name || c.id)}?')"><button type="submit" class="${toggleBtnClass}">${toggleLabel}</button></form>
+                <form method="POST" action="/admin/panel/computers/${encodeURIComponent(c.id)}/toggle-disabled" style="display:inline" data-confirm="${c.disabled === 1 ? 'Enable' : 'Disable'} computer ${escapeHtml(c.name || c.id)}?" onsubmit="return confirm(this.dataset.confirm)"><button type="submit" class="${toggleBtnClass}">${toggleLabel}</button></form>
               </td>
             </tr>`;
         }).join('');
@@ -215,10 +215,10 @@ export default async function adminComputersRoutes(app: FastifyInstance) {
 
       <h2>Actions</h2>
       <div class="card" style="display:flex;gap:12px;flex-wrap:wrap;align-items:center">
-        <form method="POST" action="/admin/panel/computers/${encodeURIComponent(computer.id)}/toggle-disabled" onsubmit="return confirm('${computer.disabled === 1 ? 'Enable' : 'Disable'} this computer?')">
+        <form method="POST" action="/admin/panel/computers/${encodeURIComponent(computer.id)}/toggle-disabled" data-confirm="${computer.disabled === 1 ? 'Enable' : 'Disable'} this computer?" onsubmit="return confirm(this.dataset.confirm)">
           <button type="submit" class="btn secondary" style="${toggleBtnStyle}">${toggleLabel}</button>
         </form>
-        <form method="POST" action="/admin/panel/computers/${encodeURIComponent(computer.id)}/delete" onsubmit="return confirm('PERMANENTLY DELETE computer ${escapeHtml(computer.name || computer.id)} and ALL its command history? This cannot be undone.')">
+        <form method="POST" action="/admin/panel/computers/${encodeURIComponent(computer.id)}/delete" data-confirm="PERMANENTLY DELETE computer ${escapeHtml(computer.name || computer.id)} and ALL its command history? This cannot be undone." onsubmit="return confirm(this.dataset.confirm)">
           <button type="submit" class="danger">🗑️ Delete Computer</button>
         </form>
       </div>

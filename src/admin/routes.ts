@@ -951,7 +951,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
       ${mindCards}
       <h2>${t(lang, 'dash.create_mind')}</h2>
       <form method="POST" action="/user/minds/new" style="max-width:500px">
-        <p><label for="a11y-minds.name-2">${t(lang, 'minds.name')}</label><input id="a11y-minds.name-2" type="text" name="name" required></p>
+        <p><label for="a11y-minds.name-2">${t(lang, 'minds.name')}</label><input id="a11y-minds.name-2" type="text" name="name" maxlength="100" required></p>
         <p><label for="a11y-minds.description-2">${t(lang, 'minds.description')}</label><input id="a11y-minds.description-2" type="text" name="description"></p>
         <button type="submit">${t(lang, 'common.create')}</button>
       </form>
@@ -1008,6 +1008,9 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
     const userId = (req as any).userId;
     const lang = detectLang(req);
     const body = req.body as any;
+    if (!body.new_password || body.new_password.length < 6) {
+      return reply.type('text/html').send(shell(t(lang, 'settings.title'), '<div class="card err">' + escapeHtml(t(lang, 'settings.new_password_min') || 'Password must be at least 6 characters.') + '</div><a class="btn" href="/user/settings">' + escapeHtml(t(lang, 'common.back') || 'Back') + '</a>', userId, lang));
+    }
     if (body.new_password !== body.confirm_password) {
       return reply.type('text/html').send(shell(t(lang, 'settings.title'), '<div class="card err">' + escapeHtml(t(lang, 'settings.password_mismatch') || 'Passwords do not match.') + '</div><a class="btn" href="/user/settings">' + escapeHtml(t(lang, 'common.back') || 'Back') + '</a>', userId, lang));
     }
@@ -1052,7 +1055,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
 
     // Clear session cookie and redirect to landing page
     reply.clearCookie(SESSION_COOKIE, { path: '/' });
-    return reply.type('text/html').send(`<!doctype html><html lang="${lang}"${isRTL(lang) ? ' dir="rtl"' : ''}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0a0c10"><meta http-equiv="refresh" content="3;url=/"></head><body style="background:#0a0c10;color:#e6e9ef;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh"><div style="text-align:center"><h1>✅ ${escapeHtml(t(lang, 'settings.deleted'))}</h1><p>Redirecting...</p></div></body></html>`);
+    return reply.type('text/html').send(`<!doctype html><html lang="${lang}"${isRTL(lang) ? ' dir="rtl"' : ''}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0a0c10"><meta http-equiv="refresh" content="3;url=/"></head><body style="background:#0a0c10;color:#e6e9ef;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh"><div style="text-align:center"><h1>✅ ${escapeHtml(t(lang, 'settings.deleted'))}</h1><p>${escapeHtml(t(lang, 'common.redirecting') || 'Redirecting...')}</p></div></body></html>`);
   });
 
   // ===== Agent Task Management =====

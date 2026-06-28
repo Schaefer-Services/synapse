@@ -592,7 +592,7 @@ async function executeImport(
         results.errors.push({
           entity: entityType,
           id: item?.id?.toString?.() || item?.name || '?',
-          error: err.message || String(err),
+          error: 'Import failed — check server logs',
         });
       }
     }
@@ -762,7 +762,7 @@ export default async function adminImportExportRoutes(app: FastifyInstance) {
         .header('Content-Disposition', `attachment; filename="${filename}"`)
         .send(jsonStr);
     } catch (err: any) {
-      return reply.redirect('/admin/panel/export?error=' + encodeURIComponent(err.message || 'Export failed'));
+      console.error('[export]', err); return reply.redirect('/admin/panel/export?error=' + encodeURIComponent('Export failed — check server logs'));
     }
   });
 
@@ -816,7 +816,7 @@ export default async function adminImportExportRoutes(app: FastifyInstance) {
         .header('Content-Disposition', `attachment; filename="${filename}"`)
         .send(jsonStr);
     } catch (err: any) {
-      return reply.redirect('/admin/panel/export?error=' + encodeURIComponent(err.message || 'User export failed'));
+      console.error('[user-export]', err); return reply.redirect('/admin/panel/export?error=' + encodeURIComponent('User export failed — check server logs'));
     }
   });
 
@@ -947,7 +947,7 @@ export default async function adminImportExportRoutes(app: FastifyInstance) {
     try {
       parsed = JSON.parse(jsonStr);
     } catch (err: any) {
-      return reply.redirect('/admin/panel/import?error=' + encodeURIComponent('Invalid JSON: ' + (err.message || 'Parse error')));
+      console.error('[import-parse]', err); return reply.redirect('/admin/panel/import?error=' + encodeURIComponent('Invalid JSON — check server logs'));
     }
 
     // Strip _meta key (export metadata)
@@ -1263,9 +1263,8 @@ export default async function adminImportExportRoutes(app: FastifyInstance) {
 
       return reply.type('text/html').send(await adminShell('Purge Complete', html, req));
     } catch (err: any) {
-      return reply.redirect('/admin/panel/import?error=' + encodeURIComponent(
-        `Purge failed: ${err.message || 'Unknown error'}`
-      ));
+      console.error('[purge]', err);
+      return reply.redirect('/admin/panel/import?error=' + encodeURIComponent('Purge failed — check server logs'));
     }
   });
 

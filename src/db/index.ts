@@ -567,9 +567,9 @@ export async function updateMemory(mindId: string, memoryId: string, data: {
 
   const now = Math.floor(Date.now() / 1000);
   const category = data.category || existing.category;
-  const content = data.content !== undefined ? data.content : existing.content;
+  const content = data.content !== undefined ? (stripNullBytes(data.content) || '') : existing.content;
   // existing.tags is already a JS array (JSONB auto-parsed by pg)
-  const tagsArr = data.tags ?? existing.tags;
+  const tagsArr = (data.tags ?? existing.tags).map((t: string) => stripNullBytes(t) || t);
   const tagsJson = JSON.stringify(tagsArr);
   const priority = data.priority || existing.priority;
   const expires = data.expires_at !== undefined ? data.expires_at : existing.expires_at;
@@ -1733,7 +1733,7 @@ export async function resetUserPassword(userId: string, newPasswordHash: string)
 
 /** Update a user's email. Throws on duplicate. */
 export async function updateUserEmail(userId: string, email: string): Promise<boolean> {
-  const result = await pool.query('UPDATE users SET email = $1 WHERE id = $2', [email, userId]);
+  const result = await pool.query('UPDATE users SET email = $1 WHERE id = $2', [email.toLowerCase(), userId]);
   return (result.rowCount || 0) > 0;
 }
 

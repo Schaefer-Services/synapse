@@ -1,5 +1,5 @@
 import type { FastifyRequest, FastifyReply } from 'fastify';
-import { verifyToken, getMindByKey } from '../db/index.js';
+import { verifyToken, getMindByKey, isUserDisabled } from '../db/index.js';
 
 // Rate limiter for query-param auth (in-memory, per IP)
 const qpRateLimit = new Map<string, { count: number; resetAt: number }>();
@@ -167,6 +167,12 @@ export async function requireUser(req: FastifyRequest, reply: FastifyReply): Pro
     reply.code(401).send({ error: 'invalid_token' });
     return false;
   }
+  // Check if user account is disabled
+  const disabled = await isUserDisabled(payload.userId);
+  if (disabled) {
+    reply.code(403).send({ error: 'account_disabled' });
+    return false;
+  }
   (req as any).userId = payload.userId;
   return true;
 }
@@ -257,6 +263,12 @@ export async function requireMindOrUser(
         reply.code(429).send({ error: 'rate_limited', message: 'Too many requests.' });
         return null;
       }
+    }
+    // Check if user account is disabled
+    const disabled = await isUserDisabled(payload.userId);
+    if (disabled) {
+      reply.code(403).send({ error: 'account_disabled' });
+      return null;
     }
     (req as any).userId = payload.userId;
     return { type: 'user', userId: payload.userId };

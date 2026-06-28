@@ -95,9 +95,10 @@ export default async function visualizationRoutes(app: FastifyInstance) {
 
     // Build edges (memories that share tags)
     let edges: any[] = [];
+    const MAX_EDGES = 5000;
     if (opts.include_edges) {
-      for (let i = 0; i < nodes.length; i++) {
-        for (let j = i + 1; j < nodes.length; j++) {
+      for (let i = 0; i < nodes.length && edges.length < MAX_EDGES; i++) {
+        for (let j = i + 1; j < nodes.length && edges.length < MAX_EDGES; j++) {
           const common = nodes[i].tags.filter((t: string) => nodes[j].tags.includes(t));
           if (common.length >= opts.min_shared_tags) {
             edges.push({
@@ -111,8 +112,7 @@ export default async function visualizationRoutes(app: FastifyInstance) {
       }
     }
 
-    // B-6: Cap edges to prevent response bloat
-    const MAX_EDGES = 5000;
+    // B-6: Check if edges were truncated
     let edgesTruncated = false;
     const originalEdgeCount = edges.length; // B3-5: save before truncation for accurate warning
     if (edges.length > MAX_EDGES) {

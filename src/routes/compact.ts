@@ -135,7 +135,7 @@ export default async function compactRoutes(app: FastifyInstance) {
       // Create summary memory
       const summaryId = randomUUID();
       const tags = JSON.stringify(extractCommonTags(cluster));
-      const summaryKey = 'compacted_' + cluster[0].category + '_' + now;
+      const summaryKey = 'compacted_' + cluster[0].category + '_' + now + '_' + randomUUID().slice(0, 8);
 
       const client = await pool.connect();
       const ids = cluster.map(m => m.id);

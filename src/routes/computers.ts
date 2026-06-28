@@ -130,22 +130,7 @@ export default async function computerRoutes(app: FastifyInstance) {
 
     let result;
     if (body.email && body.password && !body.code) {
-      // Rate limit direct registration per IP (same as code-based path)
-      if (process.env.NODE_ENV !== 'test') {
-        const ip = req.ip || 'unknown';
-        const now = Date.now();
-        const entry = computerRegRateLimit.get(ip);
-        if (!entry || now > entry.resetAt) {
-          computerRegRateLimit.set(ip, { count: 1, resetAt: now + COMPUTER_REG_WINDOW });
-        } else {
-          entry.count++;
-          if (entry.count > COMPUTER_REG_LIMIT) {
-            reply.header('Retry-After', String(Math.ceil((entry.resetAt - now) / 1000)));
-            return reply.code(429).send({ error: 'rate_limited', message: 'Too many registration attempts. Try again later.' });
-          }
-        }
-      }
-      // Direct registration (no code) — but we still need a computer record
+      // Direct registration (no code) — rate limit already applied above
       const { randomUUID } = await import('node:crypto');
       const computerId = randomUUID();
       const computerToken = randomUUID() + randomUUID().replace(/-/g, '');
@@ -323,7 +308,8 @@ export default async function computerRoutes(app: FastifyInstance) {
       }
       return reply.code(504).send({ error: 'timeout', message: 'Command did not complete in 30s', command_id: cmd.id });
     } catch (e: any) {
-      return reply.code(400).send({ error: 'failed', message: e.message });
+      console.error('[screenshot]', e);
+      return reply.code(500).send({ error: 'failed', message: 'Internal error. Check server logs.' });
     }
   });
 

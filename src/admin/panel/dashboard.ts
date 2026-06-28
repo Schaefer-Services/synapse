@@ -336,6 +336,8 @@ export default async function adminDashboardRoutes(app: FastifyInstance) {
           <a class="btn secondary" href="/admin/panel/audit">📋 View Audit Log</a>
           <a class="btn secondary" href="/admin/panel/stats">📊 Stats API</a>
           <a class="btn secondary" href="/admin/panel/system">🖥️ System Info</a>
+          <a class="btn secondary" href="/admin/panel/cron">⏰ Cron Jobs</a>
+          <a class="btn secondary" href="/admin/panel/webhooks">🔗 Webhooks</a>
         </div>
       </div>`;
 
