@@ -539,7 +539,7 @@ export default async function adminMindsRoutes(app: FastifyInstance) {
       parsed = JSON.parse(rawJson);
     } catch (e: any) {
       return reply.type('text/html').send(
-        await adminShell('Error', `<div class="card err">Invalid JSON: ${escapeHtml(e.message)}</div><p><a class="btn" href="/admin/panel/minds">Back</a></p>`, req),
+        await adminShell('Error', '<div class="card err">Invalid JSON uploaded. Check server logs.</div><p><a class="btn" href="/admin/panel/minds">Back</a></p>', req),
       );
     }
 
@@ -575,7 +575,7 @@ export default async function adminMindsRoutes(app: FastifyInstance) {
       return reply.redirect(`/admin/panel/minds/${encodeURIComponent(result.mind.id)}`, 303);
     } catch (e: any) {
       return reply.type('text/html').send(
-        await adminShell('Import Error', `<div class="card err">Failed to import mind: ${escapeHtml(e.message)}</div><p><a class="btn" href="/admin/panel/minds">Back</a></p>`, req),
+        await adminShell('Import Error', '<div class="card err">Failed to import mind. Check server logs.</div><p><a class="btn" href="/admin/panel/minds">Back</a></p>', req),
       );
     }
   });
@@ -602,7 +602,7 @@ export default async function adminMindsRoutes(app: FastifyInstance) {
       parsed = JSON.parse(rawJson);
     } catch (e: any) {
       return reply.type('text/html').send(
-        await adminShell('Error', `<div class="card err">Invalid JSON: ${escapeHtml(e.message)}</div><p><a class="btn" href="/admin/panel/minds/${encodeURIComponent(mindId)}">Back</a></p>`, req),
+        await adminShell('Error', '<div class="card err">Invalid JSON uploaded. Check server logs.</div><p><a class="btn" href="/admin/panel/minds/${encodeURIComponent(mindId)}">Back</a></p>', req),
       );
     }
 

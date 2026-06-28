@@ -241,11 +241,11 @@ const VALID_ENDPOINTS = {
       { method: 'POST', path: '/memory/:id/unverify', description: 'Revoke human verification (JWT only)' },
     ],
     chat: [
-      { method: 'GET', path: '/chat/poll?since=ID', description: 'Poll for human messages (?since=ID, auto-marks read)' },
+      { method: 'GET', path: '/chat/poll', description: 'Poll for human messages (?since=message_id, auto-marks read)' },
       { method: 'POST', path: '/chat/reply', description: 'Reply to human (JSON body: {content})' },
       { method: 'GET', path: '/chat/reply', description: 'Reply via GET (?content=reply+text)' },
       { method: 'POST', path: '/chat/reply-with-file', description: 'Reply to human with file attachment (Mind Key, multipart: content + file)' },
-      { method: 'GET', path: '/chat/history', description: 'Chat history (Mind Key or JWT auth, ?limit=&since=)' },
+      { method: 'GET', path: '/chat/history', description: 'Chat history (Mind Key or JWT auth, ?limit=&since=&q=)' },
       { method: 'GET', path: '/chat/status', description: 'Agent online status (Mind Key or JWT)' },
     ],
     chat_human: [

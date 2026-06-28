@@ -28,6 +28,7 @@ This completes Phase 3 §7.2 (robots.txt + sitemap) and §9.2 (error handler wit
 
 ## [Unreleased]
 
+<<<<<<< HEAD
 ### Fixed — Cycle A (5th rotation) — Iteration 1 (User-Journey: Onboarding, 2026-06-28)
 
 **10 parallel subagents (5 Code-Basis + 5 User-Journey-Basis) — 13 fixes across 8 files**
@@ -131,6 +132,18 @@ This completes Phase 3 §7.2 (robots.txt + sitemap) and §9.2 (error handler wit
 - **Fixed** OpenAPI `Memory.confidence` had misleading `default: 1.0` — removed default, added description explaining source-derived defaults (G3-5)
 - **Added** missing `POST /logout` to README endpoint table (G3-6)
 - **Added** missing `/status` endpoint (307 redirect to /health) to Help page (G3-7)
+=======
+### Fixed — Cycle G (3rd pass) — Iteration 1 (Documentation & API Consistency, 2026-06-29)
+
+- **Fixed** `src/admin/panel/dashboard.ts` broken quick-action links: `/admin/panel/export-all` → `/admin/panel/export`, `/admin/panel/audit-log` → `/admin/panel/audit` (G3-1)
+- **Fixed** 9 instances of raw `e.message` leaked to admin UI in `audit-cron-webhooks.ts`, `minds.ts`, `users.ts` — replaced with generic "Check server logs" messages to prevent DB schema disclosure (G3-2)
+- **Fixed** `src/admin/routes.ts` hardcoded English `aria-label="Mind"` and `aria-label="Action"` on i18n'd verify/audit pages → `t(lang, 'nav.minds')` and `t(lang, 'audit.action')` (G3-3)
+- **Fixed** `src/admin/routes.ts` hardcoded `'Error'` shell title on computer command failure → `t(errLang, 'common.error')` (G3-4)
+- **Fixed** `src/routes/root.ts` two references to non-existent `/verify` → corrected to `/user/verify` (G3-5)
+- **Fixed** `src/server.ts` VALID_ENDPOINTS `/chat/poll` missing `?since=message_id` parameter in description (G3-6)
+- **Fixed** `src/server.ts` VALID_ENDPOINTS `/chat/history` missing `?q=` search parameter in description (G3-7)
+- **Fixed** `src/routes/help.ts` all 3 representations (HTML, TEXT, JSON): `/chat/poll` now documents `?since=ID`, `/chat/history` now documents `?since=` and `?q=` parameters (G3-8, 3-Repräsentationen sync)
+>>>>>>> bce8283 (fix(cycle-g3-iter1): 8 documentation consistency fixes — broken admin links, e.message leaks, i18n, /verify refs, chat param docs in all 3 help representations)
 
 ### Fixed — Cycle F (3rd pass) — Iteration 1 (Tests & Edge-Cases, 2026-06-27)
 

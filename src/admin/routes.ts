@@ -794,7 +794,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
         ${t(lang, 'verify.becomes_ground_truth')}
       </div>
       <form method="GET" action="/user/verify" style="margin-bottom:16px">
-        <select name="mind" style="width:auto" aria-label="Mind" onchange="this.form.submit()">
+        <select name="mind" style="width:auto" aria-label="${t(lang, 'nav.minds')}" onchange="this.form.submit()">
           ${allMindsOption}
           ${mindSelect}
         </select>
@@ -896,8 +896,8 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
     return reply.type('text/html').send(shell(t(lang, 'audit.title'), `
       <h1>${t(lang, 'audit.title_with_name', { name: mind.name })}</h1>
       <form method="GET" action="/user/audit" style="display:flex;gap:10px;margin-bottom:16px">
-        <select name="mind" style="width:auto" aria-label="Mind" onchange="this.form.submit()">${mindSelect}</select>
-        <select name="action" style="width:auto" aria-label="Action" onchange="this.form.submit()">
+        <select name="mind" style="width:auto" aria-label="${t(lang, 'nav.minds')}" onchange="this.form.submit()">${mindSelect}</select>
+        <select name="action" style="width:auto" aria-label="${t(lang, 'audit.action')}" onchange="this.form.submit()">
           <option value="">${t(lang, 'audit.all_actions')}</option>
           ${actionTypes.map(a => `<option value="${a}" ${actionFilter === a ? 'selected' : ''}>${a}</option>`).join('')}
         </select>
@@ -1886,7 +1886,8 @@ python install.py --synapse ${proto}://${host} --code ${escapeHtml(installCode)}
       const cmd = await createCommand(userId, req.params.id, body.type, payload);
       return reply.redirect(`/user/computers/${req.params.id}/view#cmd-${cmd.id}`, 303);
     } catch (e: any) {
-      return reply.code(400).send(shell('Error', `<div class="card err">${escapeHtml(e.message)}</div>`, userId, detectLang(req)));
+      const errLang = detectLang(req);
+      return reply.code(400).send(shell(t(errLang, 'common.error'), `<div class="card err">${escapeHtml(e.message)}</div>`, userId, errLang));
     }
   });
 

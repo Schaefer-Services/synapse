@@ -141,10 +141,16 @@ curl -H "Authorization: Bearer $MIND_KEY" \\
 <p>Async chat between LLM and human. Human sends via web UI, LLM polls.</p>
 <table>
   <tr><th>Method</th><th>Path</th><th>Auth</th><th>Description</th></tr>
+<<<<<<< HEAD
   <tr><td><span class="method GET">GET</span></td><td><code>/chat/poll?since=ID</code></td><td>Mind Key</td><td><strong>Get unread messages</strong> (auto-marks as read)</td></tr>
   <tr><td><span class="method POST">POST</span></td><td><code>/chat/reply</code></td><td>Mind Key</td><td>Reply to human</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/chat/reply?key=...&content=...</code></td><td>Mind Key</td><td>Reply (GET alternative)</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/chat/history?limit=N</code></td><td>Mind Key or JWT</td><td>Full chat history</td></tr>
+=======
+  <tr><td><span class="method GET">GET</span></td><td><code>/chat/poll?since=ID</code></td><td>Mind Key</td><td><strong>Get unread messages</strong> (?since=message_id, auto-marks as read)</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/chat/reply</code></td><td>Mind Key</td><td>Reply to human</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/chat/history?limit=N&since=ID&q=term</code></td><td>Mind Key or JWT</td><td>Full chat history (?limit=, ?since=, ?q= search)</td></tr>
+>>>>>>> bce8283 (fix(cycle-g3-iter1): 8 documentation consistency fixes — broken admin links, e.message leaks, i18n, /verify refs, chat param docs in all 3 help representations)
   <tr><td><span class="method GET">GET</span></td><td><code>/chat/unread</code></td><td>JWT</td><td>Unread count</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/chat/status</code></td><td>Mind Key or JWT</td><td>Online status</td></tr>
   <tr><td><span class="method POST">POST</span></td><td><code>/chat/send</code></td><td>JWT</td><td>Human sends message</td></tr>
@@ -499,10 +505,16 @@ POST /memory accepts optional Idempotency-Key header.
 Same key within 10 min returns same response (no duplicate storage).
 
 ## Chat Endpoints
+<<<<<<< HEAD
 - GET /chat/poll?since=ID (Mind Key) - Get unread messages (auto-marks as read)
 - POST /chat/reply (Mind Key) - Reply to human
 - GET /chat/reply?key=...&content=... (Mind Key) - Reply (GET alternative)
 - GET /chat/history?limit=N (Mind Key or JWT) - Full history
+=======
+- GET /chat/poll?since=ID (Mind Key) - Get unread messages (?since=message_id, auto-marks read)
+- POST /chat/reply (Mind Key) - Reply to human
+- GET /chat/history?limit=N&since=ID&q=term (Mind Key or JWT) - Full history (?limit=, ?since=, ?q= search)
+>>>>>>> bce8283 (fix(cycle-g3-iter1): 8 documentation consistency fixes — broken admin links, e.message leaks, i18n, /verify refs, chat param docs in all 3 help representations)
 - GET /chat/unread (JWT) - Unread count
 - GET /chat/status (Mind Key or JWT) - Online status
 - POST /chat/send (JWT) - Human sends
@@ -743,11 +755,15 @@ const HELP_JSON = {
       { method: 'GET', path: '/memory/audit?key=...', description: 'Audit log (GET alternative, Mind Key or JWT auth)' }
     ],
     chat: [
+<<<<<<< HEAD
       { method: 'GET', path: '/chat/poll?since=ID', auth: 'Mind Key', description: 'Get unread messages (auto-marks as read)' },
+=======
+      { method: 'GET', path: '/chat/poll?since=ID', auth: 'Mind Key', description: 'Get unread messages (?since=message_id, auto-marks read)' },
+>>>>>>> bce8283 (fix(cycle-g3-iter1): 8 documentation consistency fixes — broken admin links, e.message leaks, i18n, /verify refs, chat param docs in all 3 help representations)
       { method: 'POST', path: '/chat/reply', auth: 'Mind Key', description: 'Reply to human' },
       { method: 'GET', path: '/chat/reply?key=...&content=...', auth: 'Mind Key', description: 'Reply to human (GET alternative)' },
       { method: 'POST', path: '/chat/reply-with-file', auth: 'Mind Key', description: 'Reply with file attachment (multipart)' },
-      { method: 'GET', path: '/chat/history', auth: 'Mind Key or JWT', description: 'Full history' },
+      { method: 'GET', path: '/chat/history?limit=N&since=ID&q=term', auth: 'Mind Key or JWT', description: 'Full history (?limit=, ?since=, ?q= search)' },
       { method: 'GET', path: '/chat/unread', auth: 'JWT', description: 'Unread count' },
       { method: 'GET', path: '/chat/status', auth: 'Mind Key or JWT', description: 'Online status' },
       { method: 'POST', path: '/chat/send', auth: 'JWT', description: 'Human sends' },

@@ -200,7 +200,7 @@ export default async function adminUsersRoutes(app: FastifyInstance) {
       await createUserAdmin(email, password, displayName, isAdminFlag);
       redirectWithFlash(reply, '/admin/panel/users', 'ok', `User ${email} created successfully.`);
     } catch (e: any) {
-      redirectWithFlash(reply, '/admin/panel/users', 'err', `Failed to create user: ${e.message}`);
+      redirectWithFlash(reply, '/admin/panel/users', 'err', 'Failed to create user. Check server logs for details.');
     }
   });
 
@@ -311,7 +311,7 @@ export default async function adminUsersRoutes(app: FastifyInstance) {
     try {
       await updateUserEmail(req.params.id, email);
     } catch (e: any) {
-      redirectWithFlash(reply, `/admin/panel/users/${encodeURIComponent(req.params.id)}`, 'err', `Failed to update email: ${e.message}`);
+      redirectWithFlash(reply, `/admin/panel/users/${encodeURIComponent(req.params.id)}`, 'err', 'Failed to update email. Check server logs for details.');
       return;
     }
 

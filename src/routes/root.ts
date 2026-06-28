@@ -289,7 +289,7 @@ The human can verify any memory, which bumps confidence to <strong>1.0</strong> 
 
 <h3>Verification</h3>
 <p>Memories start <code>unverified</code>. The human can mark them as <strong>verified</strong>
-via the <code>/verify</code> page in the human UI. Verified memories:</p>
+via the <code>/user/verify</code> page in the human UI. Verified memories:</p>
 <ul>
   <li>Get a <code>✓</code> badge in <code>/memory/recall</code> output</li>
   <li>Have <code>confidence = 1.0</code> (ground truth)</li>
@@ -322,7 +322,7 @@ Legend: ✓ = human-verified ground truth · ~ = agent-inferred, low confidence<
 
 <p class="muted">Treat <code>~</code> memories with healthy skepticism. If they conflict with a
 <code>✓</code> memory, the verified one wins. The human can review your inferences at
-<code>/verify</code> in the human UI.</p>
+<code>/user/verify</code> in the human UI.</p>
 
 <hr>
 

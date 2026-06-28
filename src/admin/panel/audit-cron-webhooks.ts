@@ -322,7 +322,7 @@ export default async function adminAuditCronWebhooksRoutes(app: FastifyInstance)
       }
     } catch (e: any) {
       return reply.type('text/html').send(
-        await adminShell('Error', `<div class="card err">Failed to toggle cron job: ${escapeHtml(e.message)}</div><p><a class="btn" href="/admin/panel/cron">Back</a></p>`, req)
+        await adminShell('Error', '<div class="card err">Failed to toggle cron job. Check server logs.</div><p><a class="btn" href="/admin/panel/cron">Back</a></p>', req)
       );
     }
     return reply.redirect('/admin/panel/cron', 303);
@@ -340,7 +340,7 @@ export default async function adminAuditCronWebhooksRoutes(app: FastifyInstance)
       await pool.query('DELETE FROM cron_jobs WHERE id = $1', [cronId]);
     } catch (e: any) {
       return reply.type('text/html').send(
-        await adminShell('Error', `<div class="card err">Failed to delete cron job: ${escapeHtml(e.message)}</div><p><a class="btn" href="/admin/panel/cron">Back</a></p>`, req)
+        await adminShell('Error', '<div class="card err">Failed to delete cron job. Check server logs.</div><p><a class="btn" href="/admin/panel/cron">Back</a></p>', req)
       );
     }
     return reply.redirect('/admin/panel/cron', 303);
@@ -481,7 +481,7 @@ export default async function adminAuditCronWebhooksRoutes(app: FastifyInstance)
       }
     } catch (e: any) {
       return reply.type('text/html').send(
-        await adminShell('Error', `<div class="card err">Failed to toggle webhook: ${escapeHtml(e.message)}</div><p><a class="btn" href="/admin/panel/webhooks">Back</a></p>`, req)
+        await adminShell('Error', '<div class="card err">Failed to toggle webhook. Check server logs.</div><p><a class="btn" href="/admin/panel/webhooks">Back</a></p>', req)
       );
     }
     return reply.redirect('/admin/panel/webhooks', 303);
@@ -499,7 +499,7 @@ export default async function adminAuditCronWebhooksRoutes(app: FastifyInstance)
       await pool.query('DELETE FROM webhooks WHERE id = $1', [webhookId]);
     } catch (e: any) {
       return reply.type('text/html').send(
-        await adminShell('Error', `<div class="card err">Failed to delete webhook: ${escapeHtml(e.message)}</div><p><a class="btn" href="/admin/panel/webhooks">Back</a></p>`, req)
+        await adminShell('Error', '<div class="card err">Failed to delete webhook. Check server logs.</div><p><a class="btn" href="/admin/panel/webhooks">Back</a></p>', req)
       );
     }
     return reply.redirect('/admin/panel/webhooks', 303);

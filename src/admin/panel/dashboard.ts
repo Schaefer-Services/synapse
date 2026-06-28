@@ -331,9 +331,9 @@ export default async function adminDashboardRoutes(app: FastifyInstance) {
     const quickActionsHtml = `
       <div class="card" style="margin-bottom:16px">
         <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <a class="btn" href="/admin/panel/export-all">📦 Export All Data</a>
+          <a class="btn" href="/admin/panel/export">📦 Export All Data</a>
           <a class="btn secondary" href="/admin/panel/minds#import">📥 Import Mind</a>
-          <a class="btn secondary" href="/admin/panel/audit-log">📋 View Audit Log</a>
+          <a class="btn secondary" href="/admin/panel/audit">📋 View Audit Log</a>
           <a class="btn secondary" href="/admin/panel/stats">📊 Stats API</a>
           <a class="btn secondary" href="/admin/panel/system">🖥️ System Info</a>
         </div>
