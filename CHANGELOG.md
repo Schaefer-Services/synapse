@@ -28,6 +28,47 @@ This completes Phase 3 §7.2 (robots.txt + sitemap) and §9.2 (error handler wit
 
 ## [Unreleased]
 
+### Fixed — Cycle C (5th rotation) — Iteration 1 (Mobile/PWA & Accessibility, 2026-06-29)
+
+**10 parallel subagents (8 successful, 5 Code-Basis + 3 User-Journey-Basis) — 29 fixes across 11 files**
+
+- **Fixed** 🔴 CRITICAL: Chat page `height: 100vh` hides input behind iOS virtual keyboard. Changed to `height: 100dvh` with fallback (C5-UJ1-3)
+- **Fixed** 🔴 CRITICAL: Chat send-button ~22px touch target (half WCAG 2.5.8 minimum). Added `min-height: 44px; padding: 10px 20px` (C5-UJ1-5)
+- **Fixed** 🔴 CRITICAL: iOS auto-zoom on all form inputs across admin (14px body), auth (15px), root (15px), help (15px), import (13px textarea), playground (14px). Added `font-size: 16px` to all `input, textarea, select` rules (C5-CSS-1/2/7/8)
+- **Fixed** 🔴 CRITICAL: Auth dialog had no Escape key handler — users trapped in modal (WCAG 1.4.13). Escape navigates to /human (C5-KB-4)
+- **Fixed** 🔴 CRITICAL: Auth tablist missing arrow key navigation and roving tabindex (WAI-ARIA pattern violation). Added ArrowLeft/Right handlers, proper `tabindex="-1"/"0"` rotation (C5-KB-5)
+- **Fixed** 🟠 HIGH: SW served raw JSON 503 for cached HTML pages under `/user/*` when offline (API route pattern matched HTML pages). Added `HTML_ROUTES` set checked before API patterns (C5-2)
+- **Fixed** 🟠 HIGH: SW precache list missing /human, /, /privacy, /support, /docs — these pages unavailable offline. Added all known HTML routes (C5-5)
+- **Fixed** 🟠 HIGH: SW not registered on /human and / (root) landing pages. Added SW registration scripts (C5-6)
+- **Fixed** 🟠 HIGH: No `Cache-Control: no-cache` on sw.js — browser could cache old SW forever. Added header in server.ts `setHeaders` (C5-3)
+- **Fixed** 🟠 HIGH: Admin nav overflows viewport on mobile (11+ items). Added `.nav-hide-sm` class to non-essential nav items, hidden at ≤480px (C5-UJ1-4, C5-TAB-1)
+- **Fixed** 🟠 HIGH: No safe-area padding despite `viewport-fit=cover`. Added `env(safe-area-inset-top/bottom)` to chat header, chat input-bar, and human.ts nav (C5-CSS-3, C5-UJ1-9)
+- **Fixed** 🟠 HIGH: Tables in root.ts and web-layout.ts docs lacked horizontal scroll. Added `overflow-x: auto` (C5-CSS-4/5)
+- **Fixed** 🟠 HIGH: Chat quote button `opacity: 0` + `:hover` invisible to touch users. Added `@media (hover: none) { opacity: 0.5 }` (C5-TAB-6)
+- **Fixed** 🟡 MEDIUM: Auth tabpanel `aria-labelledby` pointed to `auth-title` instead of specific tab. Added `id="tab-login/register/forgot"` and linked each panel (C5-KB-12)
+- **Fixed** 🟡 MEDIUM: `switchTab()` didn't set `aria-hidden` on hidden panels. Now sets `aria-hidden="true"/"false"` (C5-KB-11)
+- **Fixed** 🟡 MEDIUM: Admin shell missing `<footer>` landmark. Added minimal footer (C5-SR-8)
+- **Fixed** 🟡 MEDIUM: Admin flash messages not announced to screen readers. Added `role="alert"/"status"` + `aria-live` to `flashMessage()` in shared.ts (C5-SR-4)
+- **Fixed** 🟡 MEDIUM: Admin `.btn-sm` ~19px touch target. Added `min-height: 44px` (C5-UJ1-8)
+- **Fixed** 🟡 MEDIUM: Auth submit button ~39px touch target. Increased padding and added `min-height: 44px` (C5-UJ1-11)
+- **Fixed** 🟡 MEDIUM: Admin shell `margin-right: auto` (physical). Changed to `margin-inline-end: auto` (C5-RTL-8)
+- **Fixed** 🟡 MEDIUM: Chat quote-cancel `position: absolute; right: 8px` (physical). Changed to `inset-inline-end: 8px` (C5-RTL-9)
+- **Fixed** 🟡 MEDIUM: web-layout.ts 4× `border-left` physical properties (doc-summary, callouts, blockquote, tv-note). Changed to `border-inline-start` (C5-RTL-2/3/4/5)
+- **Fixed** 🟡 MEDIUM: import.ts `margin-right/margin-left` physical. Changed to `margin-inline-end/start` (C5-RTL-6/7)
+- **Fixed** 🟡 MEDIUM: Arabic "back" navigation strings use `←` (left arrow) — wrong in RTL. Changed to `→` (C5-RTL-1)
+- **Fixed** 🟡 MEDIUM: Missing `common.redirecting` i18n key. Added for all 20 languages (C5-RTL-11)
+- **Fixed** 🟡 MEDIUM: Import textarea 13px monospace (guaranteed iOS zoom). Changed to `font-size: 16px` (C5-CSS-8)
+- **Fixed** 🟡 MEDIUM: web-layout.ts lang-select 13px font + no min-height. Changed to 16px + `min-height: 44px` (C5-CSS-10)
+- **Fixed** 🟢 LOW: No `@media (prefers-reduced-motion: reduce)` in admin, auth, human, root, web-layout. Added to all (C5-SR-12/13/14)
+- **Fixed** 🟢 LOW: Admin shell no ≤480px breakpoint. Added with padding, nav, and font-size adjustments (C5-CSS-12)
+
+#### Erkannte neue Muster
+53. **iOS `100vh` bug**: Mobile Safari's `100vh` includes area behind URL bar/toolbar — use `100dvh` with `100vh` fallback.
+54. **SW route pattern overlap**: Broad `startsWith('/user/')` API pattern can intercept precached HTML pages — check known HTML routes first.
+55. **Auth tablist without roving tabindex**: All tabs at `tabindex="0"` means Tab key visits all tabs sequentially instead of only the active one.
+
+## [Unreleased]
+
 ### Fixed — Cycle B (5th rotation) — Iteration 1 (Power-User, 2026-06-29)
 
 **10 parallel subagents (5 Code-Basis + 5 User-Journey-Basis) — 20 fixes across 13 files**
