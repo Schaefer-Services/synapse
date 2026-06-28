@@ -28,6 +28,29 @@ This completes Phase 3 §7.2 (robots.txt + sitemap) and §9.2 (error handler wit
 
 ## [Unreleased]
 
+### Fixed — Cycle B (5th rotation) — Iteration 1 (Power-User, 2026-06-29)
+
+**10 parallel subagents (5 Code-Basis + 5 User-Journey-Basis) — 20 fixes across 13 files**
+
+- **Fixed** 🔴 CRITICAL: Stored XSS via `onsubmit` in admin computers.ts and audit-cron-webhooks.ts — computer/cron names with single quotes could inject JS in admin sessions. Refactored to `data-confirm` pattern (B5-1)
+- **Fixed** 🔴 CRITICAL: Webhook URLs could target the Synapse instance itself, causing infinite amplification loops. Added self-reference check using `SYNAPSE_HOST` env var (B5-2)
+- **Fixed** 🔴 HIGH: SSRF IP blocklist incomplete — only blocked `169.254.169.254`, not full `169.254.0.0/16`. Added CGNAT `100.64.0.0/10` and benchmark `198.18.0.0/15` ranges (B5-3)
+- **Fixed** 🔴 HIGH: Disabled users' JWTs bypassed `requireUser()` and `requireMindOrUser()` on all public API routes. Added `isUserDisabled()` check to both auth functions (B5-4)
+- **Fixed** 🔴 HIGH: 5 raw `e.message` leaks in import-export.ts redirect URLs (DB schema disclosure). Sanitized with generic messages + `console.error` (B5-5)
+- **Fixed** 🔴 HIGH: Screenshot endpoint leaked raw `e.message` to API consumers (B5-6)
+- **Fixed** 🟠 HIGH: Cron schedule `"0"` caused runaway job firing every 10s indefinitely. Added minimum 60s interval floor (B5-7)
+- **Fixed** 🟡 MEDIUM: `updateMemory()` didn't strip null bytes (inconsistent with `storeMemory`), causing 500 on PG (B5-8)
+- **Fixed** 🟡 MEDIUM: Compaction summary key collision on rapid re-runs (same second). Added `randomUUID` suffix (B5-9)
+- **Fixed** 🟡 MEDIUM: `updateUserEmail()` didn't normalize to lowercase, breaking login after admin email change (B5-10)
+- **Fixed** 🟡 MEDIUM: Double rate-limit on computer registration (email+password path consumed 2x counter) (B5-11)
+- **Fixed** 🟡 MEDIUM: Password change had no server-side min-length validation (client-only `minlength="6"`) (B5-12)
+- **Fixed** 🟡 MEDIUM: `/tools/random?type=float` had no `min >= max` validation (inconsistent with `int` type) (B5-13)
+- **Fixed** 🟡 MEDIUM: No search query length limit on `GET /memory/search` (B5-14)
+- **Fixed** 🟡 MEDIUM: Admin dashboard missing quick-action links to Cron Jobs and Webhooks pages (B5-15)
+- **Fixed** 🟡 MEDIUM: Hardcoded "Redirecting..." text not i18n'd after account deletion (B5-16)
+- **Fixed** 🟡 MEDIUM: Minds page name input missing `maxlength="100"` (inconsistent with dashboard) (B5-17)
+- **Fixed** 🟡 MEDIUM: Visualization graph O(n²) edge computation had no early termination at edge cap (B5-18)
+
 ### Fixed — Cycle A (5th rotation) — Iteration 1 (User-Journey: Onboarding, 2026-06-28)
 
 **10 parallel subagents (5 Code-Basis + 5 User-Journey-Basis) — 13 fixes across 8 files**
