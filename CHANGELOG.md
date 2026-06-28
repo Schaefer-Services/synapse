@@ -28,7 +28,6 @@ This completes Phase 3 §7.2 (robots.txt + sitemap) and §9.2 (error handler wit
 
 ## [Unreleased]
 
-<<<<<<< HEAD
 ### Fixed — Cycle A (5th rotation) — Iteration 1 (User-Journey: Onboarding, 2026-06-28)
 
 **10 parallel subagents (5 Code-Basis + 5 User-Journey-Basis) — 13 fixes across 8 files**
@@ -49,7 +48,16 @@ This completes Phase 3 §7.2 (robots.txt + sitemap) and §9.2 (error handler wit
 - **Fixed** 🟡 MEDIUM: `/auth` mobile touch targets below 44px (WCAG 2.5.8) — added `min-height: 44px` to back-link anchors (A5-14)
 - **Fixed** 🟡 MEDIUM: `/dashboard` returned 404 — added 301 redirects for legacy paths (`/dashboard` → `/user/dashboard`, `/login` → `/auth?tab=login`, `/register` → `/auth?tab=register`) (A5-15)
 
+### Fixed — Cycle G (5th pass) — Iteration 1 (Documentation & API Consistency, 2026-06-29)
 
+- **Fixed** `src/admin/panel/dashboard.ts` broken quick-action links: `/admin/panel/export-all` → `/admin/panel/export`, `/admin/panel/audit-log` → `/admin/panel/audit` (G3-1)
+- **Fixed** 9 instances of raw `e.message` leaked to admin UI in `audit-cron-webhooks.ts`, `minds.ts`, `users.ts` — replaced with generic "Check server logs" messages to prevent DB schema disclosure (G3-2)
+- **Fixed** `src/admin/routes.ts` hardcoded English `aria-label="Mind"` and `aria-label="Action"` on i18n'd verify/audit pages → `t(lang, 'nav.minds')` and `t(lang, 'audit.action')` (G3-3)
+- **Fixed** `src/admin/routes.ts` hardcoded `'Error'` shell title on computer command failure → `t(errLang, 'common.error')` (G3-4)
+- **Fixed** `src/routes/root.ts` two references to non-existent `/verify` → corrected to `/user/verify` (G3-5)
+- **Fixed** `src/server.ts` VALID_ENDPOINTS `/chat/poll` missing `?since=message_id` parameter in description (G3-6)
+- **Fixed** `src/server.ts` VALID_ENDPOINTS `/chat/history` missing `?q=` search parameter in description (G3-7)
+- **Fixed** `src/routes/help.ts` all 3 representations (HTML, TEXT, JSON): `/chat/poll` now documents `?since=ID`, `/chat/history` now documents `?since=` and `?q=` parameters (G3-8, 3-Repräsentationen sync)
 
 ### Fixed — Cycle G (4th pass) — Iteration 3 (Documentation & API Consistency, 2026-06-28)
 
@@ -92,22 +100,6 @@ This completes Phase 3 §7.2 (robots.txt + sitemap) and §9.2 (error handler wit
 
 - **Fixed** OpenAPI `ComputerCommand.result` sub-schema lacked `required: ['ok']` and `properties` — result object now properly declares `ok: boolean` as mandatory with `additionalProperties: true` (G3-4 remainder)
 
-### Fixed — Cycle G (4th pass) — Iteration 1 (Documentation & API Consistency, 2026-06-27)
-
-- **Fixed** Help page `/chat/status` auth described as "Mind Key" — actual uses `requireMindOrUser` (Mind Key OR JWT) in all 3 representations (G4-1)
-- **Fixed** Help page `/computers/register` body field documented as `install_code` — actual field name is `code` in all 3 representations (G4-2)
-- **Fixed** Help page `/computers/me/poll` `?wait=` max described as 60 — actual cap is 30 seconds in all 3 representations (G4-3)
-- **Fixed** Help page `/chat/poll` `?since=ID` query parameter undocumented in all 3 representations (G4-4)
-- **Fixed** Help page `/chat/poll` "auto-marks as read" mentioned in HTML but missing from TEXT and JSON (G4-5)
-- **Fixed** Help page `/memory/contradictions` `?within=seconds` parameter missing from HTML representation (G4-6)
-- **Fixed** Help page `/memory/audit` TEXT representation missing auth type and `?mind_id=` parameter (G4-7)
-- **Fixed** Help page `/memory/recall` description inconsistent across 3 representations — standardized to include "sorted by priority, includes trust badges ✓/~" (G4-8)
-- **Fixed** Help page `GET /chat/reply` missing from HTML main chat table and TEXT chat section (G4-9)
-- **Fixed** Help page `GET /support` endpoint undocumented in all 3 representations (G4-10)
-- **Fixed** Help page `GET /memory/embed-batch` GET variant missing from TEXT memory endpoints (G4-11)
-- **Fixed** Help page `DELETE /minds/:id` description missing "+ memories" in TEXT and JSON (G4-12)
-- **Fixed** Help page `GET /memory` description said "List" in TEXT/JSON but "List memories" in HTML — standardized (G4-13)
-
 ### Fixed — Cycle A (4th pass) — Iteration 1 (User-Journey: Onboarding, 2026-06-27)
 
 - **Fixed** Duplicate-email registration caused confusing 3-hop redirect (register→dashboard→login→auth) with no user feedback — client now checks for token in response before redirecting (A4-1)
@@ -116,34 +108,11 @@ This completes Phase 3 §7.2 (robots.txt + sitemap) and §9.2 (error handler wit
 - **Fixed** Dashboard error flash always showed generic message regardless of error type — now passes specific error messages (A4-4)
 - **Fixed** Chat file upload had no MIME type restrictions on client or server — added accept attribute and server-side allowlist (A4-5)
 - **Fixed** Chat page had 5 hardcoded English strings not using i18n (push button, back link, sr-only label) (A4-6)
-- **Fixed** Chat referenced non-existent i18n keys — added 7 missing keys (skip_to_input, push_aria_label, push_button, back_dashboard, file_upload_label, file_too_large, push_button_active) to all 20 languages (A4-7)
-- **Fixed** Chat JS template had typo `chat.file_upload)` (trailing paren, wrong key) — now uses `chat.file_upload_label` with `chat.file_upload` fallback (A4-7b)
-- **Fixed** zh (Simplified Chinese) locale had Traditional Chinese text in chat.empty_step3 (A4-8)
-- **Fixed** Trust badge `~` ineffective for default agent memories — agent source without explicit confidence now shows `~` marker (A4-9)
-- **Fixed** Content-Disposition filename sanitization didn't strip backslashes — added to regex (A4-12)
-- **Fixed** `checkQpRateLimitDetailed()` in auth.ts lacked `NODE_ENV=test` bypass — module-level `qpRateLimit` Map accumulated across all test files in single-threaded vitest run, causing 429 rate-limit errors in later test files (memory-api.test.ts) (A4-13)
-
-### Fixed — Cycle G (3rd pass) — Iteration 1 (Documentation & API Consistency, 2026-06-27)
-
-- **Fixed** README.md referenced non-existent `/verify` path — changed to `/user/verify` (G3-1)
-- **Fixed** Help HTML Cron example used `interval_sec` field (does not exist) — changed to `schedule` (G3-2)
-- **Fixed** Help page (HTML+text+JSON) described computer command result body as `{output, exit_code?, error?}` — actual API expects `{ok: boolean, ...}` (G3-3)
-- **Fixed** OpenAPI `ComputerCommand` schema had wrong status enum (`completed`/`failed` → actual: `done`/`error`), `result` typed as `string` (actual: JSON object with `ok:boolean`), phantom `error`/`exit_code` fields (not DB columns), missing `user_id`/`dispatched_at` fields (G3-4)
-- **Fixed** OpenAPI `Memory.confidence` had misleading `default: 1.0` — removed default, added description explaining source-derived defaults (G3-5)
-- **Added** missing `POST /logout` to README endpoint table (G3-6)
-- **Added** missing `/status` endpoint (307 redirect to /health) to Help page (G3-7)
-=======
-### Fixed — Cycle G (3rd pass) — Iteration 1 (Documentation & API Consistency, 2026-06-29)
-
-- **Fixed** `src/admin/panel/dashboard.ts` broken quick-action links: `/admin/panel/export-all` → `/admin/panel/export`, `/admin/panel/audit-log` → `/admin/panel/audit` (G3-1)
-- **Fixed** 9 instances of raw `e.message` leaked to admin UI in `audit-cron-webhooks.ts`, `minds.ts`, `users.ts` — replaced with generic "Check server logs" messages to prevent DB schema disclosure (G3-2)
-- **Fixed** `src/admin/routes.ts` hardcoded English `aria-label="Mind"` and `aria-label="Action"` on i18n'd verify/audit pages → `t(lang, 'nav.minds')` and `t(lang, 'audit.action')` (G3-3)
-- **Fixed** `src/admin/routes.ts` hardcoded `'Error'` shell title on computer command failure → `t(errLang, 'common.error')` (G3-4)
-- **Fixed** `src/routes/root.ts` two references to non-existent `/verify` → corrected to `/user/verify` (G3-5)
-- **Fixed** `src/server.ts` VALID_ENDPOINTS `/chat/poll` missing `?since=message_id` parameter in description (G3-6)
-- **Fixed** `src/server.ts` VALID_ENDPOINTS `/chat/history` missing `?q=` search parameter in description (G3-7)
-- **Fixed** `src/routes/help.ts` all 3 representations (HTML, TEXT, JSON): `/chat/poll` now documents `?since=ID`, `/chat/history` now documents `?since=` and `?q=` parameters (G3-8, 3-Repräsentationen sync)
->>>>>>> bce8283 (fix(cycle-g3-iter1): 8 documentation consistency fixes — broken admin links, e.message leaks, i18n, /verify refs, chat param docs in all 3 help representations)
+- **Fixed** Chat referenced non-existent i18n keys — added 7 missing keys to all 20 languages (A4-7)
+- **Fixed** zh locale had Traditional Chinese text in chat.empty_step3 (A4-8)
+- **Fixed** Trust badge `~` ineffective for default agent memories (A4-9)
+- **Fixed** Content-Disposition filename sanitization didn't strip backslashes (A4-12)
+- **Fixed** `checkQpRateLimitDetailed()` in auth.ts lacked `NODE_ENV=test` bypass (A4-13)
 
 ### Fixed — Cycle F (3rd pass) — Iteration 1 (Tests & Edge-Cases, 2026-06-27)
 
