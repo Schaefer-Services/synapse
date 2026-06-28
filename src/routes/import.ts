@@ -449,10 +449,10 @@ export default async function (app: FastifyInstance) {
   h2 { font-size: 1.1rem; margin: 20px 0 8px; color: var(--acc); }
   .muted { color: var(--muted); font-size: 0.85em; }
   a { color: var(--acc); text-decoration: none; }
-  textarea { width: 100%; height: 200px; background: var(--code); color: var(--fg); border: 1px solid #232834; border-radius: 8px; padding: 12px; font: 13px/1.4 monospace; resize: vertical; }
+  textarea { width: 100%; height: 200px; background: var(--code); color: var(--fg); border: 1px solid #232834; border-radius: 8px; padding: 12px; font-size: 16px; font-family: monospace; line-height: 1.4; resize: vertical; }
   input[type=file] { width: 100%; padding: 10px; background: var(--code); border: 1px solid #232834; border-radius: 8px; color: var(--fg); margin-bottom: 10px; }
   select { background: var(--code); color: var(--fg); border: 1px solid #232834; border-radius: 8px; padding: 8px 12px; font: inherit; }
-  button { background: var(--acc); color: #0a0c10; border: none; padding: 10px 20px; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 1em; margin-right: 8px; }
+  button { background: var(--acc); color: #0a0c10; border: none; padding: 10px 20px; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 1em; margin-inline-end: 8px; }
   button.secondary { background: #232834; color: var(--fg); }
   button:disabled { opacity: 0.5; }
   .row { display: flex; gap: 10px; align-items: center; margin: 10px 0; flex-wrap: wrap; }
@@ -462,7 +462,7 @@ export default async function (app: FastifyInstance) {
   .msg-preview.human { background: rgba(124,156,255,0.1); }
   .msg-preview.agent { background: rgba(74,222,128,0.1); }
   .msg-preview .role { font-weight: 600; }
-  .msg-preview .cat { font-size: 0.75em; color: var(--muted); margin-left: 8px; }
+  .msg-preview .cat { font-size: 0.75em; color: var(--muted); margin-inline-start: 8px; }
   #result { margin-top: 12px; padding: 12px; border-radius: 8px; display: none; }
   #result.success { background: rgba(74,222,128,0.1); border: 1px solid var(--acc2); }
   #result.error { background: rgba(248,113,113,0.1); border: 1px solid var(--err); }

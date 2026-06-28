@@ -1,35 +1,30 @@
 // Service Worker for Synapse Chat - handles Web Push notifications + offline caching
 // iOS 16.4+ requires PWA (added to Home Screen) for Web Push
 
-const CACHE_NAME = 'synapse-shell-v1';
+const CACHE_NAME = 'synapse-shell-v2';
+const HTML_ROUTES = new Set([
+  '/chat', '/user/dashboard', '/user/memories', '/user/verify',
+  '/user/minds', '/user/tasks', '/user/audit', '/user/computers',
+  '/user/scripts', '/user/settings', '/auth', '/user/login',
+  '/import', '/help', '/endpoints', '/human', '/',
+  '/privacy', '/support', '/docs'
+]);
 const STATIC_ASSETS = [
-  '/chat',
-  '/user/dashboard',
-  '/user/memories',
-  '/user/verify',
-  '/user/minds',
-  '/user/tasks',
-  '/user/audit',
-  '/user/computers',
-  '/user/scripts',
-  '/user/settings',
-  '/auth',
-  '/user/login',
-  '/import',
-  '/help',
-  '/endpoints',
-  '/static/logo.svg',
-  '/static/favicon.svg',
-  '/static/apple-touch-icon.svg',
-  '/static/manifest.json'
-];
+  '/chat', '/user/dashboard', '/user/memories', '/user/verify',
+  '/user/minds', '/user/tasks', '/user/audit', '/user/computers',
+  '/user/scripts', '/user/settings', '/auth', '/user/login',
+  '/import', '/help', '/endpoints', '/human', '/',
+  '/privacy', '/support', '/docs',
+  '/static/logo.svg', '/static/favicon.svg',
+  '/static/apple-touch-icon.svg', '/static/manifest.json'
+]);
 
 // Install: pre-cache app shell
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
       // Don't fail the install if some assets aren't reachable
-      return cache.addAll(STATIC_ASSETS).catch(() => {});
+      return cache.addAll(STATIC_ASSETS).catch((err) => console.warn('[SW] precache failed:', err));
     })
   );
   self.skipWaiting();
@@ -52,6 +47,22 @@ self.addEventListener('fetch', (event) => {
   // Only handle same-origin GET requests
   if (event.request.method !== 'GET' || url.origin !== self.location.origin) return;
 
+  // HTML pages: serve from cache first (offline support), then revalidate
+  if (HTML_ROUTES.has(url.pathname)) {
+    event.respondWith(
+      caches.open(CACHE_NAME).then((cache) =>
+        cache.match(event.request).then((cached) => {
+          const fetchPromise = fetch(event.request).then((response) => {
+            if (response && response.status === 200) cache.put(event.request, response.clone());
+            return response;
+          }).catch(() => cached);
+          return cached || fetchPromise;
+        })
+      )
+    );
+    return;
+  }
+
   // API calls: Network-First (always try fresh data)
   if (url.pathname.startsWith('/memory/') ||
       url.pathname.startsWith('/chat/') ||
@@ -62,7 +73,6 @@ self.addEventListener('fetch', (event) => {
       url.pathname === '/health') {
     event.respondWith(
       fetch(event.request).catch(() => {
-        // Return a minimal JSON error for API calls when offline
         return new Response(JSON.stringify({ error: 'offline', message: 'No network connection' }), {
           headers: { 'Content-Type': 'application/json' },
           status: 503
@@ -72,14 +82,12 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Static pages/assets: Stale-While-Revalidate
+  // Static assets: Stale-While-Revalidate
   event.respondWith(
     caches.open(CACHE_NAME).then((cache) =>
       cache.match(event.request).then((cached) => {
         const fetchPromise = fetch(event.request).then((response) => {
-          if (response && response.status === 200) {
-            cache.put(event.request, response.clone());
-          }
+          if (response && response.status === 200) cache.put(event.request, response.clone());
           return response;
         }).catch(() => cached);
         return cached || fetchPromise;

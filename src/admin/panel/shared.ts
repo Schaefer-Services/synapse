@@ -44,7 +44,9 @@ export function flashMessage(type: 'ok' | 'err' | 'warn' | 'info', message: stri
     warn: 'border-color:#4a3a1a;color:var(--warn)',
     info: 'border-color:#1a2536;color:var(--acc)',
   };
-  return `<div class="card ${type === 'ok' ? 'ok' : type === 'err' ? 'err' : type === 'warn' ? 'warn' : ''}" style="${colors[type] || colors.info}">${escapeHtml(message)}</div>`;
+  const ariaRole = type === 'err' ? 'role="alert"' : 'role="status"';
+  const ariaLive = type === 'err' ? 'aria-live="assertive"' : 'aria-live="polite"';
+  return `<div class="card ${type === 'ok' ? 'ok' : type === 'err' ? 'err' : type === 'warn' ? 'warn' : ''}" ${ariaRole} ${ariaLive} style="${colors[type] || colors.info}">${escapeHtml(message)}</div>`;
 }
 
 // ---------------------------------------------------------------------------

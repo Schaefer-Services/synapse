@@ -22,6 +22,7 @@ function buildLandingHtml(lang: string, dir: string): string {
   :root { --bg:#0a0c10; --fg:#e6e9ef; --muted:#8b94a3; --acc:#7c9cff; --acc2:#4ade80; --warn:#fbbf24; --err:#f87171; --code:#141923; }
   * { box-sizing: border-box; }
   body { background: var(--bg); color: var(--fg); font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; max-width: 900px; margin: 0 auto; padding: 40px 20px; }
+  input, textarea, select { font-size: 16px; }
   h1 { font-size: 2rem; margin: 0 0 8px; }
   h2 { font-size: 1.3rem; margin: 32px 0 12px; color: var(--acc); border-bottom: 1px solid #232834; padding-bottom: 6px; }
   h3 { font-size: 1rem; margin: 20px 0 8px; color: var(--fg); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
@@ -34,7 +35,7 @@ function buildLandingHtml(lang: string, dir: string): string {
   .critical { border-inline-start: 4px solid var(--err); padding: 12px 16px; background: rgba(248,113,113,0.08); border-start-end-radius: 8px; border-end-end-radius: 8px; margin: 16px 0; }
   .ok { border-inline-start: 4px solid var(--acc2); padding: 12px 16px; background: rgba(74,222,128,0.08); border-start-end-radius: 8px; border-end-end-radius: 8px; margin: 16px 0; }
   .muted { color: var(--muted); }
-  table { width: 100%; border-collapse: collapse; margin: 12px 0; }
+  table { width: 100%; border-collapse: collapse; margin: 12px 0; display: block; overflow-x: auto; max-width: 100%; }
   th, td { padding: 8px 12px; text-align: start; border-bottom: 1px solid #1f242f; }
   th { color: var(--muted); font-weight: 600; font-size: 0.85em; text-transform: uppercase; letter-spacing: 0.05em; }
   .method { display: inline-block; min-width: 56px; padding: 2px 8px; border-radius: 4px; font-size: 0.8em; font-weight: 600; text-align: center; }
@@ -44,6 +45,7 @@ function buildLandingHtml(lang: string, dir: string): string {
   .PUT { background: #1a2536; color: #7c9cff; }
   hr { border: 0; border-top: 1px solid #232834; margin: 32px 0; }
   a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; } }
 </style>
 </head>
 <body>
@@ -622,6 +624,7 @@ URL: wss://synapse-mcp.schaefer.zone/ws?mind_key=YOUR_MIND_KEY</code></pre>
 <p class="muted">🧠 Synapse Memory API v1.4.0 · Built by Super Z (Z.ai) for Michael Schäfer · 2026</p>
 
 </main>
+<script>if('serviceWorker'in navigator){navigator.serviceWorker.register('/static/sw.js').catch(function(){})}</script>
 </body>
 </html>`; }
 

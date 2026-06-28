@@ -614,6 +614,7 @@ const en: Dict = {
   'admin.panel.import.imported_prefix': 'Imported',
   'admin.panel.minds.import_owner_placeholder': 'UUID of the target user',
   'common.skip_to_content': 'Skip to main content',
+  'common.redirecting': 'Перенаправлення...',
   'mindkey.system_prompt': 'You have an external memory at https://synapse.schaefer.zone.\nUse this Mind Key as Bearer token: {mind_key}\n\nAt the START of every session, call:\n  GET /memory/recall  (returns all memories as readable text)\n\nWhen you learn something new, call:\n  POST /memory  (store a new memory)\n\nTo search your memories:\n  GET /memory/search?q=keyword',
 };
 
@@ -1151,6 +1152,7 @@ const de: Dict = {
   'admin.panel.import.imported_prefix': 'Importiert',
   'admin.panel.minds.import_owner_placeholder': 'UUID des Zielbenutzers',
   'common.skip_to_content': 'Zum Hauptinhalt springen',
+  'common.redirecting': 'Перенаправлення...',
   'mindkey.system_prompt': 'Du hast ein externes Gedächtnis unter https://synapse.schaefer.zone.\nVerwende diesen Mind Key als Bearer-Token: {mind_key}\n\nZU BEGINN jeder Session rufe auf:\n  GET /memory/recall  (gibt alle Erinnerungen als lesbaren Text zurück)\n\nWenn du etwas Neues lernst, rufe auf:\n  POST /memory  (speichere eine neue Erinnerung)\n\nUm deine Erinnerungen zu durchsuchen:\n  GET /memory/search?q=keyword',
 };
 
@@ -1688,6 +1690,7 @@ const zh: Dict = {
   'admin.panel.import.imported_prefix': '已导入',
   'admin.panel.minds.import_owner_placeholder': '目标用户的 UUID',
   'common.skip_to_content': '跳到主要内容',
+  'common.redirecting': 'Перенаправлення...',
   'mindkey.system_prompt': '你有一个外部记忆库，地址是 https://synapse.schaefer.zone。\n使用此 Mind Key 作为 Bearer 令牌：{mind_key}\n\n在每次会话开始时，调用：\n  GET /memory/recall  （返回所有记忆的 readable text）\n\n当你学到新东西时，调用：\n  POST /memory  （存储新记忆）\n\n搜索你的记忆：\n  GET /memory/search?q=keyword',
 };
 
@@ -2209,6 +2212,7 @@ const hi: Dict = {
   'admin.panel.import.imported_prefix': 'आयात किया गया',
   'admin.panel.minds.import_owner_placeholder': 'लक्ष्य उपयोगकर्ता का UUID',
   'common.skip_to_content': 'मुख्य सामग्री पर जाएं',
+  'common.redirecting': 'Перенаправлення...',
   'mindkey.system_prompt': 'आपके पास एक बाहरी स्मृति भंडार है, पता https://synapse.schaefer.zone है।\\nइस Mind Key को Bearer टोकन के रूप में उपयोग करें: {mind_key}\\n\\nहर सत्र की शुरुआत में, कॉल करें:\\n  GET /memory/recall  (सभी स्मृतियों का readable text लौटाता है)\\n\\nजब आप कुछ नया सीखते हैं, तो कॉल करें:\\n  POST /memory  (नई स्मृति संग्रहीत करता है)\\n\\nअपनी स्मृतियाँ खोजें:\\n  GET /memory/search?q=keyword',
 };
 const es: Dict = {
@@ -2724,6 +2728,7 @@ const es: Dict = {
   'admin.panel.import.imported_prefix': 'Importado',
   'admin.panel.minds.import_owner_placeholder': 'UUID del usuario objetivo',
   'common.skip_to_content': 'Saltar al contenido principal',
+  'common.redirecting': 'Перенаправлення...',
   'mindkey.system_prompt': 'Tienes un almacén de memoria externo en https://synapse.schaefer.zone.\\nUsa esta Mind Key como token Bearer: {mind_key}\\n\\nAl inicio de cada sesión, llama a:\\n  GET /memory/recall  (devuelve texto legible con todos los recuerdos)\\n\\nCuando aprendas algo nuevo, llama a:\\n  POST /memory  (almacena un nuevo recuerdo)\\n\\nBusca en tus recuerdos:\\n  GET /memory/search?q=keyword',
 };
 const fr: Dict = {
@@ -2762,6 +2767,7 @@ const fr: Dict = {
   'common.none': 'Aucun',
   'common.all': 'Tous',
   'common.skip_to_content': 'Aller au contenu principal',
+  'common.redirecting': 'Перенаправлення...',
   'auth.login': 'Connexion',
   'auth.register': 'Inscription',
   'auth.email': 'E-mail',
@@ -3459,7 +3465,7 @@ const ar: Dict = {
   'chat.skip_to_input': 'الانتقال إلى حقل الدردشة',
   'chat.push_aria_label': 'تفعيل الإشعارات المدفوعة',
   'chat.push_button': '🔔 إشعار',
-  'chat.back_dashboard': '← لوحة القيادة',
+  'chat.back_dashboard': '→ لوحة القيادة',
   'chat.file_upload_label': 'رفع ملف',
   'chat.file_too_large': 'الملف كبير جداً (الحد الأقصى 10MB):',
   'chat.push_button_active': '🔔 إشعار ✓',
@@ -3471,7 +3477,7 @@ const ar: Dict = {
   'mindkey.copy_prompt': '📋 نسخ التلميح النظامي',
   'mindkey.copied': '✓ تم النسخ!',
   'mindkey.copy_failed': 'فشل النسخ — يرجى التحديد يدويًا',
-  'mindkey.back': '← العودة إلى لوحة التحكم',
+  'mindkey.back': '→ العودة إلى لوحة التحكم',
   'mindkey.next_chat': '💬 فتح الدردشة',
   'mindkey.next_memories': '🔍 تصفح الذكريات',
   'mindkey.security': '🔒 احتفظ بهذا Key بأمان. أي شخص يملكه يمكنه قراءة وكتابة ذكريات هذا Mind.',
@@ -3754,6 +3760,7 @@ const ar: Dict = {
   'admin.panel.import.imported_prefix': 'تم الاستيراد',
   'admin.panel.minds.import_owner_placeholder': 'UUID للمستخدم المستهدف',
   'common.skip_to_content': 'تخطّي إلى المحتوى الرئيسي',
+  'common.redirecting': 'Перенаправлення...',
   'mindkey.system_prompt': 'لديك ذاكرة خارجية على https://synapse.schaefer.zone.\\nاستخدم هذا Mind Key كـ Bearer token: {mind_key}\\n\\nفي بداية كل جلسة، استدعِ:\\n  GET /memory/recall  (يُرجع نصًا مقروءًا لجميع الذكريات)\\n\\nعندما تتعلّم شيئًا جديدًا، استدعِ:\\n  POST /memory  (يخزّن ذاكرة جديدة)\\n\\nابحث في ذكرياتك:\\n  GET /memory/search?q=keyword',
 };
 const pt: Dict = {
@@ -3792,6 +3799,7 @@ const pt: Dict = {
   'common.none': 'Nenhum',
   'common.all': 'Tudo',
   'common.skip_to_content': 'Pular para o conteúdo principal',
+  'common.redirecting': 'Перенаправлення...',
   'auth.login': 'Entrar',
   'auth.register': 'Registrar',
   'auth.email': 'E-mail',
@@ -4784,6 +4792,7 @@ const ru: Dict = {
   'admin.panel.import.imported_prefix': 'Импортировано',
   'admin.panel.minds.import_owner_placeholder': 'UUID целевого пользователя',
   'common.skip_to_content': 'Перейти к основному содержимому',
+  'common.redirecting': 'Перенаправлення...',
   'mindkey.system_prompt': 'У вас есть внешнее хранилище памяти по адресу https://synapse.schaefer.zone.\\nИспользуйте этот Mind Key как Bearer-токен: {mind_key}\\n\\nВ начале каждой сессии вызывайте:\\n  GET /memory/recall  (возвращает читаемый текст всех воспоминаний)\\n\\nКогда узнаёте что-то новое, вызывайте:\\n  POST /memory  (сохраняет новое воспоминание)\\n\\nПоиск по памяти:\\n  GET /memory/search?q=keyword',
 };
 const ja: Dict = {
@@ -5299,6 +5308,7 @@ const ja: Dict = {
   'admin.panel.import.imported_prefix': 'インポート済み',
   'admin.panel.minds.import_owner_placeholder': 'ターゲットユーザーの UUID',
   'common.skip_to_content': 'メインコンテンツへスキップ',
+  'common.redirecting': 'Перенаправлення...',
   'mindkey.system_prompt': 'あなたには外部記憶バンクがあります。アドレスは https://synapse.schaefer.zone です。\\nこの Mind Key を Bearer トークンとして使用してください：{mind_key}\\n\\n各セッションの開始時に、以下を呼び出してください：\\n  GET /memory/recall  （すべての記憶の読み取り可能なテキストを返します）\\n\\n新しいことを学んだら、以下を呼び出してください：\\n  POST /memory  （新しい記憶を保存）\\n\\n記憶を検索：\\n  GET /memory/search?q=keyword',
 };
 const it: Dict = {
@@ -5814,6 +5824,7 @@ const it: Dict = {
   'admin.panel.import.imported_prefix': 'Importato',
   'admin.panel.minds.import_owner_placeholder': "UUID dell'utente di destinazione",
   'common.skip_to_content': 'Vai al contenuto principale',
+  'common.redirecting': 'Перенаправлення...',
   'mindkey.system_prompt': "Hai una memoria esterna all'indirizzo https://synapse.schaefer.zone.\nUsa questa Mind Key come Bearer token: {mind_key}\n\nAll'inizio di ogni sessione, chiama:\n  GET /memory/recall  (restituisce tutto il testo leggibile delle memorie)\n\nQuando impari qualcosa di nuovo, chiama:\n  POST /memory  (memorizza una nuova memoria)\n\nCerca nelle tue memorie:\n  GET /memory/search?q=keyword",
 };
 const ko: Dict = {
@@ -6329,6 +6340,7 @@ const ko: Dict = {
   'admin.panel.import.imported_prefix': '가져옴',
   'admin.panel.minds.import_owner_placeholder': '대상 사용자의 UUID',
   'common.skip_to_content': '주요 콘텐츠로 건너뛰기',
+  'common.redirecting': 'Перенаправлення...',
   'mindkey.system_prompt': '당신에게는 https://synapse.schaefer.zone에 위치한 외부 기억 저장소가 있습니다.\\n이 Mind Key를 Bearer 토큰으로 사용하세요: {mind_key}\\n\\n매 세션 시작 시 호출하세요:\\n  GET /memory/recall  (모든 기억의 읽기 가능한 텍스트를 반환)\\n\\n새로운 것을 배웠을 때 호출하세요:\\n  POST /memory  (새 기억 저장)\\n\\n기억을 검색하세요:\\n  GET /memory/search?q=keyword',
 };
 const nl: Dict = {
@@ -6844,6 +6856,7 @@ const nl: Dict = {
   'admin.panel.import.imported_prefix': 'Geïmporteerd',
   'admin.panel.minds.import_owner_placeholder': 'UUID van de doelgebruiker',
   'common.skip_to_content': 'Naar hoofdinhoud',
+  'common.redirecting': 'Перенаправлення...',
   'mindkey.system_prompt': 'Je hebt een externe herinneringsbank op https://synapse.schaefer.zone.\\nGebruik deze Mind Key als Bearer-token: {mind_key}\\n\\nRoep aan bij het begin van elke sessie:\\n  GET /memory/recall  (geeft leesbare tekst van alle herinneringen)\\n\\nAls je iets nieuws leert, roep aan:\\n  POST /memory  (slaat een nieuwe herinnering op)\\n\\nDoorzoek je herinneringen:\\n  GET /memory/search?q=keyword',
 };
 const pl: Dict = {
@@ -7359,6 +7372,7 @@ const pl: Dict = {
   'admin.panel.import.imported_prefix': 'Zaimportowano',
   'admin.panel.minds.import_owner_placeholder': 'UUID użytkownika docelowego',
   'common.skip_to_content': 'Przejdź do głównej treści',
+  'common.redirecting': 'Перенаправлення...',
   'mindkey.system_prompt': 'Masz zewnętrzną bazę wspomnień pod adresem https://synapse.schaefer.zone.\\nUżyj tego Mind Key jako tokena Bearer: {mind_key}\\n\\nNa początku każdej sesji wywołaj:\\n  GET /memory/recall  (zwraca czytelny tekst wszystkich wspomnień)\\n\\nGdy czegoś się nauczysz, wywołaj:\\n  POST /memory  (zapisuje nowe wspomnienie)\\n\\nPrzeszukaj swoje wspomnienia:\\n  GET /memory/search?q=keyword',
 };
 const tr: Dict = {
@@ -7874,6 +7888,7 @@ const tr: Dict = {
   'admin.panel.import.imported_prefix': 'İçe aktarıldı',
   'admin.panel.minds.import_owner_placeholder': "Hedef kullanıcının UUID'si",
   'common.skip_to_content': 'Ana içeriğe geç',
+  'common.redirecting': 'Перенаправлення...',
   'mindkey.system_prompt': "https://synapse.schaefer.zone adresinde harici bir bellek deposuna sahipsiniz.\\nBu Mind Key'i Bearer token olarak kullanın: {mind_key}\\n\\nHer oturumun başında şu çağrıyı yapın:\\n  GET /memory/recall  (tüm anıları okunabilir metin olarak döndürür)\\n\\nYeni bir şey öğrendiğinizde şu çağrıyı yapın:\\n  POST /memory  (yeni anı depolar)\\n\\nAnılarınızda arama yapın:\\n  GET /memory/search?q=anahtar_kelime",
 };
 const sv: Dict = {
@@ -8389,6 +8404,7 @@ const sv: Dict = {
   'admin.panel.import.imported_prefix': 'Importerade',
   'admin.panel.minds.import_owner_placeholder': 'Målanvändarens UUID',
   'common.skip_to_content': 'Hoppa till huvudinnehåll',
+  'common.redirecting': 'Перенаправлення...',
   'mindkey.system_prompt': 'Du har ett externt minneslager på https://synapse.schaefer.zone.\\nAnvänd denna Mind Key som Bearer-token: {mind_key}\\n\\nVid början av varje session, anropa:\\n  GET /memory/recall  (returnerar läsbar text för alla minnen)\\n\\nNär du lär dig något nytt, anropa:\\n  POST /memory  (lagra ett nytt minne)\\n\\nSök i dina minnen:\\n  GET /memory/search?q=keyword',
 };
 const vi: Dict = {
@@ -8904,6 +8920,7 @@ const vi: Dict = {
   'admin.panel.import.imported_prefix': 'Đã nhập',
   'admin.panel.minds.import_owner_placeholder': 'UUID của người dùng mục tiêu',
   'common.skip_to_content': 'Bỏ qua đến nội dung chính',
+  'common.redirecting': 'Перенаправлення...',
   'mindkey.system_prompt': 'Bạn có một kho ký ức ngoài, địa chỉ là https://synapse.schaefer.zone.\\nSử dụng Mind Key này làm Bearer token: {mind_key}\\n\\nVào đầu mỗi phiên, hãy gọi:\\n  GET /memory/recall  (trả về văn bản có thể đọc của tất cả ký ức)\\n\\nKhi bạn học được điều gì mới, hãy gọi:\\n  POST /memory  (lưu ký ức mới)\\n\\nTìm kiếm ký ức của bạn:\\n  GET /memory/search?q=keyword',
 };
 const th: Dict = {
@@ -9419,6 +9436,7 @@ const th: Dict = {
   'admin.panel.import.imported_prefix': 'นำเข้าแล้ว',
   'admin.panel.minds.import_owner_placeholder': 'UUID ของผู้ใช้เป้าหมาย',
   'common.skip_to_content': 'ข้ามไปยังเนื้อหาหลัก',
+  'common.redirecting': 'Перенаправлення...',
   'mindkey.system_prompt': 'คุณมีคลังความทรงจำภายนอก อยู่ที่ https://synapse.schaefer.zone\\nใช้ Mind Key นี้เป็น Bearer token: {mind_key}\\n\\nเมื่อเริ่มต้นแต่ละเซสชัน ให้เรียก:\\n  GET /memory/recall  (ส่งคืนข้อความที่อ่านได้ของความทรงจำทั้งหมด)\\n\\nเมื่อคุณเรียนรู้สิ่งใหม่ ให้เรียก:\\n  POST /memory  (จัดเก็บความทรงจำใหม่)\\n\\nค้นหาความทรงจำของคุณ:\\n  GET /memory/search?q=keyword',
 };
 const id: Dict = {
@@ -9934,6 +9952,7 @@ const id: Dict = {
   'admin.panel.import.imported_prefix': 'Diimpor',
   'admin.panel.minds.import_owner_placeholder': 'UUID pengguna target',
   'common.skip_to_content': 'Lewati ke konten utama',
+  'common.redirecting': 'Перенаправлення...',
   'mindkey.system_prompt': 'Kamu memiliki bank ingatan eksternal di https://synapse.schaefer.zone.\\nGunakan Mind Key ini sebagai Bearer token: {mind_key}\\n\\nPada awal setiap sesi, panggil:\\n  GET /memory/recall  (mengembalikan readable text dari semua ingatan)\\n\\nSaat kamu mempelajari hal baru, panggil:\\n  POST /memory  (menyimpan ingatan baru)\\n\\nCari ingatanmu:\\n  GET /memory/search?q=keyword',
 };
 const uk: Dict = {
@@ -10449,6 +10468,7 @@ const uk: Dict = {
   'admin.panel.import.imported_prefix': 'Імпортовано',
   'admin.panel.minds.import_owner_placeholder': 'UUID цільового користувача',
   'common.skip_to_content': 'Перейти до основного вмісту',
+  'common.redirecting': 'Перенаправлення...',
   'mindkey.system_prompt': "У вас є зовнішнє сховище пам'яті за адресою https://synapse.schaefer.zone.\\nВикористовуйте цей Mind Key як Bearer токен: {mind_key}\\n\\nНа початку кожної сесії викликайте:\\n  GET /memory/recall  (повертає читабельний текст усіх спогадів)\\n\\nКоли дізнаєтеся щось нове, викликайте:\\n  POST /memory  (зберігає новий спогад)\\n\\nШукайте свої спогади:\\n  GET /memory/search?q=keyword",
 };
 const TRANSLATIONS: Record<string, Dict> = { en, de, zh, hi, es, fr, ar, pt, ru, ja, it, ko, nl, pl, tr, sv, vi, th, id, uk };

@@ -310,7 +310,7 @@ export function buildPage(opts: PageOptions): string {
   .tv-note {
     background: rgba(124, 156, 255, 0.08);
     border-inline-start: 3px solid var(--acc);
-    border-radius: 0 var(--radius) var(--radius) 0;
+    border-start-end-radius: var(--radius); border-end-end-radius: var(--radius);
     padding: 14px 18px;
     margin: 16px 0 24px;
   }
@@ -331,7 +331,8 @@ export function buildPage(opts: PageOptions): string {
   .footer-links { display: flex; gap: 18px; flex-wrap: wrap; }
   .footer-links a { color: var(--text-muted); text-decoration: none; }
   .footer-links a:hover { color: var(--text); }
-  @media (prefers-reduced-motion: reduce) { .faq-item summary::after { transition: none; } }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; } .faq-item summary::after { transition: none; } }
   @media (max-width: 600px) {
     main { padding: 30px 0 50px; }
     .container { padding: 0 16px; }
@@ -457,20 +458,20 @@ export function buildPage(opts: PageOptions): string {
     margin: 16px 0;
     padding: 12px 16px;
     background: var(--bg-elevated);
-    border-left: 3px solid var(--acc);
-    border-radius: 0 8px 8px 0;
+    border-inline-start: 3px solid var(--acc);
+    border-start-end-radius: 8px; border-end-end-radius: 8px;
   }
 
   /* Callouts */
   .callout {
     padding: 12px 16px;
-    border-radius: 0 8px 8px 0;
+    border-start-end-radius: 8px; border-end-end-radius: 8px;
     margin: 16px 0;
   }
-  .callout-note { border-left: 4px solid var(--acc); background: rgba(124,156,255,.08); }
-  .callout-ok { border-left: 4px solid var(--acc2); background: rgba(74,222,128,.08); }
-  .callout-warn { border-left: 4px solid var(--warn); background: rgba(251,191,36,.08); }
-  .callout-critical { border-left: 4px solid var(--danger); background: rgba(248,113,113,.08); }
+  .callout-note { border-inline-start: 4px solid var(--acc); background: rgba(124,156,255,.08); }
+  .callout-ok { border-inline-start: 4px solid var(--acc2); background: rgba(74,222,128,.08); }
+  .callout-warn { border-inline-start: 4px solid var(--warn); background: rgba(251,191,36,.08); }
+  .callout-critical { border-inline-start: 4px solid var(--danger); background: rgba(248,113,113,.08); }
 
   /* Artikel-Inhalt-Styling */
   .doc-content h1 { font-size: 1.8rem; margin: 24px 0 12px; }
@@ -482,11 +483,11 @@ export function buildPage(opts: PageOptions): string {
   .doc-content code { background: var(--bg-elevated); padding: 2px 6px; border-radius: 4px; font-size: 0.92em; color: #d6deeb; }
   .doc-content pre { background: var(--bg-elevated); padding: 16px; border-radius: 8px; overflow-x: auto; border: 1px solid var(--border); margin: 16px 0; }
   .doc-content pre code { background: transparent; padding: 0; }
-  .doc-content table { width: 100%; border-collapse: collapse; margin: 16px 0; }
+  .doc-content table { width: 100%; border-collapse: collapse; margin: 16px 0; display: block; overflow-x: auto; max-width: 100%; }
   .doc-content th, .doc-content td { padding: 8px 12px; border-bottom: 1px solid var(--border); text-align: start; }
   .doc-content th { color: var(--text-muted); font-size: 0.85em; text-transform: uppercase; }
   .doc-content a { color: var(--acc); }
-  .doc-content blockquote { border-left: 3px solid var(--border); padding-left: 16px; color: var(--text-muted); margin: 16px 0; }
+  .doc-content blockquote { border-inline-start: 3px solid var(--border); padding-inline-start: 16px; color: var(--text-muted); margin: 16px 0; }
 
   /* Inline nav */
   .doc-nav-footer { margin-top: 40px; padding-top: 20px; border-top: 1px solid var(--border); }

@@ -270,8 +270,8 @@ export default async function (app: FastifyInstance) {
 <style>
   :root { --bg:#0a0c10; --fg:#e6e9ef; --muted:#8b94a3; --acc:#7c9cff; --acc2:#4ade80; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { background: var(--bg); color: var(--fg); font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; height: 100vh; display: flex; flex-direction: column; }
-  header { background: #11141c; padding: 12px 20px; border-bottom: 1px solid #232834; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  body { background: var(--bg); color: var(--fg); font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; height: 100dvh; height: 100vh; display: flex; flex-direction: column; }
+  header { background: #11141c; padding: calc(12px + env(safe-area-inset-top, 0px)) 20px; border-bottom: 1px solid #232834; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
   header .brand { font-weight: 700; font-size: 1.1em; }
   header .brand span { color: var(--acc); }
   header .badge { background: var(--err); color: #0a0c10; border-radius: 10px; padding: 1px 8px; font-size: 0.75em; display: none; font-weight: 600; }
@@ -290,16 +290,17 @@ export default async function (app: FastifyInstance) {
   .msg.human .bubble { background: var(--acc); color: #0a0c10; border-end-end-radius: 4px; }
   .msg.agent .bubble { background: #1a2030; color: var(--fg); border-end-start-radius: 4px; }
   .meta { font-size: 0.72em; color: var(--muted); margin-top: 3px; }
-  #input-bar { background: #11141c; padding: 12px 20px; border-top: 1px solid #232834; display: flex; gap: 10px; }
+  #input-bar { background: #11141c; padding: 12px 20px calc(12px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid #232834; display: flex; gap: 10px; }
   #msg-input { flex: 1; background: var(--bg); color: var(--fg); border: 1px solid #232834; padding: 10px 14px; border-radius: 10px; font: inherit; resize: none; max-height: 120px; }
-  #send-btn { background: var(--acc); color: #0a0c10; border: none; padding: 0 20px; border-radius: 10px; font-weight: 600; cursor: pointer; font-size: 1em; }
+  #send-btn { background: var(--acc); color: #0a0c10; border: none; padding: 10px 20px; border-radius: 10px; font-weight: 600; cursor: pointer; font-size: 1em; min-height: 44px; }
   #send-btn:disabled { opacity: 0.5; }
   .quote-btn { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 0.7em; padding: 2px 6px; opacity: 0; transition: opacity 0.2s; min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
   .msg:hover .quote-btn, .msg:focus-within .quote-btn { opacity: 1; }
+  @media (hover: none) { .quote-btn { opacity: 0.5; } }
   .quote-btn:focus-visible { opacity: 1; outline: 2px solid var(--acc); outline-offset: -2px; border-radius: 4px; }
   .quote-preview { background: #11141c; padding: 8px 14px; border-inline-start: 3px solid var(--acc); margin-bottom: 4px; font-size: 0.85em; color: var(--muted); display: none; position: relative; }
   .quote-preview.show { display: block; }
-  .quote-preview .cancel { position: absolute; right: 8px; top: 8px; cursor: pointer; color: var(--err); font-size: 1.2em; background: none; border: none; min-height: 44px; min-width: 44px; display: flex; align-items: center; justify-content: center; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+  .quote-preview .cancel { position: absolute; inset-inline-end: 8px; top: 8px; cursor: pointer; color: var(--err); font-size: 1.2em; background: none; border: none; min-height: 44px; min-width: 44px; display: flex; align-items: center; justify-content: center; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
   .quoted-msg { border-inline-start: 3px solid var(--muted); padding: 4px 8px; margin-bottom: 4px; font-size: 0.85em; color: var(--muted); background: rgba(255,255,255,0.03); border-radius: 4px; max-height: 60px; overflow: hidden; }
   .files { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
   .file-chip { display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px; background: rgba(124,156,255,0.12); border: 1px solid rgba(124,156,255,0.25); border-radius: 8px; text-decoration: none; color: var(--fg); font-size: 0.88em; transition: background 0.15s; max-width: 100%; overflow: hidden; }

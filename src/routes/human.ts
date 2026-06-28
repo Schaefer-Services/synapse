@@ -450,6 +450,7 @@ function buildHumanPage(lang: string): string {
   .stats strong { color: var(--acc2); font-size: 1.4em; }
   footer { text-align: center; padding: 40px 20px; color: var(--muted); font-size: 0.85em; border-top: 1px solid #1a1f2a; }
   a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; } }
 </style>
 </head>
 <body>
@@ -509,6 +510,7 @@ function buildHumanPage(lang: string): string {
       '<strong>' + d.memories + '</strong> ${t.stats_memories}';
   });
 </script>
+<script>if('serviceWorker'in navigator){navigator.serviceWorker.register('/static/sw.js').catch(function(){})}</script>
 </body>
 </html>`;
 }

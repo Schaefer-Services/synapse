@@ -85,12 +85,12 @@ export function shell(
       <ul style="list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:2px;align-items:center">
         <li><a href="/user/dashboard">${t(l, 'nav.dashboard')}</a></li>
         <li><a href="/user/memories">${t(l, 'nav.memories')}</a></li>
-        <li><a href="/user/verify">${t(l, 'nav.verify')}</a></li>
+        <li><a href="/user/verify" class="nav-hide-sm">${t(l, 'nav.verify')}</a></li>
         <li><a href="/user/minds">${t(l, 'nav.minds')}</a></li>
-        <li><a href="/user/tasks">${t(l, 'nav.tasks')}</a></li>
-        <li><a href="/user/audit">${t(l, 'nav.audit')}</a></li>
-        <li><a href="/user/computers">${t(l, 'nav.computers')}</a></li>
-        <li><a href="/user/scripts">${t(l, 'nav.scripts')}</a></li>
+        <li><a href="/user/tasks" class="nav-hide-sm">${t(l, 'nav.tasks')}</a></li>
+        <li><a href="/user/audit" class="nav-hide-sm">${t(l, 'nav.audit')}</a></li>
+        <li><a href="/user/computers" class="nav-hide-sm">${t(l, 'nav.computers')}</a></li>
+        <li><a href="/user/scripts" class="nav-hide-sm">${t(l, 'nav.scripts')}</a></li>
         <li><a href="/chat">${t(l, 'nav.chat')}</a></li>
         <li><a href="/user/settings">${t(l, 'nav.settings')}</a></li>
         ${adminLink ? `<li>${adminLink}</li>` : ''}
@@ -116,7 +116,7 @@ export function shell(
   * { box-sizing: border-box; }
   body { background: var(--bg); color: var(--fg); font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; margin: 0; }
   nav { background: #11141c; padding: 12px 24px; border-bottom: 1px solid #232834; display: flex; gap: 20px; align-items: center; flex-wrap: wrap; }
-  nav .brand { font-size: 1.1em; font-weight: 700; margin-right: auto; }
+  nav .brand { font-size: 1.1em; font-weight: 700; margin-inline-end: auto; }
   nav .brand span { color: var(--acc); }
   nav a { color: var(--muted); text-decoration: none; padding: 8px 12px; min-height: 44px; display: inline-flex; align-items: center; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
   nav a:hover { color: var(--acc); }
@@ -131,9 +131,9 @@ export function shell(
   .card.err { border-color: #4a1a1a; }
   code { background: var(--code); padding: 2px 6px; border-radius: 4px; font-size: 0.9em; }
   pre { background: var(--code); padding: 14px; border-radius: 6px; overflow-x: auto; white-space: pre-wrap; word-wrap: break-word; }
-  input, textarea, select { background: var(--code); color: var(--fg); border: 1px solid #232834; padding: 8px 12px; border-radius: 6px; font: inherit; width: 100%; min-height: 44px; }
+  input, textarea, select { background: var(--code); color: var(--fg); border: 1px solid #232834; padding: 8px 12px; border-radius: 6px; font: inherit; width: 100%; min-height: 44px; font-size: 16px; }
   input[type=submit], button, .btn { background: var(--acc); color: #0a0c10; border: none; padding: 8px 16px; border-radius: 6px; font-weight: 600; cursor: pointer; text-decoration: none; display: inline-block; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
-  .btn-sm { font-size: 0.82em; padding: 4px 12px; }
+  .btn-sm { font-size: 0.82em; padding: 4px 12px; min-height: 44px; }
   button.danger { background: var(--err); }
   button.secondary { background: #2a3142; color: var(--fg); }
   .muted { color: var(--muted); }
@@ -152,6 +152,7 @@ export function shell(
   .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
   .sr-only:focus-visible, a.sr-only:focus-visible { position: static; width: auto; height: auto; padding: 8px 16px; margin: 0; overflow: visible; clip: auto; background: var(--acc); color: #0a0c10; z-index: 9999; }
   .table-wrap { overflow-x: auto; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; } }
   @media (max-width: 900px) {
     table { font-size: 0.85em; }
     th, td { padding: 6px 8px; }
@@ -168,6 +169,13 @@ export function shell(
     table { font-size: 0.85em; }
     th, td { padding: 6px 8px; }
   }
+  @media (max-width: 480px) {
+    main { padding: 12px 8px; }
+    nav { padding: 8px; gap: 4px; }
+    nav a { padding: 6px 8px; font-size: 0.82em; }
+    .nav-hide-sm { display: none; }
+    h1 { font-size: 1.1rem; }
+  }
 </style>
 </head>
 <body>
@@ -177,6 +185,7 @@ ${bannerHtml}
 <main id="main-content">
 ${body}
 </main>
+<footer style="padding:12px 20px;text-align:center;color:var(--muted);font-size:0.75em;border-top:1px solid #232834;margin-top:24px">🧠 Synapse Memory</footer>
 <script>if('serviceWorker'in navigator){navigator.serviceWorker.register('/static/sw.js').catch(function(){})}</script>
 </body>
 </html>`;

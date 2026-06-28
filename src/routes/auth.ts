@@ -364,6 +364,7 @@ export default async function (app: FastifyInstance) {
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { background: #0a0c10; color: #e6e9ef; font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; min-height: 100vh; display: flex; align-items: center; justify-content: center; }
+  input, textarea, select { font-size: 16px; }
   .modal-overlay { position: fixed; inset: 0; background: rgba(10,12,16,0.9); backdrop-filter: blur(8px); display: flex; align-items: center; justify-content: center; z-index: 1000; }
   .modal { background: #11141c; border: 1px solid #1a1f2a; border-radius: 16px; padding: 40px; width: 100%; max-width: 420px; margin: 20px; box-shadow: 0 20px 60px rgba(0,0,0,0.5); }
   .modal h1 { text-align: center; font-size: 1.8em; margin-bottom: 4px; }
@@ -373,7 +374,7 @@ export default async function (app: FastifyInstance) {
   .form-group label { display: block; color: #8b94a3; font-size: 0.85em; margin-bottom: 6px; }
   .form-group input { width: 100%; background: #0a0c10; color: #e6e9ef; border: 1px solid #232834; padding: 12px 16px; border-radius: 10px; font: inherit; }
   .form-group input:focus { outline: none; border-color: #7c9cff; box-shadow: 0 0 0 2px rgba(124,156,255,0.5); }
-  .btn-primary { width: 100%; background: #7c9cff; color: #0a0c10; border: none; padding: 12px; border-radius: 10px; font-weight: 700; font-size: 1em; cursor: pointer; margin-top: 8px; }
+  .btn-primary { width: 100%; background: #7c9cff; color: #0a0c10; border: none; padding: 14px; border-radius: 10px; font-weight: 700; font-size: 1em; cursor: pointer; margin-top: 8px; min-height: 44px; }
   .btn-primary:hover { background: #6b8aef; }
   .switch-text { text-align: center; margin-top: 20px; color: #8b94a3; font-size: 0.9em; }
   .switch-text a { color: #7c9cff; text-decoration: none; }
@@ -394,6 +395,7 @@ export default async function (app: FastifyInstance) {
     .modal .subtitle { font-size: 0.85em; margin-bottom: 20px; }
     .tab { font-size: 0.85em; padding: 8px 6px; }
   }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; backdrop-filter: none !important; } }
 </style>
 </head>
 <body>
@@ -404,16 +406,16 @@ export default async function (app: FastifyInstance) {
   <p class="subtitle">${at(lang, 'subtitle')}</p>
 ${errorDisabled ? `<div class="error-msg" style="display:block">${at(lang, 'err_disabled')}</div>` : ''}
   <div class="tab-row" role="tablist">
-    <div class="tab${initialTab === 'login' ? ' active' : ''}" role="tab" aria-selected="${initialTab === 'login'}" aria-controls="login-section" tabindex="0" onclick="switchTab('login')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();switchTab('login')}">${at(lang, 'tab_login')}</div>
-    <div class="tab${initialTab === 'register' ? ' active' : ''}" role="tab" aria-selected="${initialTab === 'register'}" aria-controls="register-section" tabindex="0" onclick="switchTab('register')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();switchTab('register')}">${at(lang, 'tab_register')}</div>
-    <div class="tab${initialTab === 'forgot' ? ' active' : ''}" role="tab" aria-selected="${initialTab === 'forgot'}" aria-controls="forgot-section" tabindex="0" onclick="switchTab('forgot')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();switchTab('forgot')}">${at(lang, 'tab_forgot')}</div>
+    <div class="tab${initialTab === 'login' ? ' active' : ''}" role="tab" id="tab-login" aria-selected="${initialTab === 'login'}" aria-controls="login-section" tabindex="${initialTab === 'login' ? '0' : '-1'}" onclick="switchTab('login')" onkeydown="handleTabKeydown(event,'login')">${at(lang, 'tab_login')}</div>
+    <div class="tab${initialTab === 'register' ? ' active' : ''}" role="tab" id="tab-register" aria-selected="${initialTab === 'register'}" aria-controls="register-section" tabindex="${initialTab === 'register' ? '0' : '-1'}" onclick="switchTab('register')" onkeydown="handleTabKeydown(event,'register')">${at(lang, 'tab_register')}</div>
+    <div class="tab${initialTab === 'forgot' ? ' active' : ''}" role="tab" id="tab-forgot" aria-selected="${initialTab === 'forgot'}" aria-controls="forgot-section" tabindex="${initialTab === 'forgot' ? '0' : '-1'}" onclick="switchTab('forgot')" onkeydown="handleTabKeydown(event,'forgot')">${at(lang, 'tab_forgot')}</div>
   </div>
 
   <div id="error-msg" class="error-msg" role="alert" aria-live="assertive"></div>
   <div id="success-msg" class="success-msg" role="status" aria-live="polite"></div>
 
   <!-- Login -->
-  <div id="login-section" class="form-section${initialTab === 'login' ? ' active' : ''}" role="tabpanel" aria-labelledby="auth-title">
+  <div id="login-section" class="form-section${initialTab === 'login' ? ' active' : ''}" role="tabpanel" aria-labelledby="tab-login" aria-hidden="${initialTab !== 'login'}">
     <form id="login-form" onsubmit="return doLogin(event)">
       <div class="form-group">
         <label for="login-email">${at(lang, 'lbl_email')}</label>
@@ -428,7 +430,7 @@ ${errorDisabled ? `<div class="error-msg" style="display:block">${at(lang, 'err_
   </div>
 
   <!-- Register -->
-  <div id="register-section" class="form-section${initialTab === 'register' ? ' active' : ''}" role="tabpanel" aria-labelledby="auth-title">
+  <div id="register-section" class="form-section${initialTab === 'register' ? ' active' : ''}" role="tabpanel" aria-labelledby="tab-register" aria-hidden="${initialTab !== 'register'}">
     <form id="register-form" onsubmit="return doRegister(event)">
       <div class="form-group">
         <label for="reg-email">${at(lang, 'lbl_email')}</label>
@@ -447,7 +449,7 @@ ${errorDisabled ? `<div class="error-msg" style="display:block">${at(lang, 'err_
   </div>
 
   <!-- Forgot Password -->
-  <div id="forgot-section" class="form-section${initialTab === 'forgot' ? ' active' : ''}" role="tabpanel" aria-labelledby="auth-title">
+  <div id="forgot-section" class="form-section${initialTab === 'forgot' ? ' active' : ''}" role="tabpanel" aria-labelledby="tab-forgot" aria-hidden="${initialTab !== 'forgot'}">
     ${!smtpOk ? '<div class="error-msg" style="display:block">⚠️ ' + at(lang, 'smtp_warn') + '</div>' : ''}
     <form id="forgot-form" onsubmit="return doForgot(event)">
       <div class="form-group">
@@ -484,6 +486,7 @@ ${errorDisabled ? `<div class="error-msg" style="display:block">${at(lang, 'err_
 
     // Focus trap: keep Tab/Shift+Tab within the dialog
     dialog.addEventListener('keydown', function(e) {
+      if (e.key === 'Escape') { window.location.href = '/human'; return; }
       if (e.key !== 'Tab') return;
       var focusable = dialog.querySelectorAll('input, button, [tabindex]:not([tabindex="-1"])');
       var first = focusable[0], last = focusable[focusable.length - 1];
@@ -495,9 +498,21 @@ ${errorDisabled ? `<div class="error-msg" style="display:block">${at(lang, 'err_
     });
   })();
 
+  var tabOrder = ['login', 'register', 'forgot'];
+  function handleTabKeydown(e, tab) {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); switchTab(tab); }
+    var idx = tabOrder.indexOf(tab);
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      e.preventDefault();
+      var next = e.key === 'ArrowRight' ? (idx + 1) % 2 : (idx - 1 + 2) % 2;
+      switchTab(tabOrder[next]);
+      document.getElementById('tab-' + tabOrder[next]).focus();
+    }
+  }
+
   function switchTab(tab) {
-    document.querySelectorAll('.tab').forEach(t => { t.classList.remove('active'); t.setAttribute('aria-selected', 'false'); });
-    document.querySelectorAll('.form-section').forEach(s => s.classList.remove('active'));
+    document.querySelectorAll('.tab').forEach(t => { t.classList.remove('active'); t.setAttribute('aria-selected', 'false'); t.setAttribute('tabindex', '-1'); });
+    document.querySelectorAll('.form-section').forEach(s => { s.classList.remove('active'); s.setAttribute('aria-hidden', 'true'); });
     var focusTarget = null;
     if (tab === 'login') {
       document.querySelector('.tab-row').style.display = 'flex';
@@ -505,6 +520,8 @@ ${errorDisabled ? `<div class="error-msg" style="display:block">${at(lang, 'err_
       const tab0 = document.querySelectorAll('.tab')[0];
       tab0.classList.add('active');
       tab0.setAttribute('aria-selected', 'true');
+      tab0.setAttribute('tabindex', '0');
+      document.getElementById('login-section').setAttribute('aria-hidden', 'false');
       focusTarget = document.getElementById('login-email');
     } else if (tab === 'register') {
       document.querySelector('.tab-row').style.display = 'flex';
@@ -512,10 +529,13 @@ ${errorDisabled ? `<div class="error-msg" style="display:block">${at(lang, 'err_
       const tab1 = document.querySelectorAll('.tab')[1];
       tab1.classList.add('active');
       tab1.setAttribute('aria-selected', 'true');
+      tab1.setAttribute('tabindex', '0');
+      document.getElementById('register-section').setAttribute('aria-hidden', 'false');
       focusTarget = document.getElementById('reg-email');
     } else if (tab === 'forgot') {
       document.querySelector('.tab-row').style.display = 'none';
       document.getElementById('forgot-section').classList.add('active');
+      document.getElementById('forgot-section').setAttribute('aria-hidden', 'false');
       focusTarget = document.getElementById('forgot-email');
     }
     if (focusTarget) focusTarget.focus();
