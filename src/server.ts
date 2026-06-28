@@ -4,6 +4,7 @@ import cookie from '@fastify/cookie';
 import formbody from '@fastify/formbody';
 import multipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
+import fastifyCompress from '@fastify/compress';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getGlobalStats } from './db/index.js';
@@ -13,7 +14,7 @@ import { attachRateLimitHeaders } from './lib/auth.js';
 let globalStatsCache: { data: any; ts: number } | null = null;
 const GLOBAL_STATS_TTL_MS = 10_000; // 10 seconds
 
-async function getCachedGlobalStats() {
+export async function getCachedGlobalStats() {
   const now = Date.now();
   if (globalStatsCache && now - globalStatsCache.ts < GLOBAL_STATS_TTL_MS) {
     return globalStatsCache.data;
@@ -69,14 +70,23 @@ app.register(cookie, { secret: process.env.JWT_SECRET });
 app.register(formbody);
 app.register(multipart, { limits: { fileSize: 10 * 1024 * 1024 } });
 
+// E5-1: Global response compression (gzip/brotli). Reduces transfer sizes
+// by 70-85% for HTML/JSON responses. Defense-in-depth alongside nginx gzip.
+app.register(fastifyCompress, { global: true });
+
 await app.register(fastifyStatic, {
   root: resolve(__dirname, '../public'),
   prefix: '/static/',
   decorateReply: false,
   setHeaders: (res, path) => {
-    // Allow service worker to control entire origin scope
+    // E5-5-3: Proper Cache-Control for static assets
     if (path.endsWith('sw.js')) {
       res.setHeader('Service-Worker-Allowed', '/');
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    } else if (path.endsWith('.svg') || path.endsWith('.png') || path.endsWith('.ico') || path.endsWith('.webmanifest')) {
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+    } else {
+      res.setHeader('Cache-Control', 'public, max-age=3600');
     }
   },
 });
@@ -95,9 +105,10 @@ await app.register(fastifyStatic, {
 // human UI uses inline <style> and <script> extensively. CSP would
 // break it. That's a trade-off for another day.
 // ===================================================================
-app.addHook('onSend', async (req, reply, payload) => {
+// E5-4-7: Synchronous hook — avoids unnecessary Promise overhead per request.
+// E5-5-6: Removed duplicate X-Content-Type-Options (nginx already sets it).
+app.addHook('onSend', (req, reply, payload) => {
   reply.header('Referrer-Policy', 'no-referrer');
-  reply.header('X-Content-Type-Options', 'nosniff');
   reply.header('X-Frame-Options', 'DENY');
   reply.header('Permissions-Policy', 'geolocation=(), microphone=(), camera=(), payment=()');
   // D5-1: Strict-Transport-Security — force HTTPS on all future requests
@@ -105,9 +116,13 @@ app.addHook('onSend', async (req, reply, payload) => {
   if (process.env.NODE_ENV !== 'test') {
     reply.header('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   }
+  // E5-5-9: Cache-Control on dynamic HTML responses
+  const ct = reply.getHeader('content-type');
+  if (typeof ct === 'string' && ct.includes('text/html')) {
+    reply.header('Cache-Control', 'no-cache');
+  }
   // Attach rate-limit headers for query-param-authenticated requests.
   // No-op for header-authenticated requests (no rate limit applies).
-  // This makes the 60 req/min limit transparent to clients (analysis point #6).
   attachRateLimitHeaders(req, reply);
   return payload;
 });

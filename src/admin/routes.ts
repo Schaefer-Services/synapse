@@ -17,6 +17,22 @@ import {
   createInstallCode, listComputers, getComputer, deleteComputer, disableComputer,
   createCommand, listCommands,
 } from '../db/index.js';
+
+// E5-UJ-4-9: isUserDisabled cache (60s TTL) — avoids DB round-trip per request
+const _disabledCache = new Map<string, { disabled: boolean; ts: number }>();
+const _DISABLED_CACHE_TTL = 60_000;
+function getCachedDisabled(userId: string): boolean | null {
+  const entry = _disabledCache.get(userId);
+  if (!entry) return null;
+  if (Date.now() - entry.ts > _DISABLED_CACHE_TTL) { _disabledCache.delete(userId); return null; }
+  return entry.disabled;
+}
+function setCachedDisabled(userId: string, disabled: boolean): void {
+  _disabledCache.set(userId, { disabled, ts: Date.now() });
+}
+function invalidateDisabledCache(userId: string): void {
+  _disabledCache.delete(userId);
+}
 import { sendPasswordResetEmail, isSmtpConfigured } from '../lib/smtp.js';
 import { detectLang, t, buildLangSelector, LANGUAGES } from '../lib/i18n.js';
 import { isRTL } from '../routes/i18n/index.js';
@@ -279,7 +295,11 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
     // keep using their existing session. We clear the cookie and bounce them
     // to /auth so the next login attempt sees the disabled error. This runs
     // AFTER verifyToken (so we have a userId) and BEFORE any route handler.
-    if (await isUserDisabled(payload.userId)) {
+    // E5-UJ-4-9: Check cache first to avoid DB round-trip per request
+    const _cached = getCachedDisabled(payload.userId);
+    const _isDis = _cached !== null ? _cached : await isUserDisabled(payload.userId);
+    if (_cached === null) setCachedDisabled(payload.userId, _isDis);
+    if (_isDis) {
       reply.clearCookie(SESSION_COOKIE, { path: '/', secure: process.env.NODE_ENV !== 'test', sameSite: 'strict' });
       return reply.redirect('/auth?tab=login&error=disabled', 303);
     }

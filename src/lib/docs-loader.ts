@@ -13,7 +13,8 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { marked, Renderer } from 'marked';
 import matter from 'gray-matter';
-import hljs from 'highlight.js';
+// E5-4-3: Import only common languages (~300KB) instead of full library (~9.3MB)
+import hljs from 'highlight.js/lib/common';
 
 // Pfad zum Content-Verzeichnis (relativ zum Repo-Root).
 // In Docker/production zeigt process.cwd() auf den App-Root.

@@ -62,6 +62,17 @@ const pool = new Pool({
   idleTimeoutMillis: 30000,
   // E2-11: Fail fast if pool is exhausted instead of queuing forever.
   connectionTimeoutMillis: 5000,
+  // E5-CB-1-30: Default statement timeout prevents runaway queries from
+  // holding connections indefinitely. 30s is generous for analytics; cron
+  // jobs with their own 30s fetch timeout will still work.
+  // NOTE: pg Pool doesn't have typed statement_timeout option; this is
+  // passed as a raw option. We set it per-session in the onConnect hook instead.
+});
+
+// E5-CB-1-30: Set statement_timeout on every new connection.
+// Prevents a single runaway query from holding a pool connection forever.
+pool.on('connect', (client) => {
+  client.query('SET statement_timeout = 30000').catch(() => {});
 });
 
 // Load schema on startup. schema-postgres.sql is idempotent (CREATE TABLE IF
@@ -79,16 +90,33 @@ const SCHEMA_ADVISORY_LOCK_KEY = 987654321;
 await pool.query('SELECT pg_advisory_lock($1)', [SCHEMA_ADVISORY_LOCK_KEY]);
 try {
   await pool.query(_schemaSql);
-  // One-time migration: rebuild search_vector from 'english' to 'simple' config.
-  // The trigger now uses 'simple', but existing rows were indexed with 'english'.
-  // We detect this by checking if any row has a non-null search_vector and rebuild
-  // only if the query language was changed. This is idempotent — running it on
-  // already-'simple' vectors just re-indexes with the same config (Cycle A, A-15).
-  await pool.query(`
-    UPDATE memories SET search_vector =
-      to_tsvector('simple', COALESCE(content, '') || ' ' || COALESCE(tags::text, ''))
-    WHERE search_vector IS NOT NULL
-  `);
+  // E5-CB-1-18: One-time migration — track schema version to avoid
+  // re-running the full-table search_vector rebuild on every boot.
+  // Previously this UPDATE touched every row with a search_vector on startup,
+  // which blocked boot for seconds on large databases.
+  const _schemaVersion = 2; // bump when migration logic changes
+  let _currentVersion = 0;
+  try {
+    const _svResult = await pool.query(
+      "SELECT COALESCE((SELECT value FROM _meta WHERE key = 'schema_version')::int, 0) AS v"
+    );
+    _currentVersion = parseInt(_svResult.rows[0]?.v ?? '0', 10);
+  } catch { /* _meta table doesn't exist yet */ }
+  if (_currentVersion < _schemaVersion) {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS _meta (key TEXT PRIMARY KEY, value TEXT);
+    `);
+    // Rebuild search_vector from 'english' to 'simple' config.
+    await pool.query(`
+      UPDATE memories SET search_vector =
+        to_tsvector('simple', COALESCE(content, '') || ' ' || COALESCE(tags::text, ''))
+      WHERE search_vector IS NOT NULL
+    `);
+    await pool.query(
+      "INSERT INTO _meta (key, value) VALUES ('schema_version', $1) ON CONFLICT (key) DO UPDATE SET value = $1",
+      [String(_schemaVersion)]
+    );
+  }
 } finally {
   await pool.query('SELECT pg_advisory_unlock($1)', [SCHEMA_ADVISORY_LOCK_KEY]);
 }
@@ -474,24 +502,24 @@ export async function storeMemory(mindId: string, data: {
   const tags = JSON.stringify(sanitizedTags);
   const expires = data.expires_at ?? null;
 
-  // If key is provided, try upsert.
-  // Note: upserts preserve existing verification status. If a memory was
-  // verified by a human, re-storing it (even with new content) does NOT
-  // automatically un-verify — the human must explicitly re-verify if the
-  // content changed materially. This is a deliberate trust preservation
-  // choice: we don't silently revoke human-confirmed truth.
+  // E5-CB-1-4 / E5-CB-5-1: Atomic upsert via INSERT ON CONFLICT.
+  // Fixes TOCTOU race condition where two concurrent requests could both
+  // observe "no existing row" and both INSERT, causing duplicate keys or
+  // constraint violations. Also reduces 2 sequential queries to 1.
+  // Preserves verified_at/verified_by on conflict (trust preservation).
   if (sanitizedKey) {
-    const { rows } = await pool.query(
-      'SELECT id, verified_at, verified_by FROM memories WHERE mind_id = $1 AND key = $2',
-      [mindId, sanitizedKey]
+    const { rows: upserted } = await pool.query(
+      `INSERT INTO memories (id, mind_id, category, key, content, tags, priority, created_at, updated_at, expires_at, source, confidence, verified_at, verified_by)
+       VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10, $11, $12, NULL, NULL)
+       ON CONFLICT (mind_id, key) DO UPDATE SET
+         category = EXCLUDED.category, content = EXCLUDED.content, tags = EXCLUDED.tags,
+         priority = EXCLUDED.priority, updated_at = EXCLUDED.updated_at, expires_at = EXCLUDED.expires_at,
+         source = EXCLUDED.source, confidence = EXCLUDED.confidence
+       RETURNING id, (xmax != 0) AS updated`,
+      [id, mindId, data.category, sanitizedKey, sanitizedContent, tags, priority, now, now, expires, source, confidence]
     );
-    const existing = rows[0];
-    if (existing) {
-      await pool.query(
-        `UPDATE memories SET category = $1, content = $2, tags = $3::jsonb, priority = $4, updated_at = $5, expires_at = $6, source = $7, confidence = $8 WHERE id = $9`,
-        [data.category, sanitizedContent, tags, priority, now, expires, source, confidence, existing.id]
-      );
-      return { id: existing.id, updated: true };
+    if (upserted.length > 0) {
+      return { id: upserted[0].id, updated: !!upserted[0].updated };
     }
   }
 
@@ -509,7 +537,8 @@ export async function listMemories(mindId: string, opts?: {
   limit?: number;
   offset?: number;
 }) {
-  let sql = 'SELECT * FROM memories WHERE mind_id = $1';
+  // E5-CB-1-13: Exclude search_vector (large tsvector) and embedding
+  let sql = 'SELECT id, mind_id, category, key, content, tags, priority, source, confidence, created_at, updated_at, expires_at, verified_at, verified_by FROM memories WHERE mind_id = $1';
   const params: any[] = [mindId];
   let paramIdx = 2;
 
@@ -544,9 +573,9 @@ export async function searchMemories(mindId: string, query: string, limit: numbe
   // and German stop words are not removed). 'simple' only splits on whitespace/
   // punctuation — works reasonably for all languages (Cycle A, A-15).
   const { rows } = await pool.query(
-    `SELECT m.* FROM memories m
-     WHERE m.mind_id = $1 AND m.search_vector @@ plainto_tsquery('simple', $2)
-     ORDER BY ts_rank(m.search_vector, plainto_tsquery('simple', $2)) DESC
+    `SELECT id, mind_id, category, key, content, tags, priority, source, confidence, created_at, updated_at, expires_at, verified_at, verified_by FROM memories
+     WHERE mind_id = $1 AND search_vector @@ plainto_tsquery('simple', $2)
+     ORDER BY ts_rank(search_vector, plainto_tsquery('simple', $2)) DESC
      LIMIT $3`,
     [mindId, query, limit]
   );
@@ -808,7 +837,8 @@ export async function getRelatedMemories(mindId: string, memoryId: string, limit
   // filter into SQL efficiently. The cap matches semanticSearch / /mind/export.
   // At ~1KB per memory row, 50k rows ≈ 50MB — bounded memory spike per request.
   const MAX_RELATED_SCAN = 50_000;
-  const { rows: allMemories } = await pool.query('SELECT * FROM memories WHERE mind_id = $1 AND id != $2 LIMIT $3', [mindId, memoryId, MAX_RELATED_SCAN]);
+  // E5-CB-1-7: Only fetch id + tags — content/search_vector not needed for tag overlap.
+  const { rows: allMemories } = await pool.query('SELECT id, tags FROM memories WHERE mind_id = $1 AND id != $2 LIMIT $3', [mindId, memoryId, MAX_RELATED_SCAN]);
   const related = allMemories
     .map(m => {
       const mTags = (m.tags ?? []) as string[];
@@ -1038,11 +1068,16 @@ export async function getUserById(userId: string) {
 
 // === Admin: list all users ===
 export async function listAllUsers() {
+  // E5-CB-1-9: Use LEFT JOINs with pre-aggregated counts instead of
+  // correlated subqueries (2N subqueries → 2 JOINs).
   const { rows } = await pool.query(
     `SELECT u.id, u.email, u.display_name, u.created_at, u.is_admin, u.disabled,
-      (SELECT COUNT(*) FROM minds WHERE user_id = u.id) as mind_count,
-      (SELECT COUNT(*) FROM memories m JOIN minds mi ON m.mind_id = mi.id WHERE mi.user_id = u.id) as memory_count
-     FROM users u ORDER BY u.created_at ASC LIMIT 1000`
+       COALESCE(mc.cnt, 0) AS mind_count,
+       COALESCE(memcnt.cnt, 0) AS memory_count
+     FROM users u
+     LEFT JOIN (SELECT user_id, COUNT(*) AS cnt FROM minds GROUP BY user_id) mc ON mc.user_id = u.id
+     LEFT JOIN (SELECT mi.user_id, COUNT(*) AS cnt FROM memories m JOIN minds mi ON m.mind_id = mi.id GROUP BY mi.user_id) memcnt ON memcnt.user_id = u.id
+     ORDER BY u.created_at ASC LIMIT 1000`
   );
   return rows;
 }
@@ -1263,10 +1298,13 @@ export async function importIntoMind(mindId: string, memories: any[]): Promise<{
  * Used by the admin panel's user-detail and "all minds" views.
  */
 export async function listMindsForUser(userId: string): Promise<any[]> {
+  // E5-CB-1-28: Use LEFT JOIN with pre-aggregated count instead of
+  // correlated subquery (N subqueries → 1 JOIN).
   const { rows } = await pool.query(
     `SELECT m.id, m.user_id, m.name, m.description, m.mind_key, m.created_at, m.last_access,
-      (SELECT COUNT(*) FROM memories WHERE mind_id = m.id) as memory_count
+       COALESCE(mc.cnt, 0) AS memory_count
      FROM minds m
+     LEFT JOIN (SELECT mind_id, COUNT(*) AS cnt FROM memories GROUP BY mind_id) mc ON mc.mind_id = m.id
      WHERE m.user_id = $1
      ORDER BY m.created_at DESC`,
     [userId]
@@ -1331,23 +1369,26 @@ export async function redeemInstallCode(code: string, computerInfo: {
   platform_release: string;
   python: string;
 }): Promise<{ computer_id: string; computer_token: string; name: string } | null> {
-  const { rows } = await pool.query(
-    `SELECT * FROM computer_install_codes
-     WHERE code = $1 AND used_at IS NULL AND expires_at > $2`,
-    [code, Math.floor(Date.now() / 1000)]
-  );
-  const row = rows[0];
-  if (!row) return null;
-
+  // E5-CB-5-2: Move SELECT inside transaction with FOR UPDATE to prevent
+  // double-redeem of one-time install codes under concurrent requests.
   const computerId = randomUUID();
   const computerToken = randomUUID() + randomUUID().replace(/-/g, '');
   const now = Math.floor(Date.now() / 1000);
 
-  // E3-4: Wrap computer creation + code marking in a transaction.
-  // Without it, a failure in the UPDATE leaves the code reusable.
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+    const { rows } = await client.query(
+      `SELECT * FROM computer_install_codes
+       WHERE code = $1 AND used_at IS NULL AND expires_at > $2
+       FOR UPDATE`,
+      [code, now]
+    );
+    const row = rows[0];
+    if (!row) {
+      await client.query('ROLLBACK');
+      return null;
+    }
     // Create the computer record
     await client.query(
       `INSERT INTO computers (id, user_id, name, platform, platform_release, python_version, computer_token, created_at, last_seen)
@@ -1389,7 +1430,8 @@ export async function listComputers(userId: string) {
   const { rows } = await pool.query(
     `SELECT id, name, platform, platform_release, python_version, created_at, last_seen, online, disabled
      FROM computers WHERE user_id = $1
-     ORDER BY created_at DESC`,
+     ORDER BY created_at DESC
+     LIMIT 500`,
     [userId]
   );
   return rows;
@@ -1586,9 +1628,13 @@ export async function semanticSearch(
   // At 768×4=3KB per embedding, 50k rows ≈ 150MB. The JS-side similarity
   // computation and sort already caps output at `limit`, but we need to
   // bound the input set to avoid OOM on large minds.
-  const MAX_EMBEDDING_SCAN = 50000;
+  // E5-CB-1-6: Reduced from 50K to 10K to cap memory usage at ~30MB.
+  // E5-CB-2-2: Excluded search_vector, expires_at, updated_at, created_at, verified_by.
+  const MAX_EMBEDDING_SCAN = 10_000;
   const { rows } = await pool.query(
-    `SELECT m.*, me.embedding FROM memories m
+    `SELECT m.id, m.mind_id, m.category, m.key, m.content, m.tags, m.priority,
+            m.source, m.confidence, m.verified_at,
+            me.embedding FROM memories m
      JOIN memory_embeddings me ON m.id = me.memory_id
      WHERE m.mind_id = $1
      LIMIT $2`,
@@ -1637,12 +1683,14 @@ function cosineSimilarity(a: Float32Array, b: Float32Array): number {
 
 /** List all minds across all users, joined with owner info and memory count. */
 export async function listAllMinds(): Promise<any[]> {
+  // E5-CB-1-29: Use LEFT JOIN with pre-aggregated count.
   const { rows } = await pool.query(`
     SELECT m.id, m.name, m.description, m.created_at, m.last_access, m.user_id,
            u.email AS user_email, u.display_name AS user_display_name,
-           (SELECT COUNT(*) FROM memories WHERE mind_id = m.id) AS memory_count
+           COALESCE(mc.cnt, 0) AS memory_count
     FROM minds m
     JOIN users u ON m.user_id = u.id
+    LEFT JOIN (SELECT mind_id, COUNT(*) AS cnt FROM memories GROUP BY mind_id) mc ON mc.mind_id = m.id
     ORDER BY m.created_at DESC
     LIMIT 1000
   `);
@@ -1672,8 +1720,9 @@ export async function listAllMemories(opts?: {
   const limit = opts?.limit || 100;
   const offset = opts?.offset || 0;
 
+  // E5-CB-1-13: Exclude search_vector
   const { rows } = await pool.query(
-    `SELECT * FROM memories ${where} ORDER BY created_at DESC LIMIT $${idx++} OFFSET $${idx++}`,
+    `SELECT id, mind_id, category, key, content, tags, priority, source, confidence, created_at, updated_at, expires_at, verified_at, verified_by FROM memories ${where} ORDER BY created_at DESC LIMIT $${idx++} OFFSET $${idx++}`,
     [...params, limit, offset]
   );
   return rows;
@@ -1681,14 +1730,16 @@ export async function listAllMemories(opts?: {
 
 /** Get a single memory by ID (no mind_id scoping — admin access). */
 export async function getMemoryById(memoryId: string): Promise<any | null> {
-  const { rows } = await pool.query('SELECT * FROM memories WHERE id = $1', [memoryId]);
+  const { rows } = await pool.query('SELECT id, mind_id, category, key, content, tags, priority, source, confidence, created_at, updated_at, expires_at, verified_at, verified_by FROM memories WHERE id = $1', [memoryId]);
   return rows[0] || null;
 }
 
 /** Search memories globally across all minds (admin). */
 export async function searchMemoriesGlobal(query: string, limit: number = 50): Promise<any[]> {
+  // E5-CB-1-27: Exclude search_vector from SELECT *
   const { rows } = await pool.query(
-    `SELECT *, ts_rank_cd(search_vector, plainto_tsquery('simple', $1)) AS rank
+    `SELECT id, mind_id, category, key, content, tags, priority, source, confidence, created_at, updated_at, expires_at, verified_at, verified_by,
+            ts_rank_cd(search_vector, plainto_tsquery('simple', $1)) AS rank
      FROM memories
      WHERE search_vector @@ plainto_tsquery('simple', $1)
      ORDER BY rank DESC
@@ -1746,12 +1797,14 @@ export async function updateUserDisplayName(userId: string, displayName: string)
 
 /** List all computers across all users with owner info. */
 export async function listAllComputers(): Promise<any[]> {
+  // E5-CB-1-25: Reduced LIMIT, excluded computer_token (sensitive credential)
   const { rows } = await pool.query(`
-    SELECT c.*, u.email AS user_email, u.display_name AS user_display_name
+    SELECT c.id, c.name, c.platform, c.platform_release, c.python_version, c.created_at, c.last_seen, c.online, c.disabled,
+           u.email AS user_email, u.display_name AS user_display_name
     FROM computers c
     JOIN users u ON c.user_id = u.id
     ORDER BY c.created_at DESC
-    LIMIT 5000
+    LIMIT 1000
   `);
   return rows;
 }

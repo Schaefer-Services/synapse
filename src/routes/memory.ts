@@ -372,7 +372,8 @@ export default async function (app: FastifyInstance) {
     // retries with the same key return the same response — no duplicates.
     const idempotencyKey = (req.headers['idempotency-key'] as string || '').trim();
     if (idempotencyKey) {
-      const cached = idempotencyCache.get(`${mind.id}:${idempotencyKey}`);
+      const cachedEntry = idempotencyCache.get(`${mind.id}:${idempotencyKey}`);
+      const cached = cachedEntry?.response;
       if (cached) return reply.send(cached);
     }
 
@@ -417,7 +418,7 @@ export default async function (app: FastifyInstance) {
       }).catch(() => { /* ignore — embedding is best-effort */ });
 
       if (idempotencyKey) {
-        idempotencyCache.set(`${mind.id}:${idempotencyKey}`, response);
+        idempotencyCache.set(`${mind.id}:${idempotencyKey}`, { response, ts: Date.now() });
         // TTL handled by the cleanup interval below.
       }
 
@@ -1209,18 +1210,19 @@ export default async function (app: FastifyInstance) {
 // ===================================================================
 const IDEMPOTENCY_TTL_MS = 10 * 60 * 1000; // 10 minutes
 const IDEMPOTENCY_MAX_ENTRIES = 10000;
-const idempotencyCache = new Map<string, any>();
+// E5-CB-2-6: Store timestamp alongside response for proper TTL enforcement
+const idempotencyCache = new Map<string, { response: any; ts: number }>();
 
 // Cleanup expired entries every 5 minutes. setInterval is fine here —
 // the cache is best-effort, losing it just means a duplicate store (which
 // the UNIQUE(mind_id, key) constraint would catch anyway for keyed memories).
 setInterval(() => {
-  // Map maintains insertion order; we walk from oldest until we find a
-  // non-expired entry. (We don't store timestamps separately — for a
-  // bounded cache of 10k entries, age is approximated by insertion order.)
+  // E5-CB-2-6: First pass — evict expired entries by TTL.
   const now = Date.now();
-  // We don't have per-entry timestamps; instead, we evict half the cache
-  // when it approaches the limit. Simple, predictable, good enough.
+  for (const [key, entry] of idempotencyCache.entries()) {
+    if (now - entry.ts > IDEMPOTENCY_TTL_MS) idempotencyCache.delete(key);
+  }
+  // Second pass — size-based eviction if still over 90% capacity.
   if (idempotencyCache.size > IDEMPOTENCY_MAX_ENTRIES * 0.9) {
     const toDelete = Math.floor(idempotencyCache.size / 2);
     let i = 0;

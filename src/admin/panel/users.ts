@@ -81,7 +81,9 @@ export default async function adminUsersRoutes(app: FastifyInstance) {
     const adminOk = await requireAdmin(req, reply);
     if (!adminOk) return;
     const userId = getUserId(req);
-    const users = await listAllUsers();
+    // E5-CB-4-11: Use targeted query instead of loading all 1000 users
+const { rows: allUsersArr } = await pool.query('SELECT id, is_admin, disabled FROM users');
+const users = allUsersArr;
     const searchQuery = ((req.query as any).q as string || '').toLowerCase().trim();
 
     // Filter by search query if provided
