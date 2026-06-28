@@ -28,6 +28,44 @@ This completes Phase 3 §7.2 (robots.txt + sitemap) and §9.2 (error handler wit
 
 ## [Unreleased]
 
+### Fixed — Cycle D (5th rotation) — Iteration 1 (Security Audit, 2026-06-29)
+
+**10 parallel subagents (5 Code-Basis + 5 User-Journey-Basis) — 17 fixes across 12 files + 1 new shared module**
+
+- **Added** 🔴 CRITICAL: `Strict-Transport-Security` header (`max-age=31536000; includeSubDomains`) to prevent initial HTTP MITM on session cookies (D5-1)
+- **Added** 🔴 CRITICAL: Shared SSRF guard module (`src/lib/ssrf-guard.ts`) consolidating 3 duplicated blocklists. Now covers: full 169.254.0.0/16 (link-local), 100.64.0.0/10 (CGNAT), 198.18.0.0/15 (benchmark), IPv6 ULA (fc00::/7), multicast (224.0.0.0/4). Consumed by webhooks.ts, tools.ts, and admin/routes.ts (D5-6, D5-17)
+- **Fixed** 🔴 HIGH: `clearCookie()` missing `secure`/`sameSite` flags in 7 locations — browsers may refuse to delete cookies, leaving stale sessions after logout/disabled-user lockout/account deletion/impersonation exit. Fixed in: user.ts, admin/routes.ts (×3), chat.ts, admin-routes.ts, dashboard.ts (×2) (D5-2)
+- **Fixed** 🔴 HIGH: Admin data export (`SELECT *`) leaked all `mind_key` and `webhook secret` values in plaintext. `fetchTable()` now dynamically excludes sensitive columns per table via `information_schema.columns` (D5-16)
+- **Fixed** 🔴 HIGH: Raw `e.message` leaked in 8+ production API endpoints (computers ×2, tools ×5, import ×1). Applied `NODE_ENV === 'test'` guard pattern consistently. Admin panel script errors also sanitized (D5-5, D5-10, D5-13)
+- **Fixed** 🟠 HIGH: No per-mind cron job limit (unbounded creation). Added `COUNT(*)` check before INSERT — max 50 cron jobs per mind, analogous to 20-webhook cap (D5-9)
+- **Fixed** 🟠 HIGH: Three inconsistent SSRF blocklists — cron jobs and script import were missing CGNAT (100.64.0.0/10), benchmark (198.18.0.0/15), full link-local (169.254.0.0/16), IPv6 ULA, and multicast. All now use shared guard (D5-6)
+- **Fixed** 🟡 MEDIUM: `requireUser()` had no rate limiting — compromised/stolen JWT could make unlimited requests. Added bearer rate limit check for header-authenticated JWT (cookie auth exempted) (D5-3)
+- **Fixed** 🟡 MEDIUM: `POST /user/forgot-password` had no rate limiting — vulnerable to email bombing. Added in-memory 5 req/min/IP rate limiter (D5-14)
+- **Fixed** 🟡 MEDIUM: No rate limiting on admin panel (`/admin/panel/*`). Added `@fastify/rate-limit` at 300 req/60s (D5-15)
+- **Fixed** 🟡 MEDIUM: JWT `verify()` algorithm not explicitly pinned to HS256 — potential algorithm confusion attack surface. Added `algorithms: ['HS256']` (D5-4)
+- **Fixed** 🟡 MEDIUM: Cron job `body` field had no size limit (unbounded). Added `.max(65536)` to Zod schema (D5-7)
+- **Fixed** 🟡 MEDIUM: Cron job blocked headers missing `X-Forwarded-For/Host/Proto` and `X-Real-IP` — could manipulate downstream request routing (D5-8)
+- **Fixed** 🟡 MEDIUM: Agent file upload (`/chat/reply-with-file`) lacked MIME type validation — could upload arbitrary file types. Added allowlist matching human upload (D5-12)
+- **Fixed** 🟡 MEDIUM: Mind creation error `e.message` reflected in redirect URL (`?error=...`) visible in browser address bar and server logs. Replaced with generic error code (D5-13)
+- **Fixed** 🟢 LOW: XSS via unsanitized `role`/`category`/`priority` in JSON import preview (`import.ts`). User-supplied values now properly escaped before insertion into innerHTML (D5-11)
+
+#### Erkannte neue Muster
+56. **clearCookie flag mismatch**: Browsers require exact attribute match to delete cookies. `setCookie` with `secure:true` + `clearCookie` without `secure` → cookie persists after logout.
+57. **SSRF blocklist drift**: Three independently-maintained IP blocklists inevitably diverge. Single-source-of-truth module is required.
+58. **e.message sanitization inconsistent**: Some endpoints use `NODE_ENV === 'test'` guard (memory.ts, sharing.ts), others don't. Need consistent pattern.
+
+#### Deferrierte Items (architectural, nicht in D5-Iter1 behandelt)
+- **No email verification flow** (requires schema change + new endpoints)
+- **No JWT token revocation/blacklist** (requires cache layer or DB table)
+- **No password-change token invalidation** (requires `token_version` column)
+- **No Content-Security-Policy** (requires inline script/style refactoring)
+- **No DNS rebinding protection** (requires async post-resolution IP validation)
+- **30-day JWT TTL with no refresh mechanism** (breaking change)
+- **No per-account lockout mechanism** (requires schema + tracking)
+- **No password complexity requirements** (breaking change)
+- **No GDPR self-service data export endpoint** (new feature)
+- **Sharing ACL model not enforced by memory API** (design gap)
+
 ### Fixed — Cycle C (5th rotation) — Iteration 1 (Mobile/PWA & Accessibility, 2026-06-29)
 
 **10 parallel subagents (8 successful, 5 Code-Basis + 3 User-Journey-Basis) — 29 fixes across 11 files**

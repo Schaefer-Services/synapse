@@ -16,44 +16,8 @@ import { z } from 'zod';
 import { createHmac } from 'node:crypto';
 
 // === SSRF protection for webhook URLs ===
-// Webhooks are outbound-only (no self-referencing needed), so all private IPs are blocked.
-function isWebhookUrlAllowed(urlStr: string): boolean {
-  let url: URL;
-  try {
-    url = new URL(urlStr);
-  } catch {
-    return false;
-  }
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
-  const hostname = url.hostname.toLowerCase();
-  // Block all private/reserved patterns (including IPv6, hex, decimal notation)
-  // Also block full 169.254.0.0/16 (link-local), 100.64.0.0/10 (CGNAT), 198.18.0.0/15 (benchmark)
-  if (
-    hostname === 'localhost' ||
-    hostname === '127.0.0.1' ||
-    hostname === '0.0.0.0' ||
-    hostname === '::1' ||
-    hostname.startsWith('169.254.') ||       // Full link-local range (was only .169.254)
-    hostname === '[::1]' ||
-    hostname === '[::ffff:127.0.0.1]' ||
-    hostname === '[::ffff:7f00:1]' ||
-    hostname.endsWith('.local') ||
-    hostname.endsWith('.internal') ||
-    hostname.startsWith('10.') ||
-    hostname.startsWith('192.168.') ||
-    (hostname.startsWith('172.') && parseInt(hostname.split('.')[1], 10) >= 16 && parseInt(hostname.split('.')[1], 10) <= 31) ||
-    (hostname.startsWith('100.') && parseInt(hostname.split('.')[1], 10) >= 64 && parseInt(hostname.split('.')[1], 10) <= 127) ||  // CGNAT
-    (hostname.startsWith('198.') && (parseInt(hostname.split('.')[1], 10) === 18 || parseInt(hostname.split('.')[1], 10) === 19)) ||  // Benchmark
-    /^0x[0-9a-f]{1,8}$/i.test(hostname) ||
-    /^\d{1,10}$/.test(hostname)
-  ) {
-    return false;
-  }
-  // Block self-referencing (prevent circular webhook triggers)
-  const selfHost = (process.env.SYNAPSE_HOST || 'synapse').toLowerCase();
-  if (hostname === selfHost || hostname.endsWith('.' + selfHost)) return false;
-  return true;
-}
+// D5-6: Consolidated into shared ssrf-guard module
+import { isWebhookUrlAllowed } from '../lib/ssrf-guard.js';
 import { pool } from '../db/index.js';
 import { requireMind, requireMindOrUser } from '../lib/auth.js';
 import { randomUUID } from 'node:crypto';

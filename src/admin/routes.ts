@@ -213,7 +213,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
 
   // GET /logout
   app.get('/user/logout', async (_req, reply) => {
-    reply.clearCookie(SESSION_COOKIE, { path: '/' });
+    reply.clearCookie(SESSION_COOKIE, { path: '/', secure: process.env.NODE_ENV !== 'test', sameSite: 'strict' });
     return reply.redirect('/user/login', 303);
   });
 
@@ -280,7 +280,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
     // to /auth so the next login attempt sees the disabled error. This runs
     // AFTER verifyToken (so we have a userId) and BEFORE any route handler.
     if (await isUserDisabled(payload.userId)) {
-      reply.clearCookie(SESSION_COOKIE, { path: '/' });
+      reply.clearCookie(SESSION_COOKIE, { path: '/', secure: process.env.NODE_ENV !== 'test', sameSite: 'strict' });
       return reply.redirect('/auth?tab=login&error=disabled', 303);
     }
     (req as any).userId = payload.userId;
@@ -425,8 +425,9 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
       return reply.redirect(`/user/minds/${mind.id}/key`, 303);
     } catch (e: any) {
       console.error('[/minds/new]', e);
-      const msg = e.message?.length < 100 ? e.message : 'mind_create_failed';
-      return reply.redirect(`/user/dashboard?error=${encodeURIComponent(msg)}`, 303);
+      // D5-13: Sanitize mind creation error in redirect URL
+      console.error('[/minds/new]', e);
+      return reply.redirect('/user/dashboard?error=mind_create_failed', 303);
     }
   });
 
@@ -1063,7 +1064,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
     await deleteUserAdmin(userId);
 
     // Clear session cookie and redirect to landing page
-    reply.clearCookie(SESSION_COOKIE, { path: '/' });
+    reply.clearCookie(SESSION_COOKIE, { path: '/', secure: process.env.NODE_ENV !== 'test', sameSite: 'strict' });
     return reply.type('text/html').send(`<!doctype html><html lang="${lang}"${isRTL(lang) ? ' dir="rtl"' : ''}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0a0c10"><meta http-equiv="refresh" content="3;url=/"></head><body style="background:#0a0c10;color:#e6e9ef;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh"><div style="text-align:center"><h1>✅ ${escapeHtml(t(lang, 'settings.deleted'))}</h1><p>${escapeHtml(t(lang, 'common.redirecting') || 'Redirecting...')}</p></div></body></html>`);
   });
 
@@ -1339,7 +1340,25 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
     `, undefined, lang));
   });
 
+  // D5-14: In-memory rate limit for forgot-password (5 req/min/IP)
+  const forgotPwRateLimit = new Map<string, { count: number; resetAt: number }>();
+  setInterval(() => { const n = Date.now(); for (const [k,v] of forgotPwRateLimit) { if (n > v.resetAt) forgotPwRateLimit.delete(k); } }, 60_000).unref();
+
   app.post('/user/forgot-password', async (req, reply) => {
+    // D5-14: Rate limit forgot-password to prevent email bombing
+    const fpIp = req.ip || 'unknown';
+    const fpNow = Date.now();
+    const fpEntry = forgotPwRateLimit.get(fpIp);
+    if (!fpEntry || fpNow > fpEntry.resetAt) {
+      forgotPwRateLimit.set(fpIp, { count: 1, resetAt: fpNow + 60_000 });
+    } else {
+      fpEntry.count++;
+      if (fpEntry.count > 5) {
+        reply.header('Retry-After', '60');
+        return reply.code(429).type('text/html').send('Too many requests. Try again later.');
+      }
+    }
+
     const lang = detectLang(req);
     const email = (req.body as any)?.email;
     if (!email) return reply.redirect('/user/forgot-password', 303);
@@ -1506,7 +1525,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
       await pool.query('INSERT INTO agent_scripts (user_id, name, content, description, language, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7)',
         [userId, name, String(body.content), description, language, now, now]);
     } catch (e: any) {
-      return reply.type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${t(lang, 'scripts.failed_save', { msg: escapeHtml(String(e.message)) })}</div><p><a class="btn" href="/user/scripts">${t(lang, 'common.back')}</a></p>`, userId, lang));
+      return reply.type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${t(lang, 'scripts.failed_save')}</div><p><a class="btn" href="/user/scripts">${t(lang, 'common.back')}</a></p>`, userId, lang));
     }
     return reply.redirect('/user/scripts', 303);
   });
@@ -1615,45 +1634,23 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
     if (!/^[a-zA-Z0-9._-]+$/.test(name)) return reply.redirect('/user/scripts/import', 303);
     const language = ['bash', 'python', 'text'].includes(body.language) ? body.language : 'bash';
 
-    // Security: validate URL to prevent SSRF (same protections as webhooks)
-    let parsedUrl: URL;
-    try {
-      parsedUrl = new URL(body.url);
-    } catch {
-      return reply.type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${t(lang, 'scripts.invalid_url')}</div><p><a class="btn" href="/user/scripts/import">${t(lang, 'scripts.try_again')}</a></p>`, userId, lang));
-    }
-    if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
-      return reply.type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${t(lang, 'scripts.only_http_https')}</div><p><a class="btn" href="/user/scripts/import">${t(lang, 'scripts.try_again')}</a></p>`, userId, lang));
-    }
-    const hostname = parsedUrl.hostname.toLowerCase();
-    const isPrivate =
-      hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '0.0.0.0' ||
-      hostname === '::1' || hostname === '169.254.169.254' || hostname === '[::1]' ||
-      hostname === '[::ffff:127.0.0.1]' || hostname === '[::ffff:7f00:1]' ||
-      hostname.endsWith('.local') || hostname.endsWith('.internal') ||
-      hostname.startsWith('10.') || hostname.startsWith('192.168.') ||
-      (hostname.startsWith('172.') && parseInt(hostname.split('.')[1], 10) >= 16 && parseInt(hostname.split('.')[1], 10) <= 31) ||
-      /^0x[0-9a-f]{1,8}$/i.test(hostname) || /^\d{1,10}$/.test(hostname);
-    if (isPrivate) {
+    // Security: validate URL to prevent SSRF — D5-17: use shared guard
+    const { isWebhookUrlAllowed: isScriptUrlAllowed } = await import('../lib/ssrf-guard.js');
+    if (!isScriptUrlAllowed(body.url)) {
       return reply.type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${t(lang, 'scripts.no_private_ips')}</div><p><a class="btn" href="/user/scripts/import">${t(lang, 'scripts.try_again')}</a></p>`, userId, lang));
     }
 
     try {
-      // Security: use redirect: 'manual' to prevent redirect-based SSRF
+      // Security: use redirect: 'manual' + shared guard to prevent redirect-based SSRF
       const resp = await fetch(body.url, { redirect: 'manual' });
       // Handle redirect: follow one level only if target is public
       if (resp.status >= 300 && resp.status < 400) {
         const location = resp.headers.get('location');
         if (location) {
           const redirectUrl = new URL(location, body.url).href;
-          const rh = new URL(redirectUrl).hostname.toLowerCase();
-          const rPrivate =
-            rh === 'localhost' || rh === '127.0.0.1' || rh === '0.0.0.0' ||
-            rh === '::1' || rh === '169.254.169.254' || rh === '[::1]' ||
-            rh.endsWith('.local') || rh.endsWith('.internal') ||
-            rh.startsWith('10.') || rh.startsWith('192.168.') ||
-            (rh.startsWith('172.') && parseInt(rh.split('.')[1], 10) >= 16 && parseInt(rh.split('.')[1], 10) <= 31);
-          if (rPrivate) throw new Error('Redirect to private IP blocked');
+          if (!isScriptUrlAllowed(redirectUrl)) {
+            throw new Error('Redirect to private IP blocked');
+          }
           const redir = await fetch(redirectUrl, { redirect: 'manual' });
           if (!redir.ok) throw new Error(`HTTP ${redir.status}`);
           var content = await redir.text();
@@ -1675,7 +1672,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
       }
       return reply.redirect('/user/scripts', 303);
     } catch (e: any) {
-      return reply.type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${t(lang, 'scripts.failed_import', { msg: escapeHtml(String(e.message)) })}</div><p><a class="btn" href="/user/scripts/import">${t(lang, 'scripts.try_again')}</a> <a class="btn secondary" href="/user/scripts">${t(lang, 'common.back')}</a></p>`, userId, lang));
+      return reply.type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${t(lang, 'scripts.failed_import')}</div><p><a class="btn" href="/user/scripts/import">${t(lang, 'scripts.try_again')}</a> <a class="btn secondary" href="/user/scripts">${t(lang, 'common.back')}</a></p>`, userId, lang));
     }
   });
 
@@ -1706,7 +1703,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
       }
       return reply.redirect('/user/scripts', 303);
     } catch (e: any) {
-      return reply.type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${t(lang, 'scripts.failed_upload', { msg: escapeHtml(String(e.message)) })}</div><p><a class="btn" href="/user/scripts/import">${t(lang, 'scripts.try_again')}</a></p>`, userId, lang));
+      return reply.type('text/html').send(shell(t(lang, 'common.error'), `<div class="card err">${t(lang, 'scripts.failed_upload')}</div><p><a class="btn" href="/user/scripts/import">${t(lang, 'scripts.try_again')}</a></p>`, userId, lang));
     }
   });
 
@@ -1899,7 +1896,7 @@ python install.py --synapse ${proto}://${host} --code ${escapeHtml(installCode)}
       return reply.redirect(`/user/computers/${req.params.id}/view#cmd-${cmd.id}`, 303);
     } catch (e: any) {
       const errLang = detectLang(req);
-      return reply.code(400).send(shell(t(errLang, 'common.error'), `<div class="card err">${escapeHtml(e.message)}</div>`, userId, errLang));
+      return reply.code(400).send(shell(t(errLang, 'common.error'), `<div class="card err">${t(errLang, 'common.error')}</div>`, userId, errLang));
     }
   });
 

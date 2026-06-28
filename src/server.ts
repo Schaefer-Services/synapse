@@ -100,6 +100,11 @@ app.addHook('onSend', async (req, reply, payload) => {
   reply.header('X-Content-Type-Options', 'nosniff');
   reply.header('X-Frame-Options', 'DENY');
   reply.header('Permissions-Policy', 'geolocation=(), microphone=(), camera=(), payment=()');
+  // D5-1: Strict-Transport-Security — force HTTPS on all future requests
+  // Prevents initial HTTP connection that could leak session cookies (MITM)
+  if (process.env.NODE_ENV !== 'test') {
+    reply.header('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
   // Attach rate-limit headers for query-param-authenticated requests.
   // No-op for header-authenticated requests (no rate limit applies).
   // This makes the 60 req/min limit transparent to clients (analysis point #6).

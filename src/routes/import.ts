@@ -343,7 +343,9 @@ export default async function (app: FastifyInstance) {
       else if (format === 'json') messages = parseJson(content);
       else messages = parseText(content);
     } catch (err: any) {
-      return reply.code(400).send({ error: 'parse_failed', message: err.message });
+      // D5-10: Sanitize parse error in production
+      console.error('[import] parse failed:', err);
+      return reply.code(400).send({ error: 'parse_failed', message: process.env.NODE_ENV === 'test' ? err.message : 'Failed to parse import data.' });
     }
 
     if (messages.length === 0) {
@@ -586,7 +588,9 @@ export default async function (app: FastifyInstance) {
       var html = '<p class="muted">' + data.message_count + ' ${impT(lang, 'found')} ' + data.preview.length + ' ${impT(lang, 'would_import')}</p>';
       for (var i = 0; i < Math.min(data.preview.length, 50); i++) {
         var m = data.preview[i];
-        html += '<div class="msg-preview ' + m.role + '"><span class="role">' + m.role + '</span><span class="cat">[' + m.category + ' / ' + m.priority + ']</span><br>' + escapeHtml(m.content) + '</div>';
+        // D5-11: Escape role/category/priority to prevent XSS via crafted JSON import
+        const safeRole = escapeHtml(String(m.role || 'unknown')).replace(/[^a-z0-9_-]/gi, '');
+        html += '<div class="msg-preview ' + safeRole + '"><span class="role">' + escapeHtml(String(m.role || '')) + '</span><span class="cat">[' + escapeHtml(String(m.category || '')) + ' / ' + escapeHtml(String(m.priority || '')) + ']</span><br>' + escapeHtml(m.content) + '</div>';
       }
       if (data.preview.length > 50) html += '<p class="muted">${impT(lang, 'and_more')} ' + (data.preview.length - 50) + ' ${impT(lang, 'more')}</p>';
       previewEl.innerHTML = html;

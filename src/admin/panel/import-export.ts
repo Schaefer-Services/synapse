@@ -117,6 +117,13 @@ async function countTable(table: string, extraWhere = '', params: any[] = []): P
 /** E2-8: Safety cap for fetchTable — prevents OOM on large tables. */
 const FETCH_TABLE_LIMIT = 100_000;
 
+/** D5-16: Columns to EXCLUDE from data exports (sensitive credentials). */
+const EXPORT_EXCLUDE_COLUMNS: Record<string, string[]> = {
+  minds: ['mind_key'],
+  webhooks: ['secret'],
+  users: ['password_hash'],
+};
+
 /** Fetch rows from a table with optional filters. */
 async function fetchTable(table: string, extraWhere = '', orderBy = 'created_at DESC', params: any[] = []): Promise<any[]> {
   if (!ALLOWED_EXPORT_TABLES.has(table)) return [];
@@ -124,7 +131,24 @@ async function fetchTable(table: string, extraWhere = '', orderBy = 'created_at 
   if (!SAFE_ORDER_BY.has(orderBy)) {
     orderBy = 'created_at DESC';
   }
-  const sql = `SELECT * FROM ${table} WHERE 1=1${extraWhere} ORDER BY ${orderBy} LIMIT ${FETCH_TABLE_LIMIT}`;
+  // D5-16: Exclude sensitive columns (mind_key, webhook secret, password_hash)
+  const exclude = EXPORT_EXCLUDE_COLUMNS[table];
+  let sql: string;
+  if (exclude && exclude.length > 0) {
+    // Use a subquery to get column names, then exclude sensitive ones
+    // This is safer than hardcoding column lists that can drift from schema
+    const colResult = await pool.query(
+      `SELECT column_name FROM information_schema.columns WHERE table_name = $1 ORDER BY ordinal_position`,
+      [table]
+    );
+    const cols = colResult.rows
+      .map((r: any) => r.column_name)
+      .filter((c: string) => !exclude.includes(c));
+    if (cols.length === 0) return [];
+    sql = `SELECT ${cols.join(', ')} FROM ${table} WHERE 1=1${extraWhere} ORDER BY ${orderBy} LIMIT ${FETCH_TABLE_LIMIT}`;
+  } else {
+    sql = `SELECT * FROM ${table} WHERE 1=1${extraWhere} ORDER BY ${orderBy} LIMIT ${FETCH_TABLE_LIMIT}`;
+  }
   return rawQuery(sql, params);
 }
 

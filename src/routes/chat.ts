@@ -190,7 +190,8 @@ export default async function (app: FastifyInstance) {
     if (!payload) return reply.redirect('/user/login?redirect=/chat', 303);
     // Disabled-user lockout: consistent with admin auth guard
     if (await isUserDisabled(payload.userId)) {
-      reply.clearCookie('memory_session', { path: '/' });
+      // D5-2: clearCookie must mirror setCookie flags
+      reply.clearCookie('memory_session', { path: '/', secure: process.env.NODE_ENV !== 'test', sameSite: 'strict' });
       return reply.redirect('/auth?tab=login&error=disabled', 303);
     }
     (req as any).userId = payload.userId;
@@ -928,6 +929,14 @@ export default async function (app: FastifyInstance) {
 
     const data = await req.file();
     if (!data) return reply.code(400).send({ error: 'no_file' });
+
+    // D5-12: MIME type allowlist for agent uploads (same as human uploads)
+    const AGENT_ALLOWED_MIME = ['image/', 'video/', 'audio/', 'text/', 'application/pdf', 'application/json', 'application/csv'];
+    const mimeOk = AGENT_ALLOWED_MIME.some(p => (data.mimetype || '').startsWith(p));
+    if (!mimeOk) {
+      try { (await import('fs')).promises.unlink(data.filepath); } catch {}
+      return reply.code(400).send({ error: 'invalid_file_type', message: 'File type not allowed.' });
+    }
 
     const fileBuffer = await data.toBuffer();
     const text = (req.body as any)?.content || '📁 ' + data.filename;

@@ -90,7 +90,9 @@ export default async function (app: FastifyInstance) {
 
   // POST /logout
   app.post('/logout', async (_req, reply) => {
-    reply.clearCookie('memory_session', { path: '/' });
+    // D5-2: clearCookie must mirror setCookie flags (secure, sameSite) or
+    // browsers may refuse to delete the cookie, leaving stale sessions.
+    reply.clearCookie('memory_session', { path: '/', secure: process.env.NODE_ENV !== 'test', sameSite: 'strict' });
     return reply.send({ status: 'logged_out' });
   });
 

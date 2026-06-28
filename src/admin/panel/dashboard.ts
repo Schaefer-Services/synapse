@@ -387,8 +387,9 @@ export default async function adminDashboardRoutes(app: FastifyInstance) {
     // If their admin privileges were revoked mid-impersonation, we don't
     // restore the session — we log them out instead.
     if (!(await isAdmin(resolvedAdminId))) {
-      reply.clearCookie(ADMIN_IMPERSONATE_COOKIE, { path: '/' });
-      reply.clearCookie(SESSION_COOKIE, { path: '/' });
+      // D5-2: clearCookie must mirror setCookie flags
+      reply.clearCookie(ADMIN_IMPERSONATE_COOKIE, { path: '/', secure: process.env.NODE_ENV !== 'test', sameSite: 'lax' });
+      reply.clearCookie(SESSION_COOKIE, { path: '/', secure: process.env.NODE_ENV !== 'test', sameSite: 'lax' });
       return reply.redirect('/user/login', 303);
     }
 
@@ -421,7 +422,7 @@ export default async function adminDashboardRoutes(app: FastifyInstance) {
     });
 
     // Clear the impersonation cookie
-    reply.clearCookie(ADMIN_IMPERSONATE_COOKIE, { path: '/' });
+    reply.clearCookie(ADMIN_IMPERSONATE_COOKIE, { path: '/', secure: process.env.NODE_ENV !== 'test', sameSite: 'lax' });
 
     // Redirect back to admin panel
     return reply.redirect('/admin/panel', 303);

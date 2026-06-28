@@ -22,6 +22,7 @@ import {
 } from '../db/index.js';
 import { SESSION_TTL } from '../lib/config.js';
 import { verifySameOrigin } from './panel/shared.js';
+import rateLimit from '@fastify/rate-limit';
 
 import adminDashboardRoutes from './panel/dashboard.js';
 import adminUsersRoutes from './panel/users.js';
@@ -48,7 +49,8 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
     if (!payload) return reply.redirect('/user/login', 303);
     // Disabled-user lockout.
     if (await isUserDisabled(payload.userId)) {
-      reply.clearCookie(SESSION_COOKIE, { path: '/' });
+      // D5-2: clearCookie must mirror setCookie flags
+      reply.clearCookie(SESSION_COOKIE, { path: '/', secure: process.env.NODE_ENV !== 'test', sameSite: 'strict' });
       return reply.redirect('/auth?tab=login&error=disabled', 303);
     }
     (req as any).userId = payload.userId;
@@ -66,6 +68,19 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
       if (!verifySameOrigin(req, reply)) return;
     }
   });
+
+  // ===================================================================
+  // D5-15: Rate limiting for admin panel
+  // ===================================================================
+  // Prevents compromised admin sessions from exfiltrating data at unlimited speed.
+  if (process.env.NODE_ENV !== 'test') {
+    await app.register(rateLimit, {
+      max: 300,
+      timeWindow: '60 seconds',
+      addHeaders: {} as any,
+      errorResponseBuilder: () => ({ error: 'too_many_requests' }),
+    });
+  }
 
   // ===================================================================
   // Register all admin panel sub-modules

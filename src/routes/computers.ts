@@ -237,7 +237,9 @@ export default async function computerRoutes(app: FastifyInstance) {
       const cmd = await createCommand(auth.userId, req.params.id, body.type, body.payload || {});
       return cmd;
     } catch (e: any) {
-      return reply.code(400).send({ error: 'create_failed', message: e.message });
+      // D5-5: Sanitize e.message in production to avoid leaking DB internals
+      console.error('[computers] command create failed:', e);
+      return reply.code(400).send({ error: 'create_failed', message: process.env.NODE_ENV === 'test' ? e.message : 'Command creation failed.' });
     }
   });
 
@@ -262,7 +264,9 @@ export default async function computerRoutes(app: FastifyInstance) {
       const cmd = await createCommand(auth.userId, req.params.id, q.type, payload);
       return cmd;
     } catch (e: any) {
-      return reply.code(400).send({ error: 'create_failed', message: e.message });
+      // D5-5: Sanitize e.message in production
+      console.error('[computers] command create failed:', e);
+      return reply.code(400).send({ error: 'create_failed', message: process.env.NODE_ENV === 'test' ? e.message : 'Command creation failed.' });
     }
   });
 

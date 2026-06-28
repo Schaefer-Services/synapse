@@ -167,6 +167,21 @@ export async function requireUser(req: FastifyRequest, reply: FastifyReply): Pro
     reply.code(401).send({ error: 'invalid_token' });
     return false;
   }
+  // D5-3: Rate-limit JWT-authenticated requests (same as mind-key auth).
+  // A compromised or stolen JWT can make unlimited requests without this.
+  if (token !== cookie) {
+    // Bearer-header JWT (not cookie) — apply per-identity rate limit
+    const ip = req.ip || req.socket?.remoteAddress;
+    const rl = checkBearerRateLimit(payload.userId, ip);
+    if (rl && !rl.allowed) {
+      reply.header('X-RateLimit-Limit', String(rl.limit));
+      reply.header('X-RateLimit-Remaining', '0');
+      reply.header('X-RateLimit-Reset', String(Math.ceil(rl.resetAt / 1000)));
+      reply.header('Retry-After', String(Math.ceil((rl.resetAt - Date.now()) / 1000)));
+      reply.code(429).send({ error: 'rate_limited', message: 'Too many requests.' });
+      return false;
+    }
+  }
   // Check if user account is disabled
   const disabled = await isUserDisabled(payload.userId);
   if (disabled) {

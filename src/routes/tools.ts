@@ -18,58 +18,8 @@ import { randomUUID, randomInt } from 'node:crypto';
 import crypto from 'node:crypto';
 
 // === SSRF protection for cron endpoints ===
-// Only allow URLs that point to the same Synapse instance (loopback/self)
-// or public HTTPS endpoints (no private/Cloud metadata IPs).
-// This prevents LLMs from scheduling requests to internal services.
-//
-// Hardened against: DNS rebinding, redirect chains, IPv6-mapped IPv4,
-// hex/decimal IP notation, and the dead self-check bug (hostname vs hostname:port).
-function isUrlAllowed(endpoint: string): boolean {
-  let url: URL;
-  try {
-    url = new URL(endpoint);
-  } catch {
-    return false;
-  }
-  // Only http/https allowed
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
-
-  const hostname = url.hostname.toLowerCase();
-  const port = parseInt(url.port || (url.protocol === 'https:' ? '443' : '80'), 10);
-
-  // Check if URL points to THIS Synapse instance (e.g. Docker internal networking)
-  const selfHost = (process.env.SYNAPSE_HOST || 'synapse').toLowerCase();
-  const selfPort = parseInt(process.env.SYNAPSE_PORT || '3000', 10);
-  const isSelf = hostname === selfHost && port === selfPort;
-
-  // Block private/reserved IP patterns (string-based, before DNS resolution)
-  const isPrivateHostname =
-    hostname === 'localhost' ||
-    hostname === '127.0.0.1' ||
-    hostname === '0.0.0.0' ||
-    hostname === '::1' ||
-    hostname === '169.254.169.254' ||       // AWS/GCP/Azure metadata
-    hostname === '[::1]' ||
-    hostname === '[::ffff:127.0.0.1]' ||
-    hostname === '[::ffff:7f00:1]' ||
-    hostname.endsWith('.local') ||
-    hostname.endsWith('.internal') ||
-    hostname.startsWith('10.') ||
-    hostname.startsWith('192.168.') ||
-    (hostname.startsWith('172.') && parseInt(hostname.split('.')[1], 10) >= 16 && parseInt(hostname.split('.')[1], 10) <= 31) ||
-    // Hex notation: 0x7f000001 = 127.0.0.1, 0x0a000001 = 10.0.0.1, etc.
-    /^0x[0-9a-f]{1,8}$/i.test(hostname) ||
-    // Decimal notation: 2130706433 = 127.0.0.1
-    /^\d{1,10}$/.test(hostname);
-
-  if (isPrivateHostname && !isSelf) return false;
-
-  // Block non-standard ports (only 80, 443, and SYNAPSE_PORT allowed)
-  const synapsePort = parseInt(process.env.SYNAPSE_PORT || '3000', 10);
-  if (port !== 80 && port !== 443 && port !== synapsePort && !isNaN(port)) return false;
-
-  return true;
-}
+// D5-6: Consolidated into shared ssrf-guard module (was duplicated here, webhooks.ts, admin/routes.ts)
+import { isCronUrlAllowed as isUrlAllowed } from '../lib/ssrf-guard.js';
 
 // === SSRF-safe fetch: resolves DNS before request, blocks redirects ===
 async function safeFetch(url: string, init: RequestInit = {}): Promise<Response> {
@@ -180,7 +130,7 @@ const CronSchema = z.object({
   endpoint: z.string().url(),
   method: z.enum(['GET', 'POST', 'PUT', 'DELETE']).optional(),
   headers: z.record(z.string()).optional(),
-  body: z.string().optional(),
+  body: z.string().max(65536).optional(),  // D5-7: Cap cron body size (was unbounded)
 });
 
 const VarSchema = z.object({
@@ -211,12 +161,19 @@ export default async function (app: FastifyInstance) {
       });
     }
 
-    // Block dangerous headers in cron jobs
-    const BLOCKED_HEADERS = new Set(['host', 'authorization', 'cookie', 'connection', 'content-length']);
+    // D5-8: Block dangerous headers (including X-Forwarded-* proxy headers)
+    const BLOCKED_HEADERS = new Set(['host', 'authorization', 'cookie', 'connection', 'content-length',
+      'x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto', 'x-real-ip']);
     for (const key of Object.keys(parsed.data.headers || {})) {
       if (BLOCKED_HEADERS.has(key.toLowerCase())) {
         return reply.code(400).send({ error: `Header "${key}" is not allowed in cron jobs` });
       }
+    }
+
+    // D5-9: Per-mind cron job limit (analogous to 20-webhook cap)
+    const { rowCount } = await pool.query('SELECT COUNT(*) as cnt FROM cron_jobs WHERE mind_id = $1', [mind.id]);
+    if ((rowCount as any)?.rows?.[0]?.cnt >= 50) {
+      return reply.code(400).send({ error: 'cron_limit_reached', message: 'Maximum 50 cron jobs per mind.' });
     }
 
     const id = randomUUID();
@@ -225,7 +182,8 @@ export default async function (app: FastifyInstance) {
     try {
       nextRun = parseSchedule(parsed.data.schedule, now);
     } catch (e: any) {
-      return reply.code(400).send({ error: 'invalid_schedule', message: e.message });
+      // D5-10: Sanitize schedule parse errors in production
+      return reply.code(400).send({ error: 'invalid_schedule', message: process.env.NODE_ENV === 'test' ? e.message : 'Invalid schedule format.' });
     }
 
     await pool.query(`INSERT INTO cron_jobs (id, mind_id, name, schedule, endpoint, method, headers, body, next_run, created_at)
@@ -292,7 +250,9 @@ export default async function (app: FastifyInstance) {
         const nextRun = parseSchedule(job.schedule, Math.floor(Date.now() / 1000));
         await pool.query('UPDATE cron_jobs SET enabled = $1, next_run = $2 WHERE id = $3', [newEnabled, nextRun, req.params.id]);
       } catch (e: any) {
-        return reply.code(400).send({ error: 'invalid_schedule', message: `Cannot enable: schedule is invalid (${e.message}). Delete and recreate with a valid schedule.` });
+        // D5-10: Sanitize e.message in production
+        console.error('[cron] schedule revalidation failed:', e);
+        return reply.code(400).send({ error: 'invalid_schedule', message: process.env.NODE_ENV === 'test' ? `Cannot enable: ${e.message}` : 'Cannot enable: schedule is invalid. Delete and recreate.' });
       }
     } else {
       await pool.query('UPDATE cron_jobs SET enabled = $1 WHERE id = $2', [newEnabled, req.params.id]);
@@ -407,7 +367,8 @@ export default async function (app: FastifyInstance) {
     try {
       nextRun = parseSchedule(parsed.data.schedule, now);
     } catch (e: any) {
-      return reply.code(400).send({ error: 'invalid_schedule', message: e.message });
+      // D5-10: Sanitize e.message in production
+      return reply.code(400).send({ error: 'invalid_schedule', message: process.env.NODE_ENV === 'test' ? e.message : 'Invalid schedule format.' });
     }
 
     // B3-2: SSRF check — same as POST /cron (was missing in GET alternative)
@@ -415,12 +376,19 @@ export default async function (app: FastifyInstance) {
       return reply.code(400).send({ error: 'ssrf_blocked', message: 'Endpoint URL is not allowed (internal/private IP or localhost)' });
     }
 
-    // Block dangerous headers in cron jobs
-    const BLOCKED_HEADERS = new Set(['host', 'authorization', 'cookie', 'connection', 'content-length']);
+    // D5-8: Block dangerous headers (including X-Forwarded-* proxy headers)
+    const BLOCKED_HEADERS = new Set(['host', 'authorization', 'cookie', 'connection', 'content-length',
+      'x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto', 'x-real-ip']);
     for (const key of Object.keys(parsed.data.headers || {})) {
       if (BLOCKED_HEADERS.has(key.toLowerCase())) {
         return reply.code(400).send({ error: `Header "${key}" is not allowed in cron jobs` });
       }
+    }
+
+    // D5-9: Per-mind cron job limit
+    const { rowCount: crCount } = await pool.query('SELECT COUNT(*) as cnt FROM cron_jobs WHERE mind_id = $1', [mind.id]);
+    if ((crCount as any)?.rows?.[0]?.cnt >= 50) {
+      return reply.code(400).send({ error: 'cron_limit_reached', message: 'Maximum 50 cron jobs per mind.' });
     }
 
     const id = randomUUID();
@@ -593,7 +561,8 @@ export default async function (app: FastifyInstance) {
       }
       return { expression: expr, result };
     } catch (e: any) {
-      return reply.code(400).send({ error: 'calc_error', message: e.message });
+      // D5-10: Sanitize calc error in production (may reveal JS engine internals)
+      return reply.code(400).send({ error: 'calc_error', message: process.env.NODE_ENV === 'test' ? e.message : 'Expression evaluation failed.' });
     }
   });
 

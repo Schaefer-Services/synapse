@@ -313,7 +313,8 @@ export function createToken(userId: string) {
 
 export function verifyToken(token: string): { userId: string } | null {
   try {
-    return jwt.verify(token, JWT_SECRET) as { userId: string };
+    // D5-4: Pin algorithm to HS256 to prevent algorithm confusion attacks
+    return jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] }) as { userId: string };
   } catch {
     return null;
   }
