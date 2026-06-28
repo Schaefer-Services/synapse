@@ -10614,3 +10614,10 @@ export function buildLangSelector(currentLang: string): string {
 }
 
 export { TRANSLATIONS };
+
+// ============================================================================
+// RTL helper — returns true for Right-to-Left languages (e.g. Arabic)
+// ============================================================================
+export function isRTL(lang: string): boolean {
+  return LANGUAGES[lang]?._rtl === true;
+}
