@@ -45,7 +45,7 @@ export default async function compactRoutes(app: FastifyInstance) {
   app.post('/memory/compact', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
-    const mind = (req as any).mind;
+    const mind = req.mind!;
 
     const parsed = CompactSchema.safeParse(req.body || {});
     if (!parsed.success) {

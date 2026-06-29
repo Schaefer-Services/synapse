@@ -60,7 +60,7 @@ export default async function (app: FastifyInstance) {
   app.get('/chat/poll', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
-    const mind = (req as any).mind;
+    const mind = req.mind!;
 
     // Update heartbeat
     heartbeats.set(mind.id, Math.floor(Date.now() / 1000));
@@ -132,7 +132,7 @@ export default async function (app: FastifyInstance) {
   app.post('/chat/reply', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
-    const mind = (req as any).mind;
+    const mind = req.mind!;
 
     const parsed = ReplySchema.safeParse(req.body);
     if (!parsed.success) {
@@ -160,7 +160,7 @@ export default async function (app: FastifyInstance) {
   app.get('/chat/reply', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
-    const mind = (req as any).mind;
+    const mind = req.mind!;
 
     const query = req.query as any;
     if (!query?.content) {
@@ -199,7 +199,7 @@ export default async function (app: FastifyInstance) {
   // GET /chat – Chat page (HTML, PWA-ready)
   app.get('/chat', async (req, reply) => {
     const lang = detectLang(req);
-    const cookie = (req as any).cookies?.['memory_session'];
+    const cookie = req.cookies?.['memory_session'];
     if (!cookie) return reply.redirect('/user/login?redirect=/chat', 303);
     const { verifyToken } = await import('../db/index.js');
     const payload = verifyToken(cookie);
@@ -210,7 +210,7 @@ export default async function (app: FastifyInstance) {
       reply.clearCookie('memory_session', { path: '/', secure: process.env.NODE_ENV !== 'test', sameSite: 'strict' });
       return reply.redirect('/auth?tab=login&error=disabled', 303);
     }
-    (req as any).userId = payload.userId;
+    req.userId = payload.userId;
 
     const history = await getChatHistory(payload.userId, 200);
     const unread = await getUnreadCount(payload.userId, 'agent');
@@ -792,7 +792,7 @@ export default async function (app: FastifyInstance) {
   app.post('/chat/send', async (req, reply) => {
     const ok = await requireUser(req, reply);
     if (!ok) return;
-    const userId = (req as any).userId;
+    const userId = req.userId!;
 
     const parsed = SendSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -881,7 +881,7 @@ export default async function (app: FastifyInstance) {
   app.get('/chat/unread', async (req, reply) => {
     const ok = await requireUser(req, reply);
     if (!ok) return;
-    const userId = (req as any).userId;
+    const userId = req.userId!;
     const agentUnread = await getUnreadCount(userId, 'agent');
     const humanUnread = await getUnreadCount(userId, 'human');
     return { agent: agentUnread, human: humanUnread };
@@ -894,7 +894,7 @@ export default async function (app: FastifyInstance) {
   app.post('/chat/upload', async (req: any, reply) => {
     const ok = await requireUser(req, reply);
     if (!ok) return;
-    const userId = (req as any).userId;
+    const userId = req.userId!;
 
     // IMPORTANT: Always use saveRequestFiles() to get ALL files.
     // Calling req.file() first consumes the stream and loses other files.
@@ -950,7 +950,7 @@ export default async function (app: FastifyInstance) {
   app.post('/chat/reply-with-file', async (req: any, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
-    const mind = (req as any).mind;
+    const mind = req.mind!;
 
     const data = await req.file();
     if (!data) return reply.code(400).send({ error: 'no_file' });
@@ -981,7 +981,7 @@ export default async function (app: FastifyInstance) {
   app.get<{ Params: { id: string } }>('/chat/file/:id', async (req, reply) => {
     // Try cookie auth first, then mind key
     let userId: string | null = null;
-    const cookie = (req as any).cookies?.['memory_session'];
+    const cookie = req.cookies?.['memory_session'];
     if (cookie) {
       const { verifyToken } = await import('../db/index.js');
       const payload = verifyToken(cookie);
@@ -990,7 +990,7 @@ export default async function (app: FastifyInstance) {
     if (!userId) {
       const ok = await requireMind(req, reply);
       if (!ok) return;
-      const mind = (req as any).mind;
+      const mind = req.mind!;
       userId = mind.user_id;
     }
 
@@ -1017,7 +1017,7 @@ export default async function (app: FastifyInstance) {
   app.get<{ Params: { messageId: string } }>('/chat/files/:messageId', async (req, reply) => {
     const ok = await requireUser(req, reply);
     if (!ok) return;
-    const userId = (req as any).userId;
+    const userId = req.userId!;
 
     const messageId = parseInt(req.params.messageId, 10);
     const { pool } = await import('../db/index.js');

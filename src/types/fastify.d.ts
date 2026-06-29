@@ -13,5 +13,9 @@ declare module 'fastify' {
     userId?: string;
     /** Set by requireMind() after Mind Key (X-Mind-Key header or ?key= param) verification. */
     mind?: { id: string; user_id: string; name: string; key: string; [key: string]: any };
+    /** Parsed cookies (Fastify exposes this via @fastify/cookie). */
+    cookies?: Record<string, string>;
+    /** Set by requireMind/requireMindOrUser for rate-limit header attachment. */
+    rateLimitInfo?: { allowed: boolean; limit: number; remaining: number; resetAt: number };
   }
 }

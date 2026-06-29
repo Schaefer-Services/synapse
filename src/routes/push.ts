@@ -84,7 +84,7 @@ export default async function (app: FastifyInstance) {
   app.post('/push/subscribe', async (req, reply) => {
     const ok = await requireUser(req, reply);
     if (!ok) return;
-    const userId = (req as any).userId;
+    const userId = req.userId!;
 
     const parsed = SubscribeSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -114,7 +114,7 @@ export default async function (app: FastifyInstance) {
   app.post('/push/unsubscribe', async (req, reply) => {
     const ok = await requireUser(req, reply);
     if (!ok) return;
-    const userId = (req as any).userId;
+    const userId = req.userId!;
 
     const { endpoint } = req.body as any;
     if (endpoint) {
@@ -134,7 +134,7 @@ export default async function (app: FastifyInstance) {
   app.post('/push/test', async (req, reply) => {
     const ok = await requireUser(req, reply);
     if (!ok) return;
-    const userId = (req as any).userId;
+    const userId = req.userId!;
 
     await sendPushNotification(userId, '🧠 Synapse Chat', 'Push notifications are working!');
     return { status: 'sent' };

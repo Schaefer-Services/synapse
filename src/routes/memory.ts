@@ -263,7 +263,7 @@ export default async function (app: FastifyInstance) {
     const auth = await requireMindOrUser(req, reply);
     if (!auth) return;
     const mindId = auth.type === 'mind'
-      ? (req as any).mind.id
+      ? req.mind!.id
       : ((req.query as any)?.mind_id as string);
     if (!mindId) {
       return reply.code(400).send({
@@ -761,7 +761,7 @@ export default async function (app: FastifyInstance) {
 
     let mindId: string;
     if (result.type === 'mind') {
-      mindId = (req as any).mind.id;
+      mindId = req.mind!.id;
     } else {
       // JWT auth: need ?mind_id= to scope to a specific mind
       const query = req.query as any;
@@ -884,7 +884,7 @@ export default async function (app: FastifyInstance) {
 
     let mindId: string;
     if (result.type === 'mind') {
-      mindId = (req as any).mind.id;
+      mindId = req.mind!.id;
     } else {
       const query = req.query as any;
       if (!query?.mind_id) {
@@ -941,8 +941,8 @@ export default async function (app: FastifyInstance) {
     let mindId: string;
     let mindName: string = 'unknown';
     if (result.type === 'mind') {
-      mindId = (req as any).mind.id;
-      mindName = (req as any).mind.name;
+      mindId = req.mind!.id;
+      mindName = req.mind!.name;
     } else {
       const query = req.query as any;
       if (!query?.mind_id) {
@@ -953,9 +953,9 @@ export default async function (app: FastifyInstance) {
       }
       mindId = query.mind_id;
       // B-4: If JWT auth, verify mind belongs to user
-      if ((req as any).userId && mindId) {
+      if (req.userId! && mindId) {
         const owner = await pool.query('SELECT user_id FROM minds WHERE id = $1', [mindId]);
-        if (!owner.rows[0] || owner.rows[0].user_id !== (req as any).userId) {
+        if (!owner.rows[0] || owner.rows[0].user_id !== req.userId!) {
           return reply.code(403).send({ error: 'forbidden', message: 'This mind does not belong to your account.' });
         }
       }
@@ -1050,7 +1050,7 @@ export default async function (app: FastifyInstance) {
 
     let mindId: string;
     if (result.type === 'mind') {
-      mindId = (req as any).mind.id;
+      mindId = req.mind!.id;
     } else {
       const query = req.query as any;
       if (!query?.mind_id) {
@@ -1152,7 +1152,7 @@ export default async function (app: FastifyInstance) {
 
     let mindId: string;
     if (result.type === 'mind') {
-      mindId = (req as any).mind.id;
+      mindId = req.mind!.id;
     } else {
       const body = req.body as any;
       if (!body?.mind_id) {
@@ -1163,9 +1163,9 @@ export default async function (app: FastifyInstance) {
       }
       mindId = body.mind_id;
       // B-4: If JWT auth, verify mind belongs to user
-      if ((req as any).userId && mindId) {
+      if (req.userId! && mindId) {
         const owner = await pool.query('SELECT user_id FROM minds WHERE id = $1', [mindId]);
-        if (!owner.rows[0] || owner.rows[0].user_id !== (req as any).userId) {
+        if (!owner.rows[0] || owner.rows[0].user_id !== req.userId!) {
           return reply.code(403).send({ error: 'forbidden', message: 'This mind does not belong to your account.' });
         }
       }
@@ -1182,7 +1182,7 @@ export default async function (app: FastifyInstance) {
 
     let mindId: string;
     if (result.type === 'mind') {
-      mindId = (req as any).mind.id;
+      mindId = req.mind!.id;
     } else {
       const query = req.query as any;
       if (!query?.mind_id) {
@@ -1190,9 +1190,9 @@ export default async function (app: FastifyInstance) {
       }
       mindId = query.mind_id;
       // B-4: If JWT auth, verify mind belongs to user
-      if ((req as any).userId && mindId) {
+      if (req.userId! && mindId) {
         const owner = await pool.query('SELECT user_id FROM minds WHERE id = $1', [mindId]);
-        if (!owner.rows[0] || owner.rows[0].user_id !== (req as any).userId) {
+        if (!owner.rows[0] || owner.rows[0].user_id !== req.userId!) {
           return reply.code(403).send({ error: 'forbidden', message: 'This mind does not belong to your account.' });
         }
       }

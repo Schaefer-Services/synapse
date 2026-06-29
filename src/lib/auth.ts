@@ -90,7 +90,7 @@ function checkQpRateLimitDetailed(ip: string): RateLimitInfo {
  * to avoid double-counting.
  */
 export function attachRateLimitHeaders(req: FastifyRequest, reply: FastifyReply): void {
-  const info = (req as any).rateLimitInfo as RateLimitInfo | undefined;
+  const info = req.rateLimitInfo as RateLimitInfo | undefined;
   if (!info) return; // not a query-param-auth request, or info not stored
   reply.header('X-RateLimit-Limit', String(info.limit));
   reply.header('X-RateLimit-Remaining', String(info.remaining));
@@ -151,7 +151,7 @@ setInterval(() => {
 // Auth via JWT (for human users / admin)
 export async function requireUser(req: FastifyRequest, reply: FastifyReply): Promise<boolean> {
   // Try cookie first
-  const cookie = (req as any).cookies?.['memory_session'];
+  const cookie = req.cookies?.['memory_session'];
   let token = cookie;
   // Then try Authorization header
   if (!token) {
@@ -195,7 +195,7 @@ export async function requireUser(req: FastifyRequest, reply: FastifyReply): Pro
     reply.code(403).send({ error: 'account_disabled' });
     return false;
   }
-  (req as any).userId = payload.userId;
+  req.userId = payload.userId;
   return true;
 }
 
@@ -218,7 +218,7 @@ export async function requireMindOrUser(
     if (query?.key) {
       const ip = req.ip || 'unknown';
       const rl = checkQpRateLimitDetailed(ip);
-      (req as any).rateLimitInfo = rl; // store for attachRateLimitHeaders
+      req.rateLimitInfo = rl; // store for attachRateLimitHeaders
       if (!rl.allowed) {
         reply.header('X-RateLimit-Limit', String(rl.limit));
         reply.header('X-RateLimit-Remaining', '0');
@@ -233,7 +233,7 @@ export async function requireMindOrUser(
   }
 
   // 2. Try cookie (JWT) — human users from admin UI
-  const cookie = (req as any).cookies?.['memory_session'];
+  const cookie = req.cookies?.['memory_session'];
   if (cookie) {
     const payload = verifyToken(cookie);
     if (payload) {
@@ -248,7 +248,7 @@ export async function requireMindOrUser(
         reply.code(403).send({ error: 'account_disabled' });
         return null;
       }
-      (req as any).userId = payload.userId;
+      req.userId = payload.userId;
       return { type: 'user', userId: payload.userId };
     }
   }
@@ -277,7 +277,7 @@ export async function requireMindOrUser(
         return null;
       }
     }
-    (req as any).mind = mind;
+    req.mind = mind;
     return { type: 'mind', userId: mind.user_id };
   }
 
@@ -308,7 +308,7 @@ export async function requireMindOrUser(
       reply.code(403).send({ error: 'account_disabled' });
       return null;
     }
-    (req as any).userId = payload.userId;
+    req.userId = payload.userId;
     return { type: 'user', userId: payload.userId };
   }
 
@@ -340,7 +340,7 @@ export async function requireMind(req: FastifyRequest, reply: FastifyReply): Pro
       // Rate limit query-param auth to prevent token exposure abuse
       const ip = req.ip || 'unknown';
       const rl = checkQpRateLimitDetailed(ip);
-      (req as any).rateLimitInfo = rl; // store for attachRateLimitHeaders
+      req.rateLimitInfo = rl; // store for attachRateLimitHeaders
       if (!rl.allowed) {
         reply.header('X-RateLimit-Limit', String(rl.limit));
         reply.header('X-RateLimit-Remaining', '0');
@@ -383,6 +383,6 @@ export async function requireMind(req: FastifyRequest, reply: FastifyReply): Pro
     }
   }
 
-  (req as any).mind = mind;
+  req.mind = mind;
   return true;
 }
