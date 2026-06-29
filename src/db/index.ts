@@ -73,32 +73,28 @@ const pool = new Pool({
   // jobs with their own 30s fetch timeout will still work.
   // NOTE: pg Pool doesn't have typed statement_timeout option; this is
   // passed as a raw option. We set it per-session in the onConnect hook instead.
+  // CRITICAL FIX 2026-06-29 (continued): Use the `onConnect` OPTION (not
+  // the event emitter). pg-pool awaits the onConnect option's Promise
+  // before handing the client to request handlers, while pool.on('connect')
+  // fires as a non-awaited event and races with the first user query.
+  // This was the actual root cause of the event-loop deadlock: pool.on(
+  // 'connect') fired 'SET statement_timeout' fire-and-forget, the pool
+  // immediately released the client to the request handler, which fired
+  // its SELECT on the SAME client while SET was still running, leading
+  // to pg's internal query queue deadlock under load.
+  onConnect: async (client) => {
+    try {
+      await client.query('SET statement_timeout = 30000');
+    } catch {
+      // Ignorieren – Connection ist trotzdem nutzbar, nur ohne statement_timeout
+    }
+  },
 });
 
-// E5-CB-1-30: Set statement_timeout on every new connection.
-// Prevents a single runaway query from holding a pool connection forever.
-//
-// CRITICAL FIX 2026-06-29: Der Handler MUSS async sein und die Query awaiten.
-// Vorher wurde `client.query('SET ...')` fire-and-forget abgesetzt, der Pool
-// hat die Connection sofort an den Caller herausgegeben, und der Caller hat
-// seine SELECT-Query auf der GLEICHEN Connection abgesetzt, während SET noch
-// lief. pg v8+ queued die zweite Query, was unter Last (parallele Requests
-// von synapse-mcp) zu Deadlocks führte – der Event-Loop blockierte komplett,
-// /health-Requests kamen nie zur Ausführung, Container wurde unhealthy.
-//
-// Mit `async` + `await` wartet der Pool, bis SET abgeschlossen ist, bevor
-// die Connection freigegeben wird. Siehe pg-Doku:
-// https://node-postgres.com/apis/pool#poolonconnect
-//
-// Hinweis: Wir setzen statement_timeout ZUSÄTZLICH via libpq `options` oben
-// (dort wirklich verlässlich). Dieser Hook bleibt als Defense-in-Depth.
-pool.on('connect', async (client) => {
-  try {
-    await client.query('SET statement_timeout = 30000');
-  } catch {
-    // Ignorieren – Connection ist trotzdem nutzbar, nur ohne statement_timeout
-  }
-});
+// E5-CB-1-30: statement_timeout wird jetzt via `onConnect` Option oben
+// gesetzt ( awaited). Der alte pool.on('connect') Event-Handler wurde
+// entfernt, da pg-pool Events nicht awaited – das war die Ursache für
+// den Event-Loop-Deadlock.
 
 // Load schema on startup. schema-postgres.sql is idempotent (CREATE TABLE IF
 // NOT EXISTS, CREATE INDEX IF NOT EXISTS), so this is safe to run on every
