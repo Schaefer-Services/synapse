@@ -429,6 +429,49 @@ export default async function (app: FastifyInstance) {
     const lang = detectLang(req);
     const dir = LANGUAGES[lang]?._rtl ? 'rtl' : 'ltr';
     const minds = await listMinds(payload.userId);
+
+    // B7-UJ-IMPORT-1: Pre-check for empty mind list — show CTA instead of broken dropdown
+    if (!minds || minds.length === 0) {
+      const noMindHtml = `<!doctype html>
+<html lang="${lang}" dir="${dir}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0c10">
+<link rel="manifest" href="/static/manifest.json">
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+<title>📥 ${impT(lang, 'title')}</title>
+<style>
+  :root { --bg:#0a0c10; --fg:#e6e9ef; --muted:#8b94a3; --acc:#7c9cff; --acc2:#4ade80; --err:#f87171; --code:#141923; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--fg); font: 15px/1.5 -apple-system, BlinkMacSystemFont, sans-serif; max-width: 800px; margin: 0 auto; padding: 20px; }
+  h1 { font-size: 1.5rem; margin-bottom: 8px; }
+  .muted { color: var(--muted); font-size: 0.85em; }
+  a { color: var(--acc); text-decoration: none; }
+  .card { background: var(--code); border: 1px solid #232834; border-radius: 12px; padding: 32px; text-align: center; margin-top: 24px; }
+  .card p { margin-bottom: 20px; }
+  .btn { display: inline-block; background: var(--acc); color: #0a0c10; border: none; padding: 12px 24px; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 1em; }
+  .btn:hover { opacity: 0.9; }
+  .btn:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+</style>
+</head>
+<body>
+<a href="#main" class="sr-only" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0">${impT(lang, 'skip_to_content')}</a>
+<header>
+<h1>📥 ${impT(lang, 'heading')}</h1>
+  <p class="muted">${impT(lang, 'sub')} <a href="/user/dashboard">← Dashboard</a> · <a href="/chat">Chat</a></p>
+</header>
+<main id="main">
+  <div class="card">
+    <p>${impT(lang, 'no_mind')}</p>
+    <a href="/user/dashboard" class="btn">${impT(lang, 'no_mind_cta')}</a>
+  </div>
+</main>
+</body>
+</html>`;
+      return reply.type('text/html; charset=utf-8').send(noMindHtml);
+    }
+
     const mindOptions = minds.map((m: any) => `<option value="${m.id}">${escapeHtmlAttr(m.name)}</option>`).join('');
 
     const html = `<!doctype html>
@@ -454,13 +497,17 @@ export default async function (app: FastifyInstance) {
   textarea { width: 100%; height: 200px; background: var(--code); color: var(--fg); border: 1px solid #232834; border-radius: 8px; padding: 12px; font-size: 16px; font-family: monospace; line-height: 1.4; resize: vertical; }
   input[type=file] { width: 100%; padding: 10px; background: var(--code); border: 1px solid #232834; border-radius: 8px; color: var(--fg); margin-bottom: 10px; }
   select { background: var(--code); color: var(--fg); border: 1px solid #232834; border-radius: 8px; padding: 8px 12px; font: inherit; }
-  button { background: var(--acc); color: #0a0c10; border: none; padding: 10px 20px; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 1em; margin-inline-end: 8px; }
+  button { background: var(--acc); color: #0a0c10; border: none; padding: 10px 20px; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 1em; margin-inline-end: 8px; transition: opacity 0.15s, transform 0.1s; }
+  button:hover { opacity: 0.9; }
+  button:active { transform: scale(0.98); }
   button.secondary { background: #232834; color: var(--fg); }
-  button:disabled { opacity: 0.5; }
+  button.danger { background: transparent; color: var(--err); border: 1px solid var(--err); }
+  button.danger:hover { background: rgba(248,113,113,0.1); }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
   .row { display: flex; gap: 10px; align-items: center; margin: 10px 0; flex-wrap: wrap; }
   #preview { background: var(--code); border: 1px solid #232834; border-radius: 8px; padding: 12px; margin-top: 12px; max-height: 400px; overflow-y: auto; display: none; }
   #preview.show { display: block; }
-  .msg-preview { padding: 8px; margin-bottom: 4px; border-radius: 6px; font-size: 0.85em; }
+  .msg-preview { padding: 8px; margin-bottom: 4px; border-radius: 6px; font-size: 0.85em; transition: background 0.15s; }
   .msg-preview.human { background: rgba(124,156,255,0.1); }
   .msg-preview.agent { background: rgba(74,222,128,0.1); }
   .msg-preview .role { font-weight: 600; }
@@ -487,11 +534,13 @@ export default async function (app: FastifyInstance) {
 </style>
 </head>
 <body>
-<a href="#content" class="sr-only" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0">${impT(lang, 'step2')}</a>
+<a href="#main" class="sr-only" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0">${impT(lang, 'skip_to_content')}</a>
 <header>
 <h1>📥 ${impT(lang, 'heading')}</h1>
   <p class="muted">${impT(lang, 'sub')} <a href="/user/dashboard">← Dashboard</a> · <a href="/chat">Chat</a></p>
 </header>
+
+<main id="main">
 
 <h2 id="content">${impT(lang, 'step1')}</h2>
 <div class="row">
@@ -512,17 +561,20 @@ export default async function (app: FastifyInstance) {
 <textarea id="content" placeholder="${impT(lang, 'placeholder')}" required></textarea>
 
 <div class="row" style="margin-top:10px">
-  <input type="file" id="file-input" accept=".html,.htm,.json,.txt,.md">
+  <label for="file-input" class="sr-only" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0">${impT(lang, 'file_label')}</label>
+  <input type="file" id="file-input" accept=".html,.htm,.json,.txt,.md" aria-label="${impT(lang, 'file_label')}">
 </div>
 
 <h2>${impT(lang, 'step2')}</h2>
 <div class="row">
   <button id="preview-btn" onclick="doPreview()">👁 ${impT(lang, 'btn_preview')}</button>
   <button id="import-btn" onclick="doImport()" disabled class="secondary">📥 ${impT(lang, 'btn_import')}</button>
+  <button id="clear-btn" onclick="doClear()" class="danger">🗑 ${impT(lang, 'btn_clear')}</button>
 </div>
 
-<div id="preview"></div>
-<div id="result"></div>
+<div id="preview" aria-live="polite"></div>
+<div id="result" role="status" aria-live="polite"></div>
+</main>
 
 <script>
   var fileInput = document.getElementById('file-input');
@@ -546,7 +598,7 @@ export default async function (app: FastifyInstance) {
       var text = ev.target.result;
       var ext = file.name.split('.').pop().toLowerCase();
       // Auto-detect format based on content
-      if (text.includes('user-message') || text.includes('chat-assistant') || text.includes('chat-user') || text.includes('message-[a-f0-9')) {
+      if (text.includes('user-message') || text.includes('chat-assistant') || text.includes('chat-user')) {
         formatEl.value = 'zai';
       } else if (ext === 'json' || text.trim().startsWith('{') || text.trim().startsWith('[')) {
         formatEl.value = 'json';
@@ -575,6 +627,19 @@ export default async function (app: FastifyInstance) {
         return r.text().then(function(t) {
           if (t.includes('413') || t.includes('Request Entity Too Large')) {
             throw new Error(${JSON.stringify(impT(lang, 'file_too_large'))});
+          }
+          // B7-UJ-IMPORT-2: Surface specific error messages instead of generic
+          try {
+            var parsed = JSON.parse(t);
+            var specificMsg = '';
+            if (parsed.error === 'no_mind') specificMsg = ${JSON.stringify(impT(lang, 'no_mind'))};
+            else if (parsed.error === 'no_messages_found') specificMsg = ${JSON.stringify(impT(lang, 'no_messages'))};
+            else if (parsed.error === 'parse_failed') specificMsg = ${JSON.stringify(impT(lang, 'parse_err'))};
+            else if (parsed.error === 'forbidden') specificMsg = ${JSON.stringify(impT(lang, 'forbidden'))};
+            else if (parsed.error === 'invalid_body') specificMsg = ${JSON.stringify(impT(lang, 'parse_err'))};
+            if (specificMsg) throw new Error(specificMsg);
+          } catch(e) {
+            if (e.message && !e.message.includes('JSON')) throw e;
           }
           throw new Error(${JSON.stringify(impT(lang, 'server_error'))} + ' ' + r.status + ': ' + t.substring(0, 200));
         });
@@ -621,21 +686,44 @@ export default async function (app: FastifyInstance) {
     }).then(function(data) {
       if (data.error) {
         resultEl.className = 'error';
-        resultEl.textContent = '${impT(lang, 'error')} ' + data.error;
+        // B7-UJ-IMPORT-2: Surface specific error messages in import result too
+        var specificMsg = '';
+        if (data.error === 'no_mind') specificMsg = ${JSON.stringify(impT(lang, 'no_mind'))};
+        else if (data.error === 'no_messages_found') specificMsg = ${JSON.stringify(impT(lang, 'no_messages'))};
+        else if (data.error === 'parse_failed') specificMsg = ${JSON.stringify(impT(lang, 'parse_err'))};
+        else if (data.error === 'forbidden') specificMsg = ${JSON.stringify(impT(lang, 'forbidden'))};
+        resultEl.textContent = specificMsg ? specificMsg : '${impT(lang, 'error')} ' + data.error;
       } else {
         resultEl.className = 'success';
-        resultEl.innerHTML = '✅ ' + escapeHtml(String(data.memories_created)) + ' ${impT(lang, 'imported')}';
+        var failedCount = (data.failed || []).length;
+        var summary = '✅ ' + escapeHtml(String(data.memories_created || 0)) + ' ${impT(lang, 'imported')}';
+        if (failedCount > 0) summary += ' (' + failedCount + ' ${impT(lang, 'error').replace(':', '')})';
+        resultEl.innerHTML = summary;
         previewEl.classList.remove('show');
+        // B7-UJ-IMPORT-3: Re-enable import button after success
+        importBtn.disabled = false;
       }
       resultEl.style.display = 'block';
       importBtn.textContent = '📥 ${impT(lang, 'btn_import')}';
     }).catch(function(e) {
       resultEl.className = 'error';
-      resultEl.textContent = '${impT(lang, 'error')} ' + e;
+      resultEl.textContent = e.message || ('${impT(lang, 'error')} ' + e);
       resultEl.style.display = 'block';
       importBtn.disabled = false;
       importBtn.textContent = '📥 ${impT(lang, 'btn_import')}';
     });
+
+  // B7-UJ-IMPORT-4: Clear function to reset form state
+  function doClear() {
+    contentEl.value = '';
+    fileInput.value = '';
+    formatEl.value = 'zai';
+    previewEl.innerHTML = '';
+    previewEl.classList.remove('show');
+    resultEl.style.display = 'none';
+    resultEl.className = '';
+    importBtn.disabled = true;
+  }
   }
 
   function escapeHtml(s) {
@@ -647,6 +735,7 @@ export default async function (app: FastifyInstance) {
 <script>if('serviceWorker'in navigator){navigator.serviceWorker.register('/static/sw.js').catch(function(){})}</script>
 </body>
 </html>`;
+    return reply.type('text/html; charset=utf-8').send(html);
     return reply.type('text/html').send(html);
   });
 }

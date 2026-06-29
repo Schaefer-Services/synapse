@@ -4,19 +4,50 @@ All notable changes to the Synapse project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
+## [Unreleased]
+
+### Fixed — B7 Power-User User-Journey Review Iteration 2 (2026-06-30)
+
+**Fixed — `src/routes/import.ts` (IMPORT-UX-OVERHAUL):**
+- **B7-UJ-IMPORT-1**: Empty-mind pre-check: Users with 0 minds now see a clear CTA card ("Create a Mind first") instead of a broken empty dropdown that produces opaque "Server error 400".
+- **B7-UJ-IMPORT-2**: Error surfacing: Client-side now parses server error codes and shows user-friendly messages (no_mind, no_messages_found, parse_failed, forbidden) instead of generic "Server error 400".
+- **B7-UJ-IMPORT-3**: Import button re-enabled after successful import (was permanently disabled — required page refresh).
+- **B7-UJ-IMPORT-4**: Clear button added to reset all form state (textarea, file input, format dropdown, preview, result).
+- **B7-UJ-IMPORT-5**: Skip-to-content link fixed: targets `#main` landmark with proper localized text (was targeting `#content` textarea with step2 text).
+- **B7-UJ-IMPORT-6**: `<main id="main">` landmark added for screen reader navigation.
+- **B7-UJ-IMPORT-7**: `aria-live="polite"` on preview and result divs for screen reader announcements.
+- **B7-UJ-IMPORT-8**: File input now has `aria-label` and `<label>` (was unlabeled).
+- **B7-UJ-IMPORT-9**: Dead code removed from z.ai auto-detect: `text.includes('message-[a-f0-9')` never matched real exports (regex fragment, not markup).
+- **B7-UJ-IMPORT-10**: Import result now shows failed count when partial failures occur.
+- New i18n keys added to all 20 languages: btn_clear, skip_to_content, file_label, no_mind, no_mind_cta, no_messages, parse_err, forbidden, import_another.
+- CSS: Button hover/active transitions, danger button style for Clear, improved visual feedback.
+
+**Fixed — `docs/content/api/webhooks.md` (WEBHOOK-DOCS-REWRITE):**
+- **B7-DOC-WH-1**: Complete rewrite — file was corrupted with duplicate lines, stray code (`import { check } from 'prettier'`), and outdated event names. Clean version with correct event names (memory.created/updated/deleted), correct response shape (UUID id, string events, Unix timestamp created_at), all endpoints documented (including PUT, enable, disable).
+
+**Fixed — `docs/content/guides/webhook-automation.md` (WEBHOOK-GUIDE-REWRITE):**
+- **B7-DOC-WH-2**: Complete rewrite — file was corrupted with 5x content duplication. Clean 5-pattern guide with correct event names, HMAC signature verification in every pattern, and coverage of all event types.
+
+### Fixed — B7 Power-User User-Journey Review (2026-06-30)
+
+**Fixed — `src/server.ts` (PROD-OUTAGE + GLOBAL-GZIP-FIX):**
+- **B7-UJ-10a**: Global `onSend` hook now adds `no-transform` to `Cache-Control` for ALL `text/html` responses.
+- **B7-UJ-10b**: `/playground` route fixed (was BLANK due to gzip 0-byte bug).
+- **B7-UJ-10c**: `/stats` endpoint added to `VALID_ENDPOINTS.public` list.
+- **B7-UJ-10d**: `/stats` endpoint added to OpenAPI spec with proper schema (version, memories, minds, users).
+
+**Fixed — `src/routes/help.ts` (GZIP-FIX + DOC-BUG):**
+- **B7-UJ-10e**: `/help` route fixed (was BLANK due to gzip 0-byte bug).
+- **B7-UJ-10f**: "Limited HTTP Tools" table: `POST /memory/embed-batch` → `GET /memory/embed-batch`.
+
+**Fixed — `src/routes/import.ts` (I18N-BROKEN-LABEL):**
+- **B7-UJ-1**: Added `content_label` translation key to all 20 language dictionaries.
+
 ## [1.6.0] - 2026-06-29
 
 ### Added — Full i18n for documentation system (20 languages × 47 articles = 940 article instances)
 
 - **Added** complete translations of all 47 documentation articles into 19 non-English languages: Arabic (ar), German (de), Chinese (zh), Hindi (hi), Spanish (es), French (fr), Indonesian (id), Italian (it), Japanese (ja), Korean (ko), Dutch (nl), Polish (pl), Portuguese (pt), Russian (ru), Swedish (sv), Thai (th), Turkish (tr), Ukrainian (uk), Vietnamese (vi). All translations were produced by 19 parallel subagents (one per language) following strict translation rules: frontmatter `title`/`summary` translated, `llm_context` kept in English, all code blocks/URLs/HTTP paths/brand names preserved verbatim.
-- **B7-UJ-10d**: `/stats` endpoint added to OpenAPI spec with proper schema (version, memories, minds, users).
-
-**Fixed — `src/routes/help.ts` (GZIP-FIX + DOC-BUG):**
-- **B7-UJ-10e**: `/help` route now uses `{ compress: false }` + `Cache-Control: no-cache, no-transform` + `text/html; charset=utf-8` (was missing — primary API documentation page rendered BLANK in all browsers).
-- **B7-UJ-10f**: "Limited HTTP Tools" table line 407: `POST /memory/embed-batch?key=...` → `GET /memory/embed-batch?key=...` (was mislabeled as POST; text + JSON versions were already correct).
-
-**Fixed — `src/routes/import.ts` (I18N-BROKEN-LABEL):**
-- **B7-UJ-1**: Added `content_label` translation key to all 20 language dictionaries (en/de/zh/hi/es/fr/ja/pt/ru/ar/it/ko/nl/pl/tr/sv/vi/th/id/uk). The textarea `<label>` was rendering as `* content_label 2. Preview & Import` for ALL languages because `impT(lang, 'content_label')` fell back to the literal key name. Also removed the erroneous `${impT(lang, 'step2')}` from the label — `step2` is the section heading, not part of the content field label.
 
 ### Changed — A7 Onboarding UX Polish (2026-06-29)
 
