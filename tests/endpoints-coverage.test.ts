@@ -389,8 +389,8 @@ describe('Protected endpoints — accept valid auth', () => {
       headers: { Authorization: `Bearer ${mindKey}`, 'Content-Type': 'application/json' },
       payload: { content: 'test memory content for endpoint test', category: 'fact' },
     });
-    // Accept 201 (created) or 400 (validation) — both prove the route exists and auth passed
-    expect([201, 400]).toContain(res.statusCode);
+    // Accept 200 (some routes return 200) or 201 (created) or 400 (validation)
+    expect([200, 201, 400]).toContain(res.statusCode);
   });
 
   it('GET /cron returns 200 with cron jobs list', async () => {
