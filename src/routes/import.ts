@@ -324,7 +324,7 @@ export default async function (app: FastifyInstance) {
     if (parsed.data.mind_id && parsed.data.mind_id !== mindId) {
       const mindOwner = await pool.query('SELECT user_id FROM minds WHERE id = $1', [parsed.data.mind_id]);
       if (!mindOwner.rows[0] || mindOwner.rows[0].user_id !== userId) {
-        return reply.code(403).send({ error: 'Mind not found or access denied' });
+        return reply.code(403).send({ error: 'forbidden', message: 'Mind not found or access denied.' });
       }
     }
 

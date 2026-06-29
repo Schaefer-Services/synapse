@@ -10,7 +10,7 @@ Agent innerhalb weniger Sekunden integrieren lassen.
 
 ## Übersicht
 
-Synapse ist ein in Node.js 22 und TypeScript geschriebener Fastify-Server, der
+Synapse ist ein in Node.js 20+ und TypeScript geschriebener Fastify-Server, der
 eine mehrmandantenfähige Gedächtnis-API auf PostgreSQL-Basis bereitstellt. Jede
 Kunde:in kann beliebig viele „Minds" anlegen und pro Mind einen 64 Zeichen
 langen Key vergeben, der als alleiniges Authentifizierungsmerkmal gegenüber dem
@@ -35,8 +35,8 @@ via Docker Swarm ausgerollt.
   phrase queries, boolesche Operatoren und Ranking.
 - **Idempotenz** – `POST /memory` akzeptiert einen `Idempotency-Key`-Header,
   damit Retries keine Duplikate erzeugen.
-- **Inkrementelle Syncs** – `/memory/diff?since=ISO8601` liefert nur Änderungen
-  seit einem Zeitpunkt.
+- **Inkrementelle Syncs** – `/memory/diff?since=epoch_seconds` liefert nur Änderungen
+  seit einem Unix-Zeitstempel (Sekunden).
 - **Web-Push** – Erinnerungen können Push-Benachrichtigungen an registrierte
   Endpoints auslösen (VAPID-konform).
 - **Scheduler & Scripts** – pro Mind lassen sich Cron-Skripte hinterlegen, die
@@ -64,7 +64,7 @@ via Docker Swarm ausgerollt.
 │   Mensch     │ ─────────────▶ │                ▲                  │
 │  (Browser)   │                │  ┌────────────────────────────┐  │
 └──────────────┘                │  │ PostgreSQL 17              │  │
-                                 │  │ (tsvector FTS, JSONB, RLS) │  │
+                                 │  │ (tsvector FTS, JSONB)       │  │
                                  │  └────────────────────────────┘  │
                                  └─────────────────────────────────┘
                                             │
@@ -77,11 +77,9 @@ via Docker Swarm ausgerollt.
 Der Fastify-Server lädt alle Module asynchron in `src/server.ts` und registriert
 die Plugins `@fastify/cookie`, `@fastify/formbody`, `@fastify/multipart`,
 `@fastify/static` und `@fastify/rate-limit`. Sicherheitsrelevante Header
-(`Referrer-Policy`, `X-Content-Type-Options`, `X-Frame-Options`,
-`Permissions-Policy`) werden an jedem Response gesetzt, ohne den
-LLM-Workflow zu blockieren. Die Datenbankanbindung erfolgt über den
-`pg`-Pool in `src/db/index.ts`, der sowohl PostgreSQL 17 als auch – für
-Tests – SQLite (via `better-sqlite3`) unterstützt. Im gleichen Netzwerk laufen
+(`Referrer-Policy`, `X-Frame-Options`, `Permissions-Policy`) werden an jedem Response gesetzt, ohne den
+LLM-Workflow zu blockieren. (`X-Content-Type-Options` wird vom Reverse Proxy nginx gesetzt.) Die Datenbankanbindung erfolgt über den
+`pg`-Pool in `src/db/index.ts` für PostgreSQL 17. Im gleichen Netzwerk laufen
 zusätzlich ein `ssh-proxy` (Port 12900), ein `chrome-shell`-Headless-Browser
 und ein `browser-proxy` (Port 13000), über die Computer-Aktionen ausgeführt
 werden.
@@ -133,8 +131,8 @@ npm run dev            # tsx watch src/server.ts → Hot-Reload auf :12800
 Für den Testlauf reicht ein lokaler PostgreSQL-Container
 (`docker run -e POSTGRES_PASSWORD=synapse -p 5432:5432 postgres:17-alpine`),
 die Tests legen ihre eigene Datenbank `synapse_test` automatisch an. Die
-`vitest`-Konfiguration trennt `test:node` (mit echtem Postgres) von den reinen
-Unit-Tests, sodass Coverage-Läufe ohne DB-Service funktionieren.
+`vitest`-Konfiguration führt alle Tests in einem single-threaded Pool aus, da alle
+Tests die gemeinsame PostgreSQL-DB (`synapse_test`) nutzen.
 
 ## Verwendung
 
@@ -169,7 +167,7 @@ curl -H "Authorization: Bearer YOUR_MIND_KEY" \
 | `POST` | `/minds`           | JWT       | Mind anlegen → Mind Key |
 | `GET`  | `/minds`           | JWT       | Minds auflisten |
 | `GET`  | `/memory`          | Mind Key  | Erinnerungen filtern (`?category=`, `?tag=`, `?limit=`, `?offset=`) |
-| `GET`  | `/memory/recall`   | Mind Key or JWT  | LLM-Prompt-Text mit Trust-Indikatoren |
+| `GET`  | `/memory/recall`   | Mind Key         | LLM-Prompt-Text mit Trust-Indikatoren |
 | `GET`  | `/memory/search?q=`| Mind Key  | Volltextsuche (Postgres `websearch_to_tsquery`) |
 | `GET`  | `/memory/stats`    | Mind Key  | Statistiken (verifiziert/agent/system) |
 | `GET`  | `/memory/unverified` | Mind Key | Zur Verifikation ausstehend |
@@ -191,7 +189,7 @@ importiert werden.
 ### Trust-Modell
 
 Jede Erinnerung trägt ein `source`-Feld, das bestimmt, wie viel Vertrauen sie
-verdient. Quellen `user` und `system` starten mit Confidence 1,0, Quelle `tool`
+verdient. Quelle `user` startet mit Confidence 1,0, die Quellen `tool` und `system`
 mit 0,9 und Quelle `agent` (Default) mit 0,5. Über die Mensch-UI unter
 `/user/verify` lassen sich Erinnerungen verifizieren, was die Confidence auf 1,0
 anhebt und sie mit `✓` markiert. In `/memory/recall`-Antworten wird
@@ -255,10 +253,8 @@ Coverage-Übersicht unter `coverage/`. Für die Datenbankmigration gibt es
 `npm run migrate` (baut auf `dist/` auf) bzw. `npm run migrate:dev` (läuft
 direkt über `tsx` auf dem TypeScript-Quelltext).
 
-Tests, die Datenbankzugriff benötigen, verwenden die SQLite-Testadapter aus
-`src/db/sqlite-test-adapter.ts`, sodass die meisten Unit-Tests ohne externen
-PostgreSQL-Service laufen. Integrationstests (in `tests/setup.ts`)
-initialisieren eine echte PostgreSQL-Datenbank und führen die Schema-Migration
+Alle Tests benötigen eine PostgreSQL-Instanz (Datenbank `synapse_test`).
+Integrationstests (in `tests/setup.ts`) initialisieren die Datenbank und führen die Schema-Migration
 aus `src/db/schema-postgres.sql` aus. Vor jedem Commit sollte `npm run build &&
 npm test` lokal durchlaufen werden, weil die CI identisch vorgeht. Beiträge
 werden als Merge Request nach `main` gestellt; der Default-Branch ist
@@ -266,7 +262,7 @@ werden als Merge Request nach `main` gestellt; der Default-Branch ist
 
 ## Tech Stack
 
-- **Runtime**: Node.js 22 (ESM, TypeScript 5.6)
+- **Runtime**: Node.js 20+ (ESM, TypeScript 5.6; Produktion: `node:20-bookworm` Docker-Image)
 - **Web-Framework**: Fastify 5 (`@fastify/cookie`, `formbody`, `multipart`,
   `static`, `rate-limit`)
 - **Datenbank**: PostgreSQL 17 mit `tsvector`-Volltextsuche, `pg`-Treiber
@@ -326,12 +322,12 @@ Apple-Silicon-Host und einem AMD64-VPS.
 
 ## Roadmap
 
-Die weitere Entwicklung konzentriert sich auf vier Stränge: (1) Ausbau der
-semantischen Suche über Embedding-Vektoren, sodass `/memory/search` neben
-der lexikalischen FTS5-Suche auch cosine-Similarity über pgvector
-zurückliefern kann; (2) Erweiterung des Admin-Panels um Rollen und
+Die weitere Entwicklung konzentriert sich auf vier Stränge: (1) Migration der
+semantischen Suche (aktuell Ollama + nomic-embed-text + BYTEA + JS-side cosine)
+auf pgvector für DB-side cosine-Similarity, sodass `/memory/semantic-search`
+skaliert; (2) Erweiterung des Admin-Panels um Rollen und
 granulare Berechtigungen, damit mehrere Operator:innen unterschiedliche
-Minds verwalten können, ohne volle Admin-Rechte zu besitzen; (3)鞥
+Minds verwalten können, ohne volle Admin-Rechte zu besitzen; (3)
 Stabilisierung der MCP-Integration, die aktuell schon Claude Desktop,
 Cursor, Continue und Claude Code unterstützt, aber noch keine
 Streaming-Responses liefert; (4) Ausbau der Webhook-Automation mit

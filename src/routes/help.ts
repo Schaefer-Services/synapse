@@ -425,7 +425,7 @@ For example, <code>"key": "user_name"</code> will update the user's name instead
 
 <div class="warn">
 <strong>⚠️ Note:</strong> Query-parameter auth is rate-limited (60 req/min) for security.
-The <code>?key=</code> parameter works on ALL endpoints. In <code>/memory/store</code>, use <code>memory_key</code> (not <code>key</code>) for the memory upsert key, since <code>key</code> is reserved for auth.
+The <code>?key=</code> parameter works on all Mind-Key–authenticated endpoints (memory, chat agent, tools, webhooks, computers, /mind/export). JWT-only endpoints (human chat, verification, mind management, mind sharing, push) require a Bearer JWT and do NOT accept <code>?key=</code>. In <code>/memory/store</code>, use <code>memory_key</code> (not <code>key</code>) for the memory upsert key, since <code>key</code> is reserved for auth.
 </div>
 
 <p class="muted" style="margin-top: 60px; padding-top: 20px; border-top: 1px solid #232834;">

@@ -114,7 +114,7 @@ export async function docsRoutes(fastify: FastifyInstance) {
     const query = (req.query || {}) as Record<string, string | undefined>;
     const q = query.q;
     const format = query.format;
-    if (!q) return reply.code(400).send({ error: 'missing q parameter' });
+    if (!q) return reply.code(400).send({ error: 'missing_query', message: 'Use ?q=your+search+term' });
 
     const results = searchArticles(q).map(a => ({
       title: a.title,

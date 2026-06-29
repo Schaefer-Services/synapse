@@ -6,6 +6,42 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed — Cycle G (6th rotation) — Iteration 1 (Documentation & API Consistency, 2026-06-29)
+
+**10 parallel subagents (all 10 returned results) — 1 CRITICAL + 8 HIGH + 3 MEDIUM fixes across 9 files**
+
+#### CRITICAL
+
+- **Fixed** README claims `/memory/diff?since=ISO8601` but code expects epoch_seconds (G-CB-1-1) — LLMs following the README would pass ISO8601 strings, which `parseInt()` silently converts to NaN→0, returning the ENTIRE mind instead of just the diff. Silent data leak / wrong behavior. Changed to `?since=epoch_seconds`. (1 file: README.md)
+
+#### HIGH
+
+- **Fixed** README false security claim "RLS" (G-CB-1-2) — README architecture diagram claimed PostgreSQL Row Level Security, but no `ENABLE ROWLEVEL SECURITY` exists anywhere in schema. Multi-tenancy is enforced in app code, not DB-level RLS. Removed false claim.
+- **Fixed** README wrong confidence defaults (G-CB-1-3) — Claimed `user` and `system` start at 1.0, but code returns 0.9 for `system`. Corrected to: `user`=1.0, `tool`/`system`=0.9, `agent`=0.5.
+- **Fixed** README wrong auth for /memory/recall (G-CB-1-4) — Claimed "Mind Key or JWT" but route uses `requireMind()` (Mind Key only). JWT-only users get 401. Corrected to "Mind Key".
+- **Fixed** README false X-Content-Type-Options claim (G-CB-1-5) — Header was removed in E5-5-6 (nginx sets it). Removed from README, noted it's set by reverse proxy.
+- **Fixed** README false SQLite/vitest claims (G-CB-1-6/7/8) — Claimed `sqlite-test-adapter.ts` is used (never imported), `better-sqlite3` supported (not in code), and vitest separates `test:node` from unit tests (no such config). All false — removed.
+- **Fixed** help.ts misleading "?key= works on ALL endpoints" (G-CB-2-1) — ?key= only works on Mind-Key–authenticated endpoints. JWT-only endpoints (human chat, verification, mind management, mind sharing, push) do NOT accept ?key=. Reworded to clarify scope.
+- **Fixed** OpenAPI /computers/register field name mismatch (G-CB-3-1) — Spec required `install_code` but code reads `body.code`. Clients following spec got 400. Changed to `code` + added optional `email`/`password` for direct registration.
+- **Fixed** OpenAPI ComputerCommand type enum (G-CB-3-2) — Spec had `['screenshot','shell']` but `shell` is invalid; 11 real types (click/move/type/key/scroll/drag/cdp_*) were undocumented. Updated both schema and POST body to full VALID_COMMAND_TYPES set.
+- **Fixed** OpenAPI Computer schema fields (G-CB-3-3) — Listed non-existent `hostname`/`os`/`arch`; actual columns are `platform`/`platform_release`/`python_version`/`online`. Also fixed `disabled` from boolean to integer (DB stores 0/1) and added `user_id`.
+- **Added** OpenAPI ComputerToken security scheme (G-CB-3-4/5) — /computers/me/poll and /computers/me/commands/{cid}/result require Computer Token auth but had no security scheme. Added `ComputerToken: { apiKey, header, Authorization }` + `security` field on both operations + 401 response docs.
+- **Fixed** 7 sentence-as-error-code sites (G-CB-4-1..7) — Error responses used full human sentences as the `error` code (e.g., `'Access denied'`, `'Mind not found or access denied'`, `'missing q parameter'`, `'Header "X" is not allowed in cron jobs'`, `'Invalid headers_json: must be valid JSON'`, `'var_key must be 1-200 characters'`, `'value must be at most 50000 characters'`, `'No memory IDs provided'`). All replaced with snake_case codes + `message` field for the human text. (5 files: memory.ts, import.ts, docs.ts, tools.ts, admin/panel/memories.ts)
+- **Fixed** rate_limited vs too_many_requests inconsistency (G-CB-4-8) — `@fastify/rate-limit` `errorResponseBuilder` in admin-routes.ts and user.ts returned `too_many_requests` while all other rate-limit responses use `rate_limited`. Standardized on `rate_limited`. (2 files: admin/admin-routes.ts, routes/user.ts)
+
+#### MEDIUM
+
+- **Fixed** README stray Chinese character (G-CB-1-13) — Random `鞥` character in German roadmap text. Removed.
+- **Fixed** README roadmap claimed semantic search as future (G-CB-1-12) — /memory/semantic-search already exists (Ollama + nomic-embed-text + BYTEA). Rewrote roadmap to reflect actual future work (pgvector migration).
+- **Fixed** README Node.js version (G-CB-1-10) — Claimed "Node.js 22" but Dockerfile uses `node:20-bookworm`. Changed to "Node.js 20+".
+
+#### Erkannte neue Muster
+70. **README phantom documentation**: README contained multiple claims that don't match actual code (SQLite adapter, RLS, X-Content-Type-Options, vitest separation, semantic search as future). Muster: README was written aspirationally rather than factually. Mitigation: validate README claims against code in each G cycle.
+71. **Sentence-as-error-code**: 7 error responses used human sentences as the `error` field value instead of snake_case codes. Muster: developers write `error: 'descriptive sentence'` instead of `error: 'snake_code', message: 'descriptive sentence'`. Always use snake_case for `error`, move human text to `message`.
+72. **OpenAPI schema drift from DB schema**: OpenAPI Computer schema listed `hostname`/`os`/`arch` columns that don't exist in the `computers` table. Muster: when DB schema changes, OpenAPI schemas are not updated. Mitigation: generate OpenAPI schemas from DB schema or add a CI check.
+
+## [Unreleased]
+
 ### Fixed — Cycle F (5th rotation) — Iteration 3 (Tests & Edge-Cases, 2026-06-29)
 
 **10 parallel subagents (3 returned results due to rate limits) — 1 CRITICAL + 1 HIGH + 2 MEDIUM + 1 LOW fixes across 3 files**

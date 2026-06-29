@@ -595,7 +595,7 @@ export default async function adminMemoriesRoutes(app: FastifyInstance) {
     const userId = (req as any).userId as string;
 
     if (ids.length === 0) {
-      return reply.code(400).send({ error: 'No memory IDs provided' });
+      return reply.code(400).send({ error: 'missing_memory_ids', message: 'No memory IDs provided.' });
     }
 
     let verified = 0;

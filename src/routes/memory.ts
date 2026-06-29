@@ -956,7 +956,7 @@ export default async function (app: FastifyInstance) {
       if ((req as any).userId && mindId) {
         const owner = await pool.query('SELECT user_id FROM minds WHERE id = $1', [mindId]);
         if (!owner.rows[0] || owner.rows[0].user_id !== (req as any).userId) {
-          return reply.code(403).send({ error: 'Access denied' });
+          return reply.code(403).send({ error: 'forbidden', message: 'This mind does not belong to your account.' });
         }
       }
       const { rows: mindRows } = await pool.query('SELECT name FROM minds WHERE id = $1', [mindId]);
@@ -1166,7 +1166,7 @@ export default async function (app: FastifyInstance) {
       if ((req as any).userId && mindId) {
         const owner = await pool.query('SELECT user_id FROM minds WHERE id = $1', [mindId]);
         if (!owner.rows[0] || owner.rows[0].user_id !== (req as any).userId) {
-          return reply.code(403).send({ error: 'Access denied' });
+          return reply.code(403).send({ error: 'forbidden', message: 'This mind does not belong to your account.' });
         }
       }
     }
@@ -1193,7 +1193,7 @@ export default async function (app: FastifyInstance) {
       if ((req as any).userId && mindId) {
         const owner = await pool.query('SELECT user_id FROM minds WHERE id = $1', [mindId]);
         if (!owner.rows[0] || owner.rows[0].user_id !== (req as any).userId) {
-          return reply.code(403).send({ error: 'Access denied' });
+          return reply.code(403).send({ error: 'forbidden', message: 'This mind does not belong to your account.' });
         }
       }
     }

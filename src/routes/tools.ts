@@ -166,7 +166,7 @@ export default async function (app: FastifyInstance) {
       'x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto', 'x-real-ip']);
     for (const key of Object.keys(parsed.data.headers || {})) {
       if (BLOCKED_HEADERS.has(key.toLowerCase())) {
-        return reply.code(400).send({ error: `Header "${key}" is not allowed in cron jobs` });
+        return reply.code(400).send({ error: 'invalid_header', message: `Header "${key}" is not allowed in cron jobs` });
       }
     }
 
@@ -351,7 +351,7 @@ export default async function (app: FastifyInstance) {
       try {
         headers = JSON.parse(query.headers_json);
       } catch {
-        return reply.code(400).send({ error: 'Invalid headers_json: must be valid JSON' });
+        return reply.code(400).send({ error: 'invalid_headers_json', message: 'headers_json must be valid JSON.' });
       }
     }
     data.headers = headers;
@@ -381,7 +381,7 @@ export default async function (app: FastifyInstance) {
       'x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto', 'x-real-ip']);
     for (const key of Object.keys(parsed.data.headers || {})) {
       if (BLOCKED_HEADERS.has(key.toLowerCase())) {
-        return reply.code(400).send({ error: `Header "${key}" is not allowed in cron jobs` });
+        return reply.code(400).send({ error: 'invalid_header', message: `Header "${key}" is not allowed in cron jobs` });
       }
     }
 
@@ -461,10 +461,10 @@ export default async function (app: FastifyInstance) {
     const varKey = String(query.var_key || '');
     const varValue = String(query.value || '');
     if (varKey.length > 200 || varKey.length === 0) {
-      return reply.code(400).send({ error: 'var_key must be 1-200 characters' });
+      return reply.code(400).send({ error: 'invalid_var_key', message: 'var_key must be 1-200 characters' });
     }
     if (varValue.length > 50000) {
-      return reply.code(400).send({ error: 'value must be at most 50000 characters' });
+      return reply.code(400).send({ error: 'var_value_too_long', message: 'value must be at most 50000 characters' });
     }
 
     const now = Math.floor(Date.now() / 1000);

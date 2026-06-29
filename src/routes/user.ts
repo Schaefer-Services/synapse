@@ -33,7 +33,7 @@ export default async function (app: FastifyInstance) {
       max: 10,
       timeWindow: '60 seconds',
       addHeaders: { 'x-ratelimit-limit': false, 'x-ratelimit-remaining': false, 'x-ratelimit-reset': false, 'retry-after': false } as any,
-      errorResponseBuilder: () => ({ error: 'too_many_requests', message: 'Rate limit exceeded. Try again later.' }),
+      errorResponseBuilder: () => ({ error: 'rate_limited', message: 'Too many requests. Try again later.' }),
     });
   }
 

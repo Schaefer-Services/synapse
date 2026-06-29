@@ -78,7 +78,7 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
       max: 300,
       timeWindow: '60 seconds',
       addHeaders: {} as any,
-      errorResponseBuilder: () => ({ error: 'too_many_requests' }),
+      errorResponseBuilder: () => ({ error: 'rate_limited', message: 'Too many requests. Try again later.' }),
     });
   }
 
