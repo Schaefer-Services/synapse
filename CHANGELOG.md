@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added — Production Hotfix (2026-06-29) — Landing page redesign + /stats endpoint
+
+**Added — `src/routes/root.ts` (FEATURE — modernized API landing page):**
+- **PROD-UI-1**: Redesigned with gradient hero, live stats card, enhanced code blocks with hover borders, card-style tables with hover rows, color-coded method badges with borders, responsive mobile breakpoints.
+
+**Added — `src/routes/human.ts` (FEATURE — modernized human landing page):**
+- **PROD-UI-2**: Redesigned with ambient gradient orbs, glassmorphism nav, hero badge, feature cards with hover lift and top-border gradient, "How It Works" 3-step section, stats grid with large counters, trust badges row, enhanced footer.
+
+**Added — `src/server.ts` (FEATURE — public `/stats` endpoint):**
+- **PROD-FEAT-1**: New `GET /stats` endpoint returns public aggregate statistics (users, minds, memories, languages, uptime, version) as JSON. Useful for status dashboards and the landing page live counters. No authentication required — only aggregate counts, no PII.
+
 ### Fixed — Resume-Stack Clearance (A7 pre-work, 2026-06-29)
 
 **Security — `src/db/index.ts` (HIGH — JWT not invalidated on account deletion):**

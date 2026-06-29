@@ -158,6 +158,27 @@ app.get('/status', async (_req, reply) => {
   return reply.redirect('/health', 307);
 });
 
+// ===================================================================
+// /stats — Public aggregate statistics endpoint.
+// Returns high-level platform metrics (no PII) for status dashboards,
+// monitoring tools, and the landing page live counters. Uses the same
+// cache as /health to avoid DB load. Safe to expose publicly.
+// ===================================================================
+const PROCESS_START_TIME = Date.now();
+app.get('/stats', async () => {
+  const stats = await getCachedGlobalStats();
+  return {
+    status: 'ok',
+    users: stats.users,
+    minds: stats.minds,
+    memories: stats.memories,
+    languages_supported: 20,
+    uptime_seconds: Math.floor((Date.now() - PROCESS_START_TIME) / 1000),
+    version: '1.5.0',
+    timestamp: new Date().toISOString(),
+  };
+});
+
 // User/auth routes (public: register, login; JWT-protected: minds)
 await app.register(userRoute);
 

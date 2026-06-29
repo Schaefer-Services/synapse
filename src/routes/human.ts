@@ -420,41 +420,145 @@ function buildHumanPage(lang: string): string {
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <title>${t.title}</title>
 <style>
-  :root { --bg:#0a0c10; --fg:#e6e9ef; --muted:#8b94a3; --acc:#7c9cff; --acc2:#4ade80; --warn:#fbbf24; }
+  :root {
+    --bg:#0a0c10; --bg2:#0d1018; --fg:#e6e9ef; --muted:#8b94a3;
+    --acc:#7c9cff; --acc-dim:#5a7ae0; --acc2:#4ade80; --warn:#fbbf24;
+    --code:#0f131c; --card:#11141c; --card-hover:#161b27;
+    --border:#1a1f2a; --border-hi:#2a3142; --glow:rgba(124,156,255,0.12);
+  }
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { background: var(--bg); color: var(--fg); font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-  nav { position: fixed; top: 0; width: 100%; background: rgba(10,12,16,0.95); backdrop-filter: blur(10px); padding: 14px 24px; border-bottom: 1px solid #1a1f2a; display: flex; align-items: center; gap: 20px; z-index: 100; }
+  body {
+    background: var(--bg); color: var(--fg);
+    font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    overflow-x: hidden;
+  }
+  body::before {
+    content: ''; position: fixed; top: -200px; left: -200px;
+    width: 600px; height: 600px;
+    background: radial-gradient(circle, rgba(124,156,255,0.08) 0%, transparent 70%);
+    pointer-events: none; z-index: -1; border-radius: 50%;
+  }
+  body::after {
+    content: ''; position: fixed; bottom: -300px; right: -200px;
+    width: 700px; height: 700px;
+    background: radial-gradient(circle, rgba(74,222,128,0.05) 0%, transparent 70%);
+    pointer-events: none; z-index: -1; border-radius: 50%;
+  }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+  .sr-only:focus-visible { position: static; width: auto; height: auto; padding: 8px 16px; margin: 0; overflow: visible; clip: auto; background: var(--acc); color: #0a0c10; z-index: 9999; }
+  nav {
+    position: fixed; top: 0; width: 100%;
+    background: rgba(10,12,16,0.7);
+    backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+    padding: 14px 24px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 20px; z-index: 100;
+  }
   nav .brand { font-size: 1.2em; font-weight: 700; }
   nav .brand span { color: var(--acc); }
   nav .spacer { flex: 1; }
-  nav a { color: var(--muted); text-decoration: none; font-size: 0.9em; }
+  nav a { color: var(--muted); text-decoration: none; font-size: 0.9em; transition: color .15s; }
   nav a:hover { color: var(--fg); }
-  nav .btn-login { background: var(--acc); color: #0a0c10; padding: 6px 16px; border-radius: 6px; font-weight: 600; min-height: 44px; display: inline-flex; align-items: center; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
-  nav .btn-register { border: 1px solid #2a3142; padding: 6px 16px; border-radius: 6px; min-height: 44px; display: inline-flex; align-items: center; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
-  nav select { background: #11141c; color: var(--fg); border: 1px solid #2a3142; padding: 8px 12px; border-radius: 6px; font-size: 0.85em; cursor: pointer; min-height: 44px; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
-  .hero { padding: clamp(80px, 15vh, 120px) 20px 60px; text-align: center; max-width: 800px; margin: 0 auto; }
-  .hero h1 { font-size: clamp(1.8rem, 5vw, 3rem); margin-bottom: 16px; }
-  .hero h1 span { color: var(--acc); }
-  .hero p { font-size: 1.2rem; color: var(--muted); margin-bottom: 32px; }
-  .hero .cta { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
-  .hero .cta a { padding: 12px 28px; border-radius: 8px; font-weight: 600; text-decoration: none; font-size: 1.1em; }
-  .cta-primary { background: var(--acc); color: #0a0c10; }
-  .cta-secondary { border: 1px solid #2a3142; color: var(--fg); }
-  .features { max-width: 900px; margin: 0 auto; padding: 40px 20px; display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
-  @media (max-width: 700px) { .features { grid-template-columns: 1fr; } }
-  .feature { background: #11141c; border: 1px solid #1a1f2a; border-radius: 12px; padding: 24px; }
-  .feature h3 { color: var(--acc); font-size: 1.1em; margin-bottom: 8px; }
-  .feature p { color: var(--muted); font-size: 0.95em; }
-  .feature .icon { font-size: 1.8em; margin-bottom: 8px; }
-  .stats { text-align: center; padding: 40px 20px; color: var(--muted); }
-  .stats strong { color: var(--acc2); font-size: 1.4em; }
-  footer { text-align: center; padding: 40px 20px; color: var(--muted); font-size: 0.85em; border-top: 1px solid #1a1f2a; }
-  a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; } }
+  nav .btn-login { background: var(--acc); color: #0a0c10; padding: 6px 16px; border-radius: 8px; font-weight: 600; min-height: 44px; display: inline-flex; align-items: center; -webkit-tap-highlight-color: transparent; touch-action: manipulation; transition: all .2s; }
+  nav .btn-login:hover { background: var(--acc-dim); transform: translateY(-1px); }
+  nav .btn-register { border: 1px solid var(--border-hi); padding: 6px 16px; border-radius: 8px; min-height: 44px; display: inline-flex; align-items: center; -webkit-tap-highlight-color: transparent; touch-action: manipulation; transition: all .2s; }
+  nav .btn-register:hover { border-color: var(--acc); background: var(--card); }
+  nav select { background: var(--card); color: var(--fg); border: 1px solid var(--border-hi); padding: 8px 12px; border-radius: 8px; font-size: 0.85em; cursor: pointer; min-height: 44px; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+  .hero { padding: clamp(120px, 18vh, 180px) 20px 80px; text-align: center; max-width: 820px; margin: 0 auto; position: relative; }
+  .hero-badge {
+    display: inline-block; padding: 6px 16px; margin-bottom: 24px;
+    background: rgba(124,156,255,0.08); border: 1px solid rgba(124,156,255,0.2);
+    color: var(--acc); font-size: 0.85em; font-weight: 600;
+    border-radius: 100px; letter-spacing: 0.02em;
+  }
+  .hero h1 { font-size: clamp(2rem, 6vw, 3.4rem); margin-bottom: 20px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.15; }
+  .hero h1 span { color: var(--acc); filter: drop-shadow(0 0 24px var(--glow)); }
+  .hero p { font-size: 1.25rem; color: var(--muted); margin-bottom: 36px; max-width: 620px; margin-inline: auto; }
+  .hero .cta { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; }
+  .hero .cta a { padding: 14px 32px; border-radius: 10px; font-weight: 700; text-decoration: none; font-size: 1.1em; transition: all .2s; -webkit-tap-highlight-color: transparent; touch-action: manipulation; min-height: 52px; display: inline-flex; align-items: center; }
+  .cta-primary { background: var(--acc); color: #0a0c10; box-shadow: 0 4px 20px rgba(124,156,255,0.3); }
+  .cta-primary:hover { background: var(--acc-dim); transform: translateY(-2px); box-shadow: 0 6px 28px rgba(124,156,255,0.4); }
+  .cta-secondary { border: 1px solid var(--border-hi); color: var(--fg); background: var(--card); }
+  .cta-secondary:hover { border-color: var(--acc); transform: translateY(-2px); }
+  .features { max-width: 1100px; margin: 0 auto; padding: 60px 20px; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 20px; }
+  @media (max-width: 900px) { .features { grid-template-columns: 1fr 1fr; } }
+  @media (max-width: 600px) { .features { grid-template-columns: 1fr; } }
+  .feature {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 14px; padding: 28px;
+    transition: all .25s; position: relative; overflow: hidden;
+  }
+  .feature::before {
+    content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px;
+    background: linear-gradient(90deg, transparent, var(--acc), transparent);
+    opacity: 0; transition: opacity .25s;
+  }
+  .feature:hover { transform: translateY(-4px); border-color: var(--border-hi); background: var(--card-hover); box-shadow: 0 12px 32px rgba(0,0,0,0.3); }
+  .feature:hover::before { opacity: 1; }
+  .feature .icon {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 56px; height: 56px; border-radius: 12px;
+    background: rgba(124,156,255,0.08); font-size: 1.6em; margin-bottom: 16px;
+  }
+  .feature h3 { color: var(--fg); font-size: 1.1em; margin-bottom: 8px; font-weight: 700; }
+  .feature p { color: var(--muted); font-size: 0.95em; line-height: 1.6; }
+  .how { max-width: 1100px; margin: 0 auto; padding: 40px 20px 60px; }
+  .how h2 { text-align: center; font-size: clamp(1.6rem, 4vw, 2rem); margin-bottom: 36px; color: var(--fg); font-weight: 800; letter-spacing: -0.01em; }
+  .steps { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 24px; counter-reset: step; }
+  @media (max-width: 700px) { .steps { grid-template-columns: 1fr; } }
+  .step { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 32px 24px 24px; position: relative; counter-increment: step; }
+  .step::before {
+    content: counter(step); position: absolute; top: -16px; left: 24px;
+    width: 32px; height: 32px; border-radius: 50%;
+    background: var(--acc); color: #0a0c10;
+    font-weight: 800; font-size: 1em;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 4px 12px rgba(124,156,255,0.3);
+  }
+  .step h3 { color: var(--acc); font-size: 1.05em; margin-bottom: 8px; margin-top: 8px; font-weight: 700; }
+  .step p { color: var(--muted); font-size: 0.92em; }
+  .stats-grid {
+    max-width: 1100px; margin: 0 auto; padding: 60px 20px;
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px;
+  }
+  @media (max-width: 700px) { .stats-grid { grid-template-columns: 1fr 1fr; } }
+  .stat-card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 14px; padding: 32px 20px; text-align: center;
+    transition: all .25s;
+  }
+  .stat-card:hover { border-color: var(--border-hi); transform: translateY(-2px); }
+  .stat-card .num { color: var(--acc2); font-size: clamp(1.8rem, 4vw, 2.6rem); font-weight: 800; letter-spacing: -0.02em; line-height: 1; margin-bottom: 8px; }
+  .stat-card .lbl { color: var(--muted); font-size: 0.9em; text-transform: uppercase; letter-spacing: 0.04em; }
+  .trust {
+    max-width: 1100px; margin: 0 auto; padding: 40px 20px;
+    text-align: center;
+  }
+  .trust .trust-label { color: var(--muted); font-size: 0.8em; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 20px; }
+  .trust .badges { display: flex; gap: 16px; justify-content: center; flex-wrap: wrap; }
+  .trust .badge {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 10px 18px; background: var(--card); border: 1px solid var(--border);
+    border-radius: 100px; color: var(--muted); font-size: 0.88em; font-weight: 600;
+  }
+  .trust .badge .emoji { font-size: 1.1em; }
+  footer {
+    text-align: center; padding: 60px 20px 40px; color: var(--muted);
+    font-size: 0.9em; border-top: 1px solid var(--border);
+    background: var(--bg2);
+  }
+  footer .footer-tagline { color: var(--fg); font-size: 1.1em; font-weight: 600; margin-bottom: 8px; }
+  a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; } }
+  @media (max-width: 600px) {
+    nav { padding: 12px 14px; gap: 10px; }
+    nav .brand { font-size: 1.05em; }
+    nav select { padding: 6px 8px; font-size: 0.8em; }
+    nav .btn-login, nav .btn-register { padding: 6px 12px; font-size: 0.85em; }
+  }
 </style>
 </head>
 <body>
-<a href="#hero" class="sr-only" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0">Skip to main content</a>
+<a href="#hero" class="sr-only">Skip to main content</a>
 <nav>
   <div class="brand">🧠 <span>Synapse</span></div>
   <ul style="list-style:none;margin:0;padding:0;display:flex;align-items:center;gap:20px;flex:1;justify-content:flex-end">
@@ -471,6 +575,7 @@ function buildHumanPage(lang: string): string {
   </ul>
 </nav>
 <div class="hero" id="hero">
+  <div class="hero-badge">⚡ Persistent Memory for Any LLM</div>
   <h1>${t.hero_title}</h1>
   <p>${t.hero_sub}</p>
   <div class="cta">
@@ -486,9 +591,27 @@ function buildHumanPage(lang: string): string {
   <div class="feature"><div class="icon">🔒</div><h3>${t.f_isolation_t}</h3><p>${t.f_isolation_d}</p></div>
   <div class="feature"><div class="icon">🐳</div><h3>${t.f_hosted_t}</h3><p>${t.f_hosted_d}</p></div>
 </div>
-<div class="stats" id="stats"></div>
+<div class="how">
+  <h2>How It Works</h2>
+  <div class="steps">
+    <div class="step"><h3>1. Register & Get a Mind Key</h3><p>Create an account, generate a Mind Key, and pass it to your AI agent as a Bearer token or <code>?key=</code> query param.</p></div>
+    <div class="step"><h3>2. Recall at Session Start</h3><p>Your AI calls <code>GET /memory/recall</code> at the start of every session to instantly load everything it has learned.</p></div>
+    <div class="step"><h3>3. Store as You Learn</h3><p>Whenever your AI learns something new, it calls <code>POST /memory</code> with category, tags, and priority. Done.</p></div>
+  </div>
+</div>
+<div class="stats-grid" id="stats"></div>
+<div class="trust">
+  <div class="trust-label">Trusted by AI agents everywhere</div>
+  <div class="badges">
+    <span class="badge"><span class="emoji">🔒</span> Self-Hosted</span>
+    <span class="badge"><span class="emoji">🐳</span> Docker Ready</span>
+    <span class="badge"><span class="emoji">🌍</span> 20 Languages</span>
+    <span class="badge"><span class="emoji">⚡</span> Sub-50ms Recall</span>
+    <span class="badge"><span class="emoji">🆓</span> Free Forever</span>
+  </div>
+</div>
 <footer>
-  ${t.footer_tagline}<br>
+  <div class="footer-tagline">${t.footer_tagline}</div>
   ${t.footer}
 </footer>
 <script>
@@ -503,12 +626,13 @@ function buildHumanPage(lang: string): string {
     localStorage.setItem('synapse_lang', lang);
     window.location.href = '/human?lang=' + lang;
   }
-  fetch('/health').then(r => r.json()).then(d => {
+  fetch('/stats').then(r => r.json()).then(d => {
     document.getElementById('stats').innerHTML =
-      '<strong>' + d.users + '</strong> ${t.stats_users} · ' +
-      '<strong>' + d.minds + '</strong> ${t.stats_minds} · ' +
-      '<strong>' + d.memories + '</strong> ${t.stats_memories}';
-  });
+      '<div class="stat-card"><div class="num">' + (d.users||0).toLocaleString() + '</div><div class="lbl">${t.stats_users}</div></div>' +
+      '<div class="stat-card"><div class="num">' + (d.minds||0).toLocaleString() + '</div><div class="lbl">${t.stats_minds}</div></div>' +
+      '<div class="stat-card"><div class="num">' + (d.memories||0).toLocaleString() + '</div><div class="lbl">${t.stats_memories}</div></div>' +
+      '<div class="stat-card"><div class="num">20</div><div class="lbl">languages</div></div>';
+  }).catch(() => {});
 </script>
 <script>if('serviceWorker'in navigator){navigator.serviceWorker.register('/static/sw.js').catch(function(){})}</script>
 </body>
