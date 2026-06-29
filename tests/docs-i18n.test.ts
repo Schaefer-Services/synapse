@@ -576,7 +576,7 @@ describe('GET /sitemap.xml — hreflang alternates', () => {
   });
 
   it('includes all 47 articles as <url> entries', () => {
-    const matches = sitemapBody.match(/<loc>https:\/\/synapse\.schaefer\.zone\/docs\/[a-z-]+\/[a-z-]+<\/loc>/g);
+    const matches = sitemapBody.match(/<loc>https:\/\/synapse\.schaefer\.zone\/docs\/[a-z-]+\/[a-z0-9-]+<\/loc>/g);
     expect(matches).not.toBeNull();
     expect(matches!.length).toBe(47);
   });
