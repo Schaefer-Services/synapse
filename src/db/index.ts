@@ -62,6 +62,12 @@ const pool = new Pool({
   idleTimeoutMillis: 30000,
   // E2-11: Fail fast if pool is exhausted instead of queuing forever.
   connectionTimeoutMillis: 5000,
+  // CRITICAL FIX 2026-06-29: Set statement_timeout directly via libpq
+  // `options` parameter. PostgreSQL applies this on every backend connection
+  // BEFORE any query can run, so it's more reliable than the on('connect')
+  // hook (which races with the first user query if not awaited properly).
+  // Format: '-c key=value -c key=value' (libpq options string)
+  options: '-c statement_timeout=30000',
   // E5-CB-1-30: Default statement timeout prevents runaway queries from
   // holding connections indefinitely. 30s is generous for analytics; cron
   // jobs with their own 30s fetch timeout will still work.
@@ -71,8 +77,27 @@ const pool = new Pool({
 
 // E5-CB-1-30: Set statement_timeout on every new connection.
 // Prevents a single runaway query from holding a pool connection forever.
-pool.on('connect', (client) => {
-  client.query('SET statement_timeout = 30000').catch(() => {});
+//
+// CRITICAL FIX 2026-06-29: Der Handler MUSS async sein und die Query awaiten.
+// Vorher wurde `client.query('SET ...')` fire-and-forget abgesetzt, der Pool
+// hat die Connection sofort an den Caller herausgegeben, und der Caller hat
+// seine SELECT-Query auf der GLEICHEN Connection abgesetzt, während SET noch
+// lief. pg v8+ queued die zweite Query, was unter Last (parallele Requests
+// von synapse-mcp) zu Deadlocks führte – der Event-Loop blockierte komplett,
+// /health-Requests kamen nie zur Ausführung, Container wurde unhealthy.
+//
+// Mit `async` + `await` wartet der Pool, bis SET abgeschlossen ist, bevor
+// die Connection freigegeben wird. Siehe pg-Doku:
+// https://node-postgres.com/apis/pool#poolonconnect
+//
+// Hinweis: Wir setzen statement_timeout ZUSÄTZLICH via libpq `options` oben
+// (dort wirklich verlässlich). Dieser Hook bleibt als Defense-in-Depth.
+pool.on('connect', async (client) => {
+  try {
+    await client.query('SET statement_timeout = 30000');
+  } catch {
+    // Ignorieren – Connection ist trotzdem nutzbar, nur ohne statement_timeout
+  }
 });
 
 // Load schema on startup. schema-postgres.sql is idempotent (CREATE TABLE IF
