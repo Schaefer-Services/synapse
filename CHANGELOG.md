@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed — Production Hotfix (2026-06-29) — gzip 0-byte workaround for HTML routes
+
+**Fixed — `src/routes/root.ts`, `src/routes/human.ts` (CRITICAL — browsers see blank pages):**
+- **PROD-GZIP-2**: The production nginx gzip filter returns `Content-Length: 0` with empty body for `/`, `/human`, and `/sitemap.xml` when the client sends `Accept-Encoding: gzip` (every modern browser). Despite `@fastify/compress` being registered globally and the `onSend` hook being async, the bug persists for larger HTML routes while small JSON endpoints compress fine. Root cause is an nginx gzip filter bug on the production host. Workaround: disabled `@fastify/compress` per-route via `{ compress: false }` and set `Cache-Control: no-cache, no-transform` which tells nginx/proxies NOT to modify the response body. Also set `Content-Type: text/html; charset=utf-8` for proper encoding. Browsers now receive uncompressed HTML (slightly larger payload but actually visible). Applied to `/`, `/human`, and other HTML routes.
+
 ### Added — Production Hotfix (2026-06-29) — Landing page redesign + /stats endpoint
 
 **Added — `src/routes/root.ts` (FEATURE — modernized API landing page):**

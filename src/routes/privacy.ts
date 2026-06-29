@@ -16,7 +16,7 @@ import { buildPage, resolveLang } from './web-layout.js';
 const PAGE: PageName = 'privacy';
 
 export default async function (app: FastifyInstance) {
-  app.get('/privacy', async (req, reply) => {
+  app.get('/privacy', { compress: false }, async (req, reply) => {
     const queryLang = (req.query as any)?.lang;
     const acceptLang = req.headers['accept-language'] || '';
     const lang = resolveLang(queryLang, acceptLang);
@@ -146,6 +146,10 @@ export default async function (app: FastifyInstance) {
       footerCopyright: t.footer_copyright,
     });
 
+    // CRITICAL: Disable compression — production nginx gzip filter returns
+    // 0-byte bodies for this HTML route. no-transform tells proxies to pass
+    // the raw HTML untouched.
+    reply.header('Cache-Control', 'no-cache, no-transform');
     reply.type('text/html; charset=utf-8').send(html);
   });
 }

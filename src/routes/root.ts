@@ -707,7 +707,7 @@ URL: wss://synapse-mcp.schaefer.zone/ws?mind_key=YOUR_MIND_KEY</code></pre>
 </html>`; }
 
 export default async function (app: FastifyInstance) {
-  app.get('/', async (req, reply) => {
+  app.get('/', { compress: false }, async (req, reply) => {
     const lang = detectLang(req);
     const dir = LANGUAGES[lang]?._rtl ? 'rtl' : 'ltr';
     const stats = await getGlobalStats();
@@ -720,6 +720,12 @@ export default async function (app: FastifyInstance) {
     <span class="stat"><strong>20</strong> languages</span>
   </div>`
     );
-    reply.type('text/html').send(html);
+    // CRITICAL: Disable compression for this route. The production nginx
+    // gzip filter has a bug that returns 0-byte bodies for this HTML route
+    // when Accept-Encoding: gzip is sent. By disabling @fastify/compress
+    // AND setting no-transform, we ensure nginx passes the raw HTML through
+    // untouched. Browsers receive uncompressed HTML (larger but visible).
+    reply.header('Cache-Control', 'no-cache, no-transform');
+    reply.type('text/html; charset=utf-8').send(html);
   });
 }

@@ -640,7 +640,7 @@ function buildHumanPage(lang: string): string {
 }
 
 export default async function (app: FastifyInstance) {
-  app.get('/human', async (req, reply) => {
+  app.get('/human', { compress: false }, async (req, reply) => {
     // Get language from query param, cookie, or Accept-Language header
     const queryLang = (req.query as any)?.lang;
     const acceptLang = req.headers['accept-language'] || '';
@@ -656,6 +656,10 @@ export default async function (app: FastifyInstance) {
       }
     }
 
-    reply.type('text/html').send(buildHumanPage(lang));
+    // CRITICAL: Disable compression — production nginx gzip filter returns
+    // 0-byte bodies for this HTML route. no-transform tells proxies to pass
+    // the raw HTML untouched.
+    reply.header('Cache-Control', 'no-cache, no-transform');
+    reply.type('text/html; charset=utf-8').send(buildHumanPage(lang));
   });
 }
