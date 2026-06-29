@@ -374,8 +374,17 @@ export default async function (app: FastifyInstance) {
   .form-group label { display: block; color: #8b94a3; font-size: 0.85em; margin-bottom: 6px; }
   .form-group input { width: 100%; background: #0a0c10; color: #e6e9ef; border: 1px solid #232834; padding: 12px 16px; border-radius: 10px; font: inherit; }
   .form-group input:focus { outline: none; border-color: #7c9cff; box-shadow: 0 0 0 2px rgba(124,156,255,0.5); }
-  .btn-primary { width: 100%; background: #7c9cff; color: #0a0c10; border: none; padding: 14px; border-radius: 10px; font-weight: 700; font-size: 1em; cursor: pointer; margin-top: 8px; min-height: 44px; }
-  .btn-primary:hover { background: #6b8aef; }
+  .btn-primary { width: 100%; background: #7c9cff; color: #0a0c10; border: none; padding: 14px; border-radius: 10px; font-weight: 700; font-size: 1em; cursor: pointer; margin-top: 8px; min-height: 44px; transition: transform 0.1s, box-shadow 0.15s, background 0.15s; position: relative; }
+  .btn-primary:hover { background: #6b8aef; box-shadow: 0 4px 20px rgba(124,156,255,0.35); }
+  .btn-primary:active { transform: scale(0.98); }
+  .btn-primary:disabled { opacity: 0.6; cursor: not-allowed; transform: none; box-shadow: none; }
+  .btn-primary .spinner { display: none; width: 18px; height: 18px; border: 2px solid rgba(10,12,16,0.3); border-top-color: #0a0c10; border-radius: 50%; animation: spin 0.6s linear infinite; margin-inline-end: 8px; }
+  .btn-primary.loading .spinner { display: inline-block; }
+  .btn-primary.loading .btn-text { opacity: 0.7; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .strength-bar { display: flex; gap: 4px; margin-top: 8px; height: 4px; }
+  .strength-bar span { flex: 1; border-radius: 2px; background: #232834; transition: background 0.3s; }
+  .strength-label { font-size: 0.78em; margin-top: 4px; transition: color 0.3s; }
   .switch-text { text-align: center; margin-top: 20px; color: #8b94a3; font-size: 0.9em; }
   .switch-text a { color: #7c9cff; text-decoration: none; }
   .switch-text a:hover { text-decoration: underline; }
@@ -425,7 +434,7 @@ ${errorDisabled ? `<div class="error-msg" style="display:block">${at(lang, 'err_
         <label for="login-password">${at(lang, 'lbl_password')}</label>
         <input type="password" id="login-password" name="password" required autocomplete="current-password" aria-describedby="error-msg success-msg">
       </div>
-      <button type="submit" class="btn-primary">${at(lang, 'btn_login')}</button>
+      <button type="submit" class="btn-primary" id="login-btn"><span class="spinner"></span><span class="btn-text">${at(lang, 'btn_login')}</span></button>
     </form>
   </div>
 
@@ -442,9 +451,11 @@ ${errorDisabled ? `<div class="error-msg" style="display:block">${at(lang, 'err_
       </div>
       <div class="form-group">
         <label for="reg-password">${at(lang, 'lbl_password_reg')}</label>
-        <input type="password" id="reg-password" name="password" required minlength="6" autocomplete="new-password" aria-describedby="error-msg success-msg">
+        <input type="password" id="reg-password" name="password" required minlength="6" autocomplete="new-password" aria-describedby="error-msg success-msg" oninput="updateStrength(this.value)">
+        <div class="strength-bar" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+        <div class="strength-label" id="strength-label" aria-live="polite"></div>
       </div>
-      <button type="submit" class="btn-primary">${at(lang, 'btn_register')}</button>
+      <button type="submit" class="btn-primary" id="register-btn"><span class="spinner"></span><span class="btn-text">${at(lang, 'btn_register')}</span></button>
     </form>
   </div>
 
@@ -456,7 +467,7 @@ ${errorDisabled ? `<div class="error-msg" style="display:block">${at(lang, 'err_
         <label for="forgot-email">${at(lang, 'lbl_email')}</label>
         <input type="email" id="forgot-email" name="email" required autocomplete="email" aria-describedby="error-msg success-msg">
       </div>
-      <button type="submit" class="btn-primary" ${!smtpOk ? 'disabled' : ''}>${at(lang, 'btn_forgot')}</button>
+      <button type="submit" class="btn-primary" id="forgot-btn" ${!smtpOk ? 'disabled' : ''}><span class="spinner"></span><span class="btn-text">${at(lang, 'btn_forgot')}</span></button>
     </form>
     <p class="switch-text"><a href="#" onclick="switchTab('login'); return false;">${at(lang, 'back_login')}</a></p>
   </div>
@@ -566,6 +577,7 @@ ${errorDisabled ? `<div class="error-msg" style="display:block">${at(lang, 'err_
   async function doLogin(e) {
     e.preventDefault();
     hideMsg();
+    setLoading('login-btn', true);
     try {
       const form = e.target;
       const res = await fetch('/login', {
@@ -573,14 +585,16 @@ ${errorDisabled ? `<div class="error-msg" style="display:block">${at(lang, 'err_
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: form.email.value, password: form.password.value }),
       });
-      if (res.status === 429) { showError(_AUTH_T[_lang]?.err_rate || 'Too many attempts. Please wait a moment.'); return false; }
+      if (res.status === 429) { setLoading('login-btn', false); showError(_AUTH_T[_lang]?.err_rate || 'Too many attempts. Please wait a moment.'); return false; }
       const data = await res.json();
       if (data.status === 'ok') {
         window.location.href = redirect;
       } else {
+        setLoading('login-btn', false);
         showError(_AUTH_T[_lang]?.err_login || 'Invalid email or password.');
       }
     } catch (_) {
+      setLoading('login-btn', false);
       showError(_AUTH_T[_lang]?.err_network || 'Network error. Please check your connection and try again.');
     }
     return false;
@@ -589,6 +603,7 @@ ${errorDisabled ? `<div class="error-msg" style="display:block">${at(lang, 'err_
   async function doRegister(e) {
     e.preventDefault();
     hideMsg();
+    setLoading('register-btn', true);
     try {
       const form = e.target;
       const res = await fetch('/register', {
@@ -596,7 +611,7 @@ ${errorDisabled ? `<div class="error-msg" style="display:block">${at(lang, 'err_
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: form.email.value, password: form.password.value, display_name: form.display_name.value || undefined }),
       });
-      if (res.status === 429) { showError(_AUTH_T[_lang]?.err_rate || 'Too many attempts. Please wait a moment.'); return false; }
+      if (res.status === 429) { setLoading('register-btn', false); showError(_AUTH_T[_lang]?.err_rate || 'Too many attempts. Please wait a moment.'); return false; }
       const data = await res.json();
       if (data.status === 'registered' && data.token) {
         // A4-1: Only redirect if we actually got a token (real registration).
@@ -605,13 +620,15 @@ ${errorDisabled ? `<div class="error-msg" style="display:block">${at(lang, 'err_
         window.location.href = redirect;
       } else if (data.status === 'registered') {
         // Likely a duplicate email. Show a subtle hint instead of redirecting.
+        setLoading('register-btn', false);
         showError(_AUTH_T[_lang]?.err_register_exists || 'If this is a new account, a confirmation was sent. Otherwise, please log in.');
       } else {
-        // A4-2: Show specific validation error if available.
+        setLoading('register-btn', false);
         const firstFieldError = Object.values(data.details?.fieldErrors || {})[0]?.[0];
         showError(firstFieldError || _AUTH_T[_lang]?.err_register || 'Registration failed. Please try again.');
       }
     } catch (_) {
+      setLoading('register-btn', false);
       showError(_AUTH_T[_lang]?.err_network || 'Network error. Please check your connection and try again.');
     }
     return false;
@@ -620,6 +637,7 @@ ${errorDisabled ? `<div class="error-msg" style="display:block">${at(lang, 'err_
   async function doForgot(e) {
     e.preventDefault();
     hideMsg();
+    setLoading('forgot-btn', true);
     try {
       const form = e.target;
       const res = await fetch('/user/forgot-password', {
@@ -630,8 +648,33 @@ ${errorDisabled ? `<div class="error-msg" style="display:block">${at(lang, 'err_
       showSuccess(_AUTH_T[_lang]?.ok_forgot || 'If the email exists, a reset link has been sent.');
     } catch (_) {
       showError(_AUTH_T[_lang]?.err_network || 'Network error. Please check your connection and try again.');
-    }
+    } finally { setLoading('forgot-btn', false); }
     return false;
+  }
+
+  function setLoading(btnId, loading) {
+    var btn = document.getElementById(btnId);
+    if (!btn) return;
+    if (loading) { btn.classList.add('loading'); btn.disabled = true; }
+    else { btn.classList.remove('loading'); btn.disabled = false; }
+  }
+
+  function updateStrength(pw) {
+    var bars = document.querySelectorAll('.strength-bar span');
+    var label = document.getElementById('strength-label');
+    if (!bars.length || !label) return;
+    var score = 0;
+    if (pw.length >= 6) score++;
+    if (pw.length >= 10) score++;
+    if (/[A-Z]/.test(pw) && /[a-z]/.test(pw)) score++;
+    if (/[^a-zA-Z0-9]/.test(pw)) score++;
+    var colors = ['#f87171','#fbbf24','#60a5fa','#4ade80'];
+    var labels = ['Weak','Fair','Good','Strong'];
+    for (var i = 0; i < 4; i++) {
+      bars[i].style.background = i < score ? colors[Math.min(score - 1, 3)] : '#232834';
+    }
+    if (pw.length === 0) { label.textContent = ''; }
+    else { label.textContent = labels[Math.min(score - 1, 3)] || labels[0]; label.style.color = colors[Math.min(score - 1, 3)] || colors[0]; }
   }
 </script>
 </body>

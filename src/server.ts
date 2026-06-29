@@ -174,7 +174,7 @@ app.get('/stats', async () => {
     memories: stats.memories,
     languages_supported: 20,
     uptime_seconds: Math.floor((Date.now() - PROCESS_START_TIME) / 1000),
-    version: '1.5.0',
+    version: process.env.npm_package_version || '1.5.2',
     timestamp: new Date().toISOString(),
   };
 });

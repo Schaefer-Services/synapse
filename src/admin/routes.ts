@@ -131,24 +131,28 @@ export function shell(
   :root { --bg:#0a0c10; --fg:#e6e9ef; --muted:#8b94a3; --acc:#7c9cff; --acc2:#4ade80; --warn:#fbbf24; --err:#f87171; --code:#141923; }
   * { box-sizing: border-box; }
   body { background: var(--bg); color: var(--fg); font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; margin: 0; }
-  nav { background: #11141c; padding: 12px 24px; border-bottom: 1px solid #232834; display: flex; gap: 20px; align-items: center; flex-wrap: wrap; }
+  nav { background: #11141c; padding: 12px 24px; border-bottom: 1px solid #232834; display: flex; gap: 20px; align-items: center; flex-wrap: wrap; position: sticky; top: 0; z-index: 100; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
   nav .brand { font-size: 1.1em; font-weight: 700; margin-inline-end: auto; }
   nav .brand span { color: var(--acc); }
-  nav a { color: var(--muted); text-decoration: none; padding: 8px 12px; min-height: 44px; display: inline-flex; align-items: center; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
-  nav a:hover { color: var(--acc); }
-  nav a:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; border-radius: 4px; }
+  nav a { color: var(--muted); text-decoration: none; padding: 8px 12px; min-height: 44px; display: inline-flex; align-items: center; border-radius: 6px; -webkit-tap-highlight-color: transparent; touch-action: manipulation; transition: color 0.15s, background 0.15s; }
+  nav a:hover { color: var(--acc); background: rgba(124,156,255,0.08); }
+  nav a:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; border-radius: 6px; }
   main { max-width: 1000px; margin: 0 auto; padding: 24px 20px; }
   a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
   h1 { font-size: 1.5rem; margin: 0 0 16px; }
   h2 { font-size: 1.1rem; margin: 20px 0 10px; color: var(--acc); }
-  .card { background: #11141c; border: 1px solid #232834; border-radius: 8px; padding: 16px 20px; margin-bottom: 14px; }
+  .card { background: #11141c; border: 1px solid #232834; border-radius: 10px; padding: 16px 20px; margin-bottom: 14px; transition: border-color 0.2s; }
+  .card:hover { border-color: #2d3344; }
   .card.warn { border-color: #4a3a1a; }
   .card.ok { border-color: #1a3a26; }
   .card.err { border-color: #4a1a1a; }
   code { background: var(--code); padding: 2px 6px; border-radius: 4px; font-size: 0.9em; }
-  pre { background: var(--code); padding: 14px; border-radius: 6px; overflow-x: auto; white-space: pre-wrap; word-wrap: break-word; }
-  input, textarea, select { background: var(--code); color: var(--fg); border: 1px solid #232834; padding: 8px 12px; border-radius: 6px; font: inherit; width: 100%; min-height: 44px; font-size: 16px; }
-  input[type=submit], button, .btn { background: var(--acc); color: #0a0c10; border: none; padding: 8px 16px; border-radius: 6px; font-weight: 600; cursor: pointer; text-decoration: none; display: inline-block; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+  pre { background: var(--code); padding: 14px; border-radius: 8px; overflow-x: auto; white-space: pre-wrap; word-wrap: break-word; }
+  input, textarea, select { background: var(--code); color: var(--fg); border: 1px solid #232834; padding: 8px 12px; border-radius: 8px; font: inherit; width: 100%; min-height: 44px; font-size: 16px; transition: border-color 0.15s, box-shadow 0.15s; }
+  input:focus, textarea:focus, select:focus { border-color: var(--acc); box-shadow: 0 0 0 2px rgba(124,156,255,0.2); }
+  input[type=submit], button, .btn { background: var(--acc); color: #0a0c10; border: none; padding: 8px 16px; border-radius: 8px; font-weight: 600; cursor: pointer; text-decoration: none; display: inline-block; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; -webkit-tap-highlight-color: transparent; touch-action: manipulation; transition: transform 0.1s, box-shadow 0.15s, background 0.15s; }
+  input[type=submit]:hover, button:hover, .btn:hover { box-shadow: 0 2px 12px rgba(124,156,255,0.25); }
+  input[type=submit]:active, button:active, .btn:active { transform: scale(0.97); }
   .btn-sm { font-size: 0.82em; padding: 4px 12px; min-height: 44px; }
   button.danger { background: var(--err); }
   button.secondary { background: #2a3142; color: var(--fg); }
@@ -340,7 +344,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
       totalVerified += s.verified;
     }
     const mindsBlock = minds.length ? `
-      <table>
+      <div class="table-wrap"><table>
         <tr><th>${t(lang, 'dash.your_minds')}</th><th>${t(lang, 'dash.memories')}</th><th>${t(lang, 'dash.verified')}</th><th>${t(lang, 'dash.pending_verification')}</th><th>${t(lang, 'minds.mind_key')}</th><th>${t(lang, 'mem.created')}</th><th></th></tr>
         ${minds.map((m: any) => `
           <tr>
@@ -356,7 +360,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
             </td>
           </tr>
         `).join('')}
-      </table>
+      </table></div>
 ` : `<p class="muted">${t(lang, 'dash.no_minds')}</p>`;
 
     // Show a prominent alert if there are unverified memories.
@@ -400,21 +404,33 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
       ${onboardingNudge}
       ${verifyAlert}
       <div class="grid2">
-        <div class="card"><strong>${minds.length}</strong> ${t(lang, 'dash.minds')}</div>
-        <div class="card"><strong>${totalMemories}</strong> ${t(lang, 'dash.total_memories')}</div>
-        <div class="card"><strong>${totalVerified}</strong> ${t(lang, 'dash.verified')}</div>
-        <div class="card"><strong style="color:var(--warn)">${totalUnverified}</strong> ${t(lang, 'dash.pending_verification')}</div>
+        <div class="card" style="border-inline-start:3px solid var(--acc);text-align:center;padding:20px">
+          <div style="font-size:2em;font-weight:800;color:var(--acc);line-height:1.1">${minds.length}</div>
+          <div class="muted" style="font-size:0.85em;margin-top:4px">${t(lang, 'dash.minds')}</div>
+        </div>
+        <div class="card" style="border-inline-start:3px solid var(--acc2);text-align:center;padding:20px">
+          <div style="font-size:2em;font-weight:800;color:var(--acc2);line-height:1.1">${totalMemories}</div>
+          <div class="muted" style="font-size:0.85em;margin-top:4px">${t(lang, 'dash.total_memories')}</div>
+        </div>
+        <div class="card" style="border-inline-start:3px solid #60a5fa;text-align:center;padding:20px">
+          <div style="font-size:2em;font-weight:800;color:#60a5fa;line-height:1.1">${totalVerified}</div>
+          <div class="muted" style="font-size:0.85em;margin-top:4px">${t(lang, 'dash.verified')}</div>
+        </div>
+        <div class="card" style="border-inline-start:3px solid var(--warn);text-align:center;padding:20px">
+          <div style="font-size:2em;font-weight:800;color:var(--warn);line-height:1.1">${totalUnverified}</div>
+          <div class="muted" style="font-size:0.85em;margin-top:4px">${t(lang, 'dash.pending_verification')}</div>
+        </div>
       </div>
       <h2>${t(lang, 'dash.your_minds')}</h2>
       ${mindsBlock}
       <h2>${t(lang, 'dash.quick_actions')}</h2>
       <div class="card">
-        <p>
+        <p style="display:flex;flex-wrap:wrap;gap:10px">
           <a class="btn" href="/chat">💬 ${t(lang, 'dash.open_chat')}</a>
           <a class="btn secondary" href="/import">${t(lang, 'dash.import_export')}</a>
           <a class="btn secondary" href="/user/memories">🔍 ${t(lang, 'dash.view_memories')}</a>
           <a class="btn secondary" href="/user/audit">${t(lang, 'dash.view_audit')}</a>
-          ${await isAdmin(userId) ? `<a class="btn secondary" href="/admin/panel" style="background:#4a3a1a;color:var(--warn)">${t(lang, 'shell.admin_panel')}</a>` : ''}
+          ${await isAdmin(userId) ? `<a class="btn secondary" href="/admin/panel" style="background:#4a3a1a;color:var(--warn)">👑 ${t(lang, 'shell.admin_panel')}</a>` : ''}
         </p>
         <p class="muted" style="margin-top:8px;font-size:0.85em">
           ${t(lang, 'dash.import_hint')}
@@ -422,11 +438,13 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
         ${minds.length === 0 ? `<p class="muted" style="margin-top:6px;font-size:0.82em;font-style:italic">💡 ${t(lang, 'dash.actions_locked')}</p>` : ''}
       </div>
       <h2>${t(lang, 'dash.create_mind')}</h2>
-      <form method="POST" action="/user/minds/new" style="max-width:500px">
-        <p><label for="a11y-dash.name-label-2">${t(lang, 'dash.name_label')}</label><input id="a11y-dash.name-label-2" type="text" name="name" required maxlength="100"></p>
-        <p><label for="a11y-dash.desc-label-2">${t(lang, 'dash.desc_label')}</label><input id="a11y-dash.desc-label-2" type="text" name="description" maxlength="500"></p>
-        <button type="submit">${t(lang, 'dash.create_mind')}</button>
-      </form>
+      <div class="card" style="max-width:500px">
+        <form method="POST" action="/user/minds/new" id="create-mind-form">
+          <div style="margin-bottom:12px"><label for="a11y-dash.name-label-2" style="display:block;color:var(--muted);font-size:0.85em;margin-bottom:6px">${t(lang, 'dash.name_label')}</label><input id="a11y-dash.name-label-2" type="text" name="name" required maxlength="100" placeholder="${t(lang, 'dash.name_placeholder') || 'My AI Assistant'}" style="width:100%"></div>
+          <div style="margin-bottom:16px"><label for="a11y-dash.desc-label-2" style="display:block;color:var(--muted);font-size:0.85em;margin-bottom:6px">${t(lang, 'dash.desc_label')}</label><input id="a11y-dash.desc-label-2" type="text" name="description" maxlength="500" placeholder="${t(lang, 'dash.desc_placeholder') || 'Optional description'}" style="width:100%"></div>
+          <button type="submit" style="width:100%">✨ ${t(lang, 'dash.create_mind')}</button>
+        </form>
+      </div>
     `, userId, lang, await buildImpersonationBanner(req), await isAdmin(userId)));
   });
 
@@ -444,8 +462,6 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
       const mind = await createMind(userId, name, description, lang);
       return reply.redirect(`/user/minds/${mind.id}/key`, 303);
     } catch (e: any) {
-      console.error('[/minds/new]', e);
-      // D5-13: Sanitize mind creation error in redirect URL
       console.error('[/minds/new]', e);
       return reply.redirect('/user/dashboard?error=mind_create_failed', 303);
     }

@@ -6,6 +6,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed — A7 Onboarding UX Polish (2026-06-29)
+
+**Changed — `src/routes/auth.ts` (FEATURE — password strength meter + button loading states):**
+- **A7-AUTH-1**: Added 4-segment visual password strength meter to registration form. Evaluates length (6+, 10+ chars), mixed case, and special characters. Color-coded: red (Weak) → amber (Fair) → blue (Good) → green (Strong). `aria-live="polite"` on label for screen reader announcements.
+- **A7-AUTH-2**: Added loading spinner animation to Login, Register, and Forgot Password buttons. Buttons enter `.loading` state on form submit (spinner visible, text dimmed, button disabled) and revert on success/error/network failure. CSS `@keyframes spin` animation with `border-top-color` trick for lightweight spinner.
+
+**Changed — `src/admin/routes.ts` (FEATURE — dashboard redesign + shell CSS enhancements):**
+- **A7-DASH-1**: Dashboard stats cards redesigned with colored left-border accents (blue/green/blue/amber), large centered numbers (`font-size: 2em; font-weight: 800`), muted labels below. Visual hierarchy dramatically improved over plain `<strong>` text.
+- **A7-DASH-2**: Mind creation form wrapped in `.card` container with `max-width: 500px`. Added proper `<label>` elements with descriptive text, placeholder attributes on inputs, and full-width submit button.
+- **A7-DASH-3**: Quick actions section changed to `flex-wrap: wrap; gap: 10px` layout. Admin panel link gets crown emoji (👑) for visual distinction.
+- **A7-SHELL-1**: Navigation bar now sticky with `position: sticky; top: 0; z-index: 100; backdrop-filter: blur(12px)`. Links get hover background, rounded corners, and smooth transitions.
+- **A7-SHELL-2**: Cards get `border-radius: 10px` (up from 8px) and `transition: border-color 0.2s` with hover effect. Inputs get `border-radius: 8px` and focus `box-shadow: 0 0 0 2px rgba(124,156,255,0.2)`. Buttons get hover `box-shadow` and active `transform: scale(0.97)`.
+- **A7-SHELL-3**: Dashboard minds table wrapped in `.table-wrap` div for responsive horizontal overflow on mobile.
+
+**Fixed — `src/admin/routes.ts` (BUGFIX — duplicate console.error):**
+- **A7-FIX-1**: Removed duplicate `console.error('[/minds/new]', e)` in mind creation error handler. The same call appeared twice consecutively (one with a stale D5-13 comment).
+
+**Fixed — `src/server.ts` (BUGFIX — /stats version mismatch):**
+- **A7-FIX-2**: `/stats` endpoint now reads version from `process.env.npm_package_version` with fallback to `'1.5.2'`, instead of hardcoded `'1.5.0'`. Keeps it in sync with `package.json` at deploy time.
+
 ### Fixed — Production Hotfix (2026-06-29) — gzip 0-byte workaround for HTML routes
 
 **Fixed — `src/routes/root.ts`, `src/routes/human.ts` (CRITICAL — browsers see blank pages):**
