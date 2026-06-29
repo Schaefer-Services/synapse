@@ -100,7 +100,7 @@ export default async function (app: FastifyInstance) {
   app.post('/minds', async (req, reply) => {
     const ok = await requireUser(req, reply);
     if (!ok) return;
-    const userId = (req as any).userId;
+    const userId = req.userId!;
 
     const parsed = CreateMindSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -124,7 +124,7 @@ export default async function (app: FastifyInstance) {
   app.get('/minds', async (req, reply) => {
     const ok = await requireUser(req, reply);
     if (!ok) return;
-    const userId = (req as any).userId;
+    const userId = req.userId!;
     const minds = await listMinds(userId);
     // Security: truncate mind keys in list response (full key only on dedicated endpoint)
     return {
@@ -140,7 +140,7 @@ export default async function (app: FastifyInstance) {
   app.delete<{ Params: { id: string } }>('/minds/:id', async (req, reply) => {
     const ok = await requireUser(req, reply);
     if (!ok) return;
-    const userId = (req as any).userId;
+    const userId = req.userId!;
     const deleted = await deleteMind(userId, req.params.id);
     if (!deleted) return reply.code(404).send({ error: 'not_found' });
     return reply.send({ status: 'deleted', id: req.params.id });

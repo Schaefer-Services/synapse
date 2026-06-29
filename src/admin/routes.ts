@@ -37,6 +37,15 @@ import { sendPasswordResetEmail, isSmtpConfigured } from '../lib/smtp.js';
 import { detectLang, t, buildLangSelector, LANGUAGES } from '../lib/i18n.js';
 import { isRTL } from '../routes/i18n/index.js';
 import { SESSION_TTL } from '../lib/config.js';
+import { z } from 'zod';
+
+// A7-SEC-1/SEC-2: Zod schemas for password reset flows
+const ForgotPwSchema = z.object({ email: z.string().email().max(255) });
+const ResetPwSchema = z.object({
+  token: z.string().min(1),
+  new_password: z.string().min(6).max(100),
+  confirm_password: z.string().min(6).max(100),
+});
 
 const SESSION_COOKIE = 'memory_session';
 
@@ -1396,8 +1405,9 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
     }
 
     const lang = detectLang(req);
-    const email = (req.body as any)?.email;
-    if (!email) return reply.redirect('/user/forgot-password', 303);
+    const parsed = ForgotPwSchema.safeParse(req.body);
+    if (!parsed.success) return reply.redirect('/user/forgot-password', 303);
+    const email = parsed.data.email;
     const token = await createPasswordReset(email);
     if (token) {
       const baseUrl = process.env.BASE_URL || `https://${req.hostname}`;
@@ -1433,11 +1443,15 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
 
   app.post('/user/reset-password', async (req, reply) => {
     const lang = detectLang(req);
-    const body = req.body as any;
-    if (body.new_password !== body.confirm_password) {
+    const parsed = ResetPwSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.type('text/html').send(shell(t(lang, 'auth.reset_password'), `<div class="card err">${t(lang, 'reset.invalid_link')}</div><a class="btn" href="/user/forgot-password">${t(lang, 'reset.request_new')}</a>`, undefined, lang));
+    }
+    const { token, new_password, confirm_password } = parsed.data;
+    if (new_password !== confirm_password) {
       return reply.type('text/html').send(shell(t(lang, 'auth.reset_password'), `<div class="card err">${t(lang, 'settings.password_mismatch')}</div>`, undefined, lang));
     }
-    const ok = await usePasswordReset(body.token, body.new_password);
+    const ok = await usePasswordReset(token, new_password);
     if (!ok) {
       return reply.type('text/html').send(shell(t(lang, 'auth.reset_password'), `<div class="card err">${t(lang, 'reset.invalid_token')}</div>`, undefined, lang));
     }

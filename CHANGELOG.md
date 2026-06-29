@@ -26,6 +26,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 **Fixed — `src/server.ts` (BUGFIX — /stats version mismatch):**
 - **A7-FIX-2**: `/stats` endpoint now reads version from `process.env.npm_package_version` with fallback to `'1.5.2'`, instead of hardcoded `'1.5.0'`. Keeps it in sync with `package.json` at deploy time.
 
+### Fixed — A7 Iter1 Security + Type Safety (2026-06-30)
+
+**Fixed — `src/admin/routes.ts` (SECURITY — missing input validation on password reset flows):**
+- **A7-SEC-1**: `POST /user/forgot-password` now validates `email` via Zod schema (`z.string().email().max(255)`) before processing. Previously used `(req.body as any)?.email` without validation — a crafted POST with a non-string or malformed body could cause unexpected behavior.
+- **A7-SEC-2**: `POST /user/reset-password` now validates `token`, `new_password`, and `confirm_password` via Zod schema (`z.string().min(1)`, `z.string().min(6).max(100)`) before processing. Previously used untyped `(req.body as any)` — missing validation on the password reset token could allow empty or oversized values to reach DB queries.
+
+**Fixed — `src/routes/user.ts` (TYPE-SAFETY — eliminate `(req as any).userId` casts):**
+- **A7-TYPE-1**: Replaced `(req as any).userId` casts (lines 103, 127, 143) with `(req as any).userId` → `req.userId` using a Fastify `declare module` augmentation. Added `FastifyRequest` interface extension in `src/types/fastify.d.ts` so TypeScript recognizes `req.userId` as `string`. Eliminates 3 unsafe `any` casts in user routes.
+
 ### Fixed — Production Hotfix (2026-06-29) — gzip 0-byte workaround for HTML routes
 
 **Fixed — `src/routes/root.ts`, `src/routes/human.ts` (CRITICAL — browsers see blank pages):**
