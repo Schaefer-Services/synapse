@@ -254,6 +254,9 @@ export default async function adminAuditCronWebhooksRoutes(app: FastifyInstance)
             <td style="max-width:180px;overflow:hidden;text-overflow:ellipsis">${escapeHtml(c.endpoint)}</td>
             <td>${enabledBadge(!!c.enabled)}</td>
             <td class="muted" style="white-space:nowrap">${c.next_run ? formatDate(c.next_run) : '—'}</td>
+            <td class="muted" style="white-space:nowrap">${c.last_run ? formatDate(c.last_run) : '—'}</td>
+            <td class="muted" style="white-space:nowrap">${c.run_count ?? 0}</td>
+            <td style="max-width:150px;overflow:hidden;text-overflow:ellipsis;color:${c.last_error ? 'var(--err)' : 'var(--muted)'}" title="${escapeHtml(c.last_error || '')}">${c.last_error ? escapeHtml(c.last_error.substring(0, 60)) + (c.last_error.length > 60 ? '...' : '') : '—'}</td>
             <td style="white-space:nowrap">
               <form method="POST" action="/admin/panel/cron/${encodeURIComponent(c.id)}/toggle" style="display:inline">
                 <button type="submit" class="btn secondary" style="font-size:0.82em">${c.enabled ? 'Disable' : 'Enable'}</button>
@@ -264,7 +267,7 @@ export default async function adminAuditCronWebhooksRoutes(app: FastifyInstance)
               </form>
             </td>
           </tr>`).join('')
-      : '<tr><td colspan="7" style="text-align:center;color:var(--muted)">No cron jobs found.</td></tr>';
+      : '<tr><td colspan="10" style="text-align:center;color:var(--muted)">No cron jobs found.</td></tr>';
 
     const enabledSelect = `
       <select id="cron-enabled" name="enabled">
@@ -295,7 +298,7 @@ export default async function adminAuditCronWebhooksRoutes(app: FastifyInstance)
       </div>
 
       <div class="table-wrap"><table>
-        <tr><th>Name</th><th>Mind</th><th>Schedule</th><th>Endpoint</th><th>Enabled</th><th>Next Run</th><th>Actions</th></tr>
+        <tr><th>Name</th><th>Mind</th><th>Schedule</th><th>Endpoint</th><th>Enabled</th><th>Next Run</th><th>Last Run</th><th>Runs</th><th>Error</th><th>Actions</th></tr>
         ${tableRows}
       </table></div>
 

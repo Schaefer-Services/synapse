@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requireUser, requireMind } from '../lib/auth.js';
-import { pool, listMinds, storeMemory, writeAudit } from '../db/index.js';
+import { pool, listMinds, storeMemory, writeAudit, isUserDisabled } from '../db/index.js';
 import { detectLang, LANGUAGES } from '../lib/i18n.js';
 
 /** Import page translations — key UI strings for all 20 supported languages. */
@@ -302,6 +302,7 @@ export default async function (app: FastifyInstance) {
       const payload = verifyToken(cookie);
       if (!payload) return reply.code(401).send({ error: 'unauthorized' });
       userId = payload.userId;
+      if (await isUserDisabled(userId)) return reply.code(403).send({ error: 'forbidden', message: 'Account is disabled.' });
       // Get user's first mind
       const minds = await listMinds(userId);
       if (!minds || minds.length === 0) return reply.code(400).send({ error: 'no_mind' });
@@ -424,6 +425,7 @@ export default async function (app: FastifyInstance) {
     const { verifyToken } = await import('../db/index.js');
     const payload = verifyToken(cookie);
     if (!payload) return reply.redirect('/user/login?redirect=/import', 303);
+    if (await isUserDisabled(payload.userId)) return reply.redirect('/user/login?redirect=/import', 303);
 
     // Get user's minds for the dropdown
     const lang = detectLang(req);

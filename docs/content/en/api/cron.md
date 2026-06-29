@@ -6,16 +6,16 @@ summary: "Schedule recurring API calls — cron jobs that fire on a schedule, pe
 audience: ["human", "llm"]
 tags: ["api", "cron", "scheduler", "automation"]
 difficulty: "intermediate"
-updated: "2026-06-27"
+updated: "2026-06-30"
 llm_context: |
   Auth: Mind Key
   Create: POST /cron { schedule, endpoint, method?, body?, headers?, enabled? }
   List: GET /cron
   Delete: DELETE /cron/:id
   Toggle: PUT /cron/:id/toggle
-  Schedule: 5-field cron (minute hour day month day-of-week) OR integer interval (seconds)
+  Schedule formats: integer seconds (e.g. "300"), "*/N * * * *" (every N min), "* */N * * *" (every N hours)
   Endpoint: must be http(s) URL, same Synapse instance OR public HTTPS (no private IPs)
-  Pattern: schedule /memory/recall every hour, /chat/poll every 5 min, etc.
+  Pattern: schedule /memory/recall every 5 min, /chat/poll every hour, etc.
 ---
 
 # Cron & Scheduler
@@ -35,7 +35,7 @@ curl -X POST https://synapse.schaefer.zone/cron \
   -H "Authorization: Bearer YOUR_MIND_KEY" \
   -H "Content-Type: application/json" \
   -d '{
-    "schedule": "0 * * * *",
+    "schedule": "*/15 * * * *",
     "endpoint": "https://synapse.schaefer.zone/memory/recall",
     "method": "GET",
     "headers": {"Authorization": "Bearer YOUR_MIND_KEY"}
@@ -46,19 +46,19 @@ Response:
 
 ```json
 {
-  "id": "cron_001",
-  "schedule": "0 * * * *",
+  "id": "uuid-here",
+  "schedule": "*/15 * * * *",
   "endpoint": "https://synapse.schaefer.zone/memory/recall",
   "method": "GET",
   "enabled": true,
-  "next_run": "2026-06-27T13:00:00Z",
-  "created_at": "2026-06-27T..."
+  "next_run": 1751023200,
+  "created_at": 1751019600
 }
 ```
 
 ### GET /cron
 
-List all scheduled tasks.
+List all scheduled tasks for the authenticated mind.
 
 ```bash
 curl -H "Authorization: Bearer YOUR_MIND_KEY" \
@@ -71,7 +71,7 @@ Delete a scheduled task.
 
 ```bash
 curl -X DELETE -H "Authorization: Bearer YOUR_MIND_KEY" \
-     https://synapse.schaefer.zone/cron/cron_001
+     https://synapse.schaefer.zone/cron/uuid-here
 ```
 
 ### PUT /cron/:id/toggle
@@ -80,40 +80,30 @@ Enable or disable a task without deleting it.
 
 ```bash
 curl -X PUT -H "Authorization: Bearer YOUR_MIND_KEY" \
-     https://synapse.schaefer.zone/cron/cron_001/toggle
+     https://synapse.schaefer.zone/cron/uuid-here/toggle
 ```
 
 ## Schedule Syntax
 
-### Standard cron (5 fields)
+> [!IMPORTANT]
+> Synapse uses a **simplified scheduler** — NOT full 5-field cron. Only the three formats below are supported. Standard cron expressions like `0 9 * * 1-5` or `30 4 * * *` will be **rejected** with `invalid_schedule`.
 
-```
-┌───── minute (0-59)
-│ ┌───── hour (0-23)
-│ │ ┌───── day of month (1-31)
-│ │ │ ┌───── month (1-12)
-│ │ │ │ ┌───── day of week (0-6, 0=Sunday)
-│ │ │ │ │
-* * * * *
-```
+### Supported formats
 
-Examples:
+| Format | Example | Meaning |
+|--------|---------|----------|
+| Integer (seconds) | `"300"` | Every 300 seconds (5 minutes) |
+| `*/N * * * *` | `"*/15 * * * *"` | Every 15 minutes |
+| `* */N * * *` | `"* */2 * * *"` | Every 2 hours |
 
-| Schedule | Meaning |
-|----------|---------|
-| `0 * * * *` | Every hour |
-| `*/15 * * * *` | Every 15 minutes |
-| `0 9 * * 1-5` | Weekdays at 9am |
-| `0 0 * * 0` | Every Sunday at midnight |
-| `0 0 1 * *` | First of every month at midnight |
+### NOT supported (will be rejected)
 
-### Integer interval (seconds)
-
-For simple intervals, pass an integer:
-
-```json
-{ "schedule": "300" }  // Every 5 minutes
-```
+| Schedule | Why it fails |
+|----------|-------------|
+| `0 * * * *` | Fixed minute without `*/N` — use `"3600"` (seconds) instead |
+| `0 9 * * 1-5` | Day-of-week ranges not supported |
+| `0 0 1 * *` | Day-of-month fields not supported |
+| `30 4 * * *` | Fixed hour:minute not supported |
 
 ## Endpoint Restrictions
 
@@ -127,45 +117,34 @@ internal services.
 
 ## Common Patterns
 
-### Hourly memory recall (for LLM agents)
+### Periodic memory recall (every 15 minutes)
 
 ```bash
 curl -X POST .../cron -d '{
-  "schedule": "0 * * * *",
+  "schedule": "*/15 * * * *",
   "endpoint": "https://synapse.schaefer.zone/memory/recall",
   "method": "GET",
   "headers": {"Authorization": "Bearer YOUR_MIND_KEY"}
 }'
 ```
 
-### Daily backup
+### Hourly chat poll (integer seconds)
 
 ```bash
 curl -X POST .../cron -d '{
-  "schedule": "0 2 * * *",
-  "endpoint": "https://synapse.schaefer.zone/memory/mind-export",
-  "method": "GET",
-  "headers": {"Authorization": "Bearer YOUR_MIND_KEY"}
-}'
-```
-
-### Periodic chat poll (every 5 minutes)
-
-```bash
-curl -X POST .../cron -d '{
-  "schedule": "300",
+  "schedule": "3600",
   "endpoint": "https://synapse.schaefer.zone/chat/poll",
   "method": "GET",
   "headers": {"Authorization": "Bearer YOUR_MIND_KEY"}
 }'
 ```
 
-### Weekly report trigger
+### Bi-daily sync
 
 ```bash
 curl -X POST .../cron -d '{
-  "schedule": "0 9 * * 1",
-  "endpoint": "https://my-app.com/weekly-report",
+  "schedule": "* */2 * * *",
+  "endpoint": "https://my-app.com/sync",
   "method": "POST",
   "body": "{\"mind_id\": \"m_xyz789\"}",
   "headers": {"Content-Type": "application/json", "X-API-Key": "my-secret"}

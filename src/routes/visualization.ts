@@ -97,8 +97,8 @@ export default async function visualizationRoutes(app: FastifyInstance) {
     let edges: any[] = [];
     const MAX_EDGES = 5000;
     if (opts.include_edges) {
-      for (let i = 0; i < nodes.length && edges.length < MAX_EDGES; i++) {
-        for (let j = i + 1; j < nodes.length && edges.length < MAX_EDGES; j++) {
+      for (let i = 0; i < nodes.length; i++) {
+        for (let j = i + 1; j < nodes.length; j++) {
           const common = nodes[i].tags.filter((t: string) => nodes[j].tags.includes(t));
           if (common.length >= opts.min_shared_tags) {
             edges.push({
@@ -220,7 +220,14 @@ export default async function visualizationRoutes(app: FastifyInstance) {
     if (!ok) return;
     const mind = req.mind!;
 
-    const period = (req.query as any).period || 'day';
+    const TimelinePeriodSchema = z.object({
+      period: z.enum(['hour', 'day', 'week', 'month', 'year']).default('day'),
+    });
+    const periodParsed = TimelinePeriodSchema.safeParse(req.query);
+    if (!periodParsed.success) {
+      return reply.code(400).send({ error: 'invalid_period', message: `Invalid period: "${(req.query as any).period}". Must be one of: hour, day, week, month, year.` });
+    }
+    const period = periodParsed.data.period;
     let pgFormat: string;
     switch (period) {
       case 'hour': pgFormat = 'YYYY-MM-DD HH24":00"'; break;
