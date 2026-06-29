@@ -340,9 +340,10 @@ export default async function adminMindsRoutes(app: FastifyInstance) {
 
       <h2>🗑️ Danger Zone</h2>
       <div class="card" style="border-color:var(--err)">
-        <form method="POST" action="/admin/panel/minds/${encodeURIComponent(mind.id)}/delete" onsubmit="const n=prompt('Type the mind name to confirm deletion:');if(n!==this.dataset.name){alert('Name did not match. Deletion cancelled.');return false}this.querySelector('[name=confirm]').value=n;return true" data-name="${escapeHtml(mind.name)}">
-          <input type="hidden" name="confirm" value="">
+        <form method="POST" action="/admin/panel/minds/${encodeURIComponent(mind.id)}/delete">
           <p><strong>Permanently delete this mind and all <code>${memCount}</code> memories.</strong> This cannot be undone.</p>
+          <p><label for="delete-confirm-mind">Type <code>${escapeHtml(mind.name)}</code> to confirm:</label>
+          <input type="text" id="delete-confirm-mind" name="confirm" required placeholder="${escapeHtml(mind.name)}" autocomplete="off"></p>
           <button type="submit" class="danger">Delete Mind</button>
         </form>
       </div>

@@ -285,7 +285,7 @@ export default async function adminDashboardRoutes(app: FastifyInstance) {
     // Recent signups table
     const recentSignupsHtml = recentSignups.length === 0
       ? '<p class="muted" style="padding:12px;text-align:center">No signups in the last 7 days.</p>'
-      : `<table>
+      : `<div class="table-wrap"><table>
           <tr><th>Email</th><th>Display Name</th><th>Created</th><th>Actions</th></tr>
           ${recentSignups.map((u: any) => `
             <tr>
@@ -295,12 +295,12 @@ export default async function adminDashboardRoutes(app: FastifyInstance) {
               <td><a class="btn secondary" href="/admin/panel/impersonate/${encodeURIComponent(u.id)}" title="Impersonate this user">🕵️</a></td>
             </tr>
           `).join('')}
-        </table>`;
+        </table></div>`;
 
     // Most active minds table
     const activeMindsHtml = activeMinds.length === 0
       ? '<p class="muted" style="padding:12px;text-align:center">No minds with memories yet.</p>'
-      : `<table>
+      : `<div class="table-wrap"><table>
           <tr><th>Mind Name</th><th>Owner</th><th>Memories</th><th>Actions</th></tr>
           ${activeMinds.map((m: any) => `
             <tr>
@@ -310,7 +310,7 @@ export default async function adminDashboardRoutes(app: FastifyInstance) {
               <td><a class="btn secondary" href="/admin/panel/minds/${encodeURIComponent(m.id)}">View</a></td>
             </tr>
           `).join('')}
-        </table>`;
+        </table></div>`;
 
     // System health card
     const systemHealthHtml = `
@@ -634,7 +634,7 @@ export default async function adminDashboardRoutes(app: FastifyInstance) {
 
     const recentErrorsHtml = recentErrors.length === 0
       ? '<p class="muted" style="padding:12px;text-align:center">No recent error entries found in audit log.</p>'
-      : `<table>
+      : `<div class="table-wrap"><table>
           <tr><th>ID</th><th>Action</th><th>Details</th><th>Time</th></tr>
           ${recentErrors.map((e: any) => `
             <tr>
@@ -644,7 +644,7 @@ export default async function adminDashboardRoutes(app: FastifyInstance) {
               <td class="muted">${formatDate(e.created_at)}</td>
             </tr>
           `).join('')}
-        </table>`;
+        </table></div>`;
 
     // --- Memory info rows ---
     const memInfoHtml = Object.entries(memInfo)

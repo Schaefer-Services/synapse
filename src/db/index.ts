@@ -1266,6 +1266,12 @@ export async function isUserDisabled(userId: string): Promise<boolean> {
 export async function deleteUserAdmin(userId: string): Promise<boolean> {
   // Guard against accidental self-deletion is enforced at the route layer
   // (an admin should not be able to delete their own account from the panel).
+
+  // F5-UJ-3-8: Invalidate all existing JWTs for this user before deletion.
+  // Without this, the deleted user's active session tokens remain valid
+  // until natural expiry, allowing phantom API access.
+  await incrementTokenVersion(userId);
+
   const result = await pool.query('DELETE FROM users WHERE id = $1', [userId]);
   return (result.rowCount ?? 0) > 0;
 }

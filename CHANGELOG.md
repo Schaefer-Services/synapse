@@ -6,6 +6,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed — Resume-Stack Clearance (A7 pre-work, 2026-06-29)
+
+**Security — `src/db/index.ts` (HIGH — JWT not invalidated on account deletion):**
+- `deleteUserAdmin()` now calls `incrementTokenVersion(userId)` before deleting the user. Previously, when an admin deleted a user, that user's active JWT tokens remained valid until natural expiry, allowing phantom API access.
+
+**Fixed — `src/routes/tools.ts` (MEDIUM — cron race condition in multi-instance):**
+- Replaced in-memory `cronRunning` boolean with PostgreSQL advisory lock (`pg_try_advisory_lock`/`pg_advisory_unlock` on lock ID 0xDEADBEEF). The in-memory flag only prevented concurrent runs within a single process; with multiple instances (e.g., Kubernetes replicas), each pod's `setInterval` would trigger duplicate cron executions.
+
+**Fixed — `src/admin/panel/minds.ts` (MEDIUM — A11Y: prompt()/alert() replaced):**
+- Replaced `prompt()`/`alert()` in mind deletion confirmation with an inline text input form.
+
+**Fixed — `src/admin/panel/memories.ts` (LOW — A11Y: alert() replaced):**
+- Replaced `alert()` calls in bulk delete/verify actions with inline error message span.
+
+**Fixed — `src/admin/panel/users.ts` (LOW — A11Y: alert() replaced, table responsiveness):**
+- Replaced `alert()` on disabled-user impersonate button with a visually distinct disabled span element.
+- Added missing `.table-wrap` on user detail page minds table.
+
+**Fixed — `src/admin/panel/dashboard.ts` (LOW — table responsiveness):**
+- Added missing `.table-wrap` on recent signups, active minds, and recent errors tables.
+
 ### Fixed — Cycle G (6th rotation) — Iteration 1 (Documentation & API Consistency, 2026-06-29)
 
 **10 parallel subagents (all 10 returned results) — 1 CRITICAL + 8 HIGH + 3 MEDIUM fixes across 9 files**

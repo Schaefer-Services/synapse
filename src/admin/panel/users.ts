@@ -404,7 +404,7 @@ export default async function adminUsersRoutes(app: FastifyInstance) {
 
     const mindsHtml = minds.length === 0
       ? '<p class="muted">No minds.</p>'
-      : `<table>
+      : `<div class="table-wrap"><table>
           <tr><th>Name</th><th>Memories</th><th>Created</th><th>Last Access</th></tr>
           ${minds.map((m: any) => `
             <tr>
@@ -414,7 +414,7 @@ export default async function adminUsersRoutes(app: FastifyInstance) {
               <td class="muted">${formatDate(m.last_access)}</td>
             </tr>
           `).join('')}
-        </table>`;
+        </table></div>`;
 
     const recentHtml = recentMemories.length === 0
       ? '<p class="muted">No recent activity.</p>'
@@ -455,7 +455,7 @@ export default async function adminUsersRoutes(app: FastifyInstance) {
       <h2>⚡ Quick Actions</h2>
       <div class="card">
         <p>
-          <a class="btn secondary" href="/admin/panel/impersonate/${encodeURIComponent(user.id)}" ${isUserDisabled ? 'title="Cannot impersonate a disabled user" onclick="alert(\'Enable the account first.\');return false"' : ''}>🕵️ Impersonate</a>
+          ${isUserDisabled ? '<span class="btn secondary" style="opacity:0.5;cursor:not-allowed;min-height:44px;display:inline-flex;align-items:center" title="Cannot impersonate a disabled user">🕵️ Impersonate (disabled)</span>' : '<a class="btn secondary" href="/admin/panel/impersonate/' + encodeURIComponent(user.id) + '" title="Impersonate this user">🕵️ Impersonate</a>'}
           <form method="POST" action="/admin/panel/users/${encodeURIComponent(user.id)}/toggle-admin" style="display:inline">
             <button type="submit" class="btn secondary">${isUserAdmin ? '👤 Revoke Admin' : '👑 Grant Admin'}</button>
           </form>

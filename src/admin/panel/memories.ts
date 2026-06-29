@@ -241,11 +241,12 @@ export default async function adminMemoriesRoutes(app: FastifyInstance) {
     // ---- Bulk actions bar ----
     const bulkHtml = `
       <form id="bulk-form" method="POST" action="/admin/panel/memories/bulk-delete" style="margin-bottom:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"
-        onsubmit="const checked=document.querySelectorAll('input[name=selected_ids]:checked');if(checked.length===0){alert('Select at least one memory.');return false;}return confirm('Delete '+checked.length+' selected memories? This cannot be undone.');">
+        onsubmit="var checked=document.querySelectorAll('input[name=selected_ids]:checked');if(checked.length===0){var el=document.getElementById('bulk-msg');if(el){el.style.display='block';el.textContent='Select at least one memory.';}return false;}return confirm('Delete '+checked.length+' selected memories? This cannot be undone.');">
         <span class="muted" style="font-size:0.85em">With selected:</span>
         <button type="submit" class="danger" style="font-size:0.85em">🗑️ Delete Selected</button>
         <button type="button" class="secondary" style="font-size:0.85em"
-          onclick="const ids=[...document.querySelectorAll('input[name=selected_ids]:checked')].map(c=>c.value);if(ids.length===0){alert('Select at least one memory.');return;}fetch('/admin/panel/memories/bulk-verify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({memoryIds:ids})}).then(r=>{if(r.ok)location.reload();else alert('Verify failed');})">✓ Verify Selected</button>
+          onclick="var ids=[...document.querySelectorAll('input[name=selected_ids]:checked')].map(c=>c.value);if(ids.length===0){var el=document.getElementById('bulk-msg');if(el){el.style.display='block';el.textContent='Select at least one memory.';}return;}var btn=this;btn.disabled=true;btn.textContent='Verifying...';fetch('/admin/panel/memories/bulk-verify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({memoryIds:ids})}).then(function(r){if(r.ok)location.reload();else{btn.disabled=false;btn.textContent='✓ Verify Selected';var el=document.getElementById('bulk-msg');if(el){el.style.display='block';el.textContent='Verify failed.';}}})">✓ Verify Selected</button>
+        <span id="bulk-msg" class="err" style="display:none;font-size:0.85em;padding:2px 8px"></span>
         <script>
           // Select-all checkbox
           function toggleAll(source) {

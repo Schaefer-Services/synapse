@@ -74,11 +74,16 @@ function parseSchedule(schedule: string, from: number): number {
   throw new Error(`Invalid schedule format: "${schedule}". Supported: number (seconds), "*/N * * * *" (every N minutes), "* */N * * *" (every N hours).`);
 }
 
-// === Cron runner (background) ===
-let cronRunning = false;
+// F5-CB-4-5: PostgreSQL advisory lock replaces the old in-memory boolean.
+// With multiple instances (e.g., Kubernetes pods), each pod runs its own
+// setInterval, causing duplicate cron executions. pg_advisory_lock uses
+// a session-level lock on bigint 3735928559 (0xDEADBEEF) so only ONE
+// PostgreSQL client across all instances can run cron at a time. Others
+// silently skip (tryLock returns false immediately, no blocking).
+const CRON_LOCK_ID = 0xDEADBEEFn;
 async function runCronJobs() {
-  if (cronRunning) return;
-  cronRunning = true;
+  const { rows: lockRows } = await pool.query('SELECT pg_try_advisory_lock($1) AS acquired', [CRON_LOCK_ID]);
+  if (!lockRows[0]?.acquired) return;
   try {
     const now = Math.floor(Date.now() / 1000);
     const { rows: jobs } = await pool.query('SELECT * FROM cron_jobs WHERE enabled = 1 AND next_run <= $1', [now]);
@@ -117,7 +122,7 @@ async function runCronJobs() {
       }
     }
   } finally {
-    cronRunning = false;
+    await pool.query('SELECT pg_advisory_unlock($1)', [CRON_LOCK_ID]);
   }
 }
 
