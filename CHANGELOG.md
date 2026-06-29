@@ -4,14 +4,11 @@ All notable changes to the Synapse project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
-## [Unreleased]
+## [1.6.0] - 2026-06-29
 
-### Fixed — B7 Power-User User-Journey Review (2026-06-30)
+### Added — Full i18n for documentation system (20 languages × 47 articles = 940 article instances)
 
-**Fixed — `src/server.ts` (PROD-OUTAGE + GLOBAL-GZIP-FIX):**
-- **B7-UJ-10a**: Global `onSend` hook now adds `no-transform` to `Cache-Control` for ALL `text/html` responses (was only `no-cache`). Production nginx gzip filter was returning 0-byte bodies for HTML routes not individually patched with `{ compress: false }`. The `no-transform` directive tells proxies/caches "do not modify the body" — this is the root-cause fix that covers all ~90 HTML routes (admin, dashboard, settings, scripts, computers, tasks, memories, audit, etc.) without per-route patches.
-- **B7-UJ-10b**: `/playground` route now uses `{ compress: false }` + `Cache-Control: no-cache, no-transform` + `text/html; charset=utf-8` (was missing — page rendered BLANK in all browsers due to same gzip 0-byte bug as /human).
-- **B7-UJ-10c**: `/stats` endpoint added to `VALID_ENDPOINTS.public` list (was missing — power users couldn't discover it).
+- **Added** complete translations of all 47 documentation articles into 19 non-English languages: Arabic (ar), German (de), Chinese (zh), Hindi (hi), Spanish (es), French (fr), Indonesian (id), Italian (it), Japanese (ja), Korean (ko), Dutch (nl), Polish (pl), Portuguese (pt), Russian (ru), Swedish (sv), Thai (th), Turkish (tr), Ukrainian (uk), Vietnamese (vi). All translations were produced by 19 parallel subagents (one per language) following strict translation rules: frontmatter `title`/`summary` translated, `llm_context` kept in English, all code blocks/URLs/HTTP paths/brand names preserved verbatim.
 - **B7-UJ-10d**: `/stats` endpoint added to OpenAPI spec with proper schema (version, memories, minds, users).
 
 **Fixed — `src/routes/help.ts` (GZIP-FIX + DOC-BUG):**
@@ -255,6 +252,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 60. **search_vector bloat in SELECT ***: The `tsvector` column is never useful in API responses but can be 1-5KB per row. Every `SELECT *` on memories silently wastes bandwidth and serialization time.
 61. **Correlated subqueries scale as O(N)**: `SELECT (SELECT COUNT(*) FROM ...) AS cnt` per row causes N subqueries. Pre-aggregated JOINs are always 2 queries regardless of N.
 62. **Plugin registration must handle Docker image cache**: New npm dependencies (`@fastify/compress`) require `npm install` to run in CI Docker build before the test suite can use them.
+
+## [1.5.2] - 2026-06-27
 
 ### Fixed — Docker image was missing /docs/content/ → docs endpoints returned empty
 
