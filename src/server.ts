@@ -4,8 +4,7 @@ import cookie from '@fastify/cookie';
 import formbody from '@fastify/formbody';
 import multipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
-// fastifyCompress temporarily disabled 2026-06-29 (see comment below).
-// import fastifyCompress from '@fastify/compress';
+import fastifyCompress from '@fastify/compress';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getGlobalStats } from './db/index.js';
@@ -73,11 +72,7 @@ app.register(multipart, { limits: { fileSize: 10 * 1024 * 1024 } });
 
 // E5-1: Global response compression (gzip/brotli). Reduces transfer sizes
 // by 70-85% for HTML/JSON responses. Defense-in-depth alongside nginx gzip.
-// 2026-06-29: TEMPORARILY DISABLED for debugging the event-loop deadlock.
-// nginx already does gzip compression at the edge, so this is redundant.
-// If re-enabling, ensure the version of @fastify/compress doesn't block
-// the event loop on small JSON responses.
-// app.register(fastifyCompress, { global: true });
+app.register(fastifyCompress, { global: true });
 
 await app.register(fastifyStatic, {
   root: resolve(__dirname, '../public'),
@@ -110,9 +105,13 @@ await app.register(fastifyStatic, {
 // human UI uses inline <style> and <script> extensively. CSP would
 // break it. That's a trade-off for another day.
 // ===================================================================
-// E5-4-7: Synchronous hook — avoids unnecessary Promise overhead per request.
-// E5-5-6: Removed duplicate X-Content-Type-Options (nginx already sets it).
-app.addHook('onSend', (req, reply, payload) => {
+// E5-4-7: Previously sync, but Fastify v5 + Node v22 needs async onSend
+// hooks when the route handler is async. Sync hooks cause the response
+// to never be sent (HTTP requests pile up, FailingStreak grows, container
+// gets marked unhealthy).
+// CRITICAL FIX 2026-06-29: Reverted to async hook.
+// ===================================================================
+app.addHook('onSend', async (req, reply, payload) => {
   reply.header('Referrer-Policy', 'no-referrer');
   reply.header('X-Frame-Options', 'DENY');
   reply.header('Permissions-Policy', 'geolocation=(), microphone=(), camera=(), payment=()');

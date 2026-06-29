@@ -28,15 +28,14 @@ const CreateMindSchema = z.object({
 export default async function (app: FastifyInstance) {
 
   // Security: rate-limit authentication endpoints to prevent brute-force
-  // 2026-06-29: TEMPORARILY DISABLED for debugging the event-loop deadlock.
-  // if (process.env.NODE_ENV !== 'test') {
-  //   await app.register(rateLimit, {
-  //     max: 10,
-  //     timeWindow: '60 seconds',
-  //     addHeaders: { 'x-ratelimit-limit': false, 'x-ratelimit-remaining': false, 'x-ratelimit-reset': false, 'retry-after': false } as any,
-  //     errorResponseBuilder: () => ({ error: 'rate_limited', message: 'Too many requests. Try again later.' }),
-  //   });
-  // }
+  if (process.env.NODE_ENV !== 'test') {
+    await app.register(rateLimit, {
+      max: 10,
+      timeWindow: '60 seconds',
+      addHeaders: { 'x-ratelimit-limit': false, 'x-ratelimit-remaining': false, 'x-ratelimit-reset': false, 'retry-after': false } as any,
+      errorResponseBuilder: () => ({ error: 'rate_limited', message: 'Too many requests. Try again later.' }),
+    });
+  }
 
   // POST /register (rate-limited in production)
   app.post('/register', async (req, reply) => {
