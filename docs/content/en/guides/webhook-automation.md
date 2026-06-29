@@ -1,232 +1,197 @@
 ---
-title: "Webhook Automation"
-slug: "webhook-automation"
-category: "guides"
-summary: "Trigger external systems when memories change — sync, notify, automate."
-audience: ["human", "llm"]
-tags: ["guide", "webhooks", "automation", "integration"]
-difficulty: "intermediate"
-updated: "2026-06-27"
+title: Webhook Automation Guide
+layout: docs
+llm_context: Practical patterns for using Synapse webhooks to automate workflows. Covers logging, summarization, external tool integration, sync to note-taking apps, and monitoring. Events: memory.created, memory.updated, memory.deleted, memory.verified, memory.unverified, task.updated, chat.message_sent.
 ---
+# Webhook Automation Guide
 
-# Webhook Automation
+Practical patterns for automating workflows with Synapse webhooks.
 
-Webhooks let you trigger external systems when Synapse events fire. This guide
-covers common automation patterns.
+## Pattern 1: Memory Log
 
-## Common Patterns
+Log every new memory to a file or external service.
 
-### Pattern 1: Notify on Critical Memory
-
-Send a Slack message when a critical memory is stored:
+### Setup
 
 ```python
-# Webhook handler (your server)
-@app.post("/webhook")
-async def handle(request):
-    payload = await request.json()
-    
+from flask import Flask, request, jsonify
+import hashlib, hmac
+
+app = Flask(__name__)
+WEBHOOK_SECRET = 'your-webhook-secret'
+
+@app.route('/webhook', methods=['POST'])
+def webhook():
     # Verify signature
-    if not verify_signature(payload, request.headers):
-        return 401
-    
-    if payload["event"] == "memory.store":
-        memory = payload["data"]
-        if memory.get("priority") == "critical":
-            # Send Slack notification
-            await slack.post(
-                f"🚨 Critical memory stored: {memory['key']}\n{memory['content'][:200]}"
-            )
-    
-    return 200
+    sig = request.headers.get('X-Synapse-Signature', '')
+    expected = 'sha256=' + hmac.new(WEBHOOK_SECRET.encode(), request.get_data(), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(sig, expected):
+        return jsonify({'error': 'invalid signature'}), 401
+
+    event = request.headers.get('X-Synapse-Event')
+    if event == 'memory.created':
+        data = request.get_json()
+        with open('memory-log.txt', 'a') as f:
+            f.write(f"{data['event']}: {data['data']['key']} = {data['data']['content'][:100]}\n")
+        return jsonify({'status': 'ok'}), 200
+    return jsonify({'status': 'ignored'}), 200
 ```
 
-Register the webhook:
+### Explanation
 
-```bash
-curl -X POST https://synapse.schaefer.zone/webhooks \
-  -H "Authorization: Bearer YOUR_MIND_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "url": "https://my-app.com/webhook",
-    "events": "memory.store",
-    "secret": "my-hmac-secret"
-  }'
-```
+The handler listens for `memory.created` events and logs each new memory's key and a content preview to a file. This is useful for auditing, debugging, or creating a secondary backup of important memories.
 
-### Pattern 2: Sync to External System
+## Pattern 2: Memory Summary
 
-Sync memories to Notion, Obsidian, or any external KB:
+Summarize new memories using an LLM and store the summary.
+
+### Setup
 
 ```python
-@app.post("/webhook")
-async def sync_to_notion(request):
-    payload = await request.json()
-    
-    if payload["event"] == "memory.store":
-        memory = payload["data"]
+from flask import Flask, request, jsonify
+import hashlib, hmac
+
+app = Flask(__name__)
+WEBHOOK_SECRET = 'your-webhook-secret'
+
+@app.route('/webhook', methods=['POST'])
+def webhook():
+    sig = request.headers.get('X-Synapse-Signature', '')
+    expected = 'sha256=' + hmac.new(WEBHOOK_SECRET.encode(), request.get_data(), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(sig, expected):
+        return jsonify({'error': 'invalid signature'}), 401
+
+    event = request.headers.get('X-Synapse-Event')
+    if event in ('memory.created', 'memory.updated'):
+        data = request.get_json()
+        content = data['data']['content']
+        # Send to your LLM for summarization
+        summary = summarize_with_llm(content)  # your function
+        store_summary(data['data']['key'], summary)
+        return jsonify({'status': 'summarized'}), 200
+    return jsonify({'status': 'ignored'}), 200
+```
+
+### Explanation
+
+This pattern captures both `memory.created` and `memory.updated` events, sends the content to an LLM for summarization, and stores the result. Useful for maintaining a condensed knowledge base.
+
+## Pattern 3: Sync to Note-Taking App
+
+Forward new memories to Notion, Obsidian, or similar tools.
+
+### Setup
+
+```python
+from flask import Flask, request, jsonify
+import hashlib, hmac, requests
+
+app = Flask(__name__)
+WEBHOOK_SECRET = 'your-webhook-secret'
+NOTION_API_KEY = 'your-notion-key'
+NOTION_DATABASE_ID = 'your-database-id'
+
+@app.route('/webhook', methods=['POST'])
+def webhook():
+    sig = request.headers.get('X-Synapse-Signature', '')
+    expected = 'sha256=' + hmac.new(WEBHOOK_SECRET.encode(), request.get_data(), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(sig, expected):
+        return jsonify({'error': 'invalid signature'}), 401
+
+    event = request.headers.get('X-Synapse-Event')
+    if event == 'memory.created':
+        data = request.get_json()
         # Create Notion page
-        await notion.create_page(
-            title=memory["key"],
-            content=memory["content"],
-            tags=memory.get("tags", [])
-        )
-    
-    elif payload["event"] == "memory.delete":
-        # Delete from Notion
-        await notion.delete_page(memory_id=payload["data"]["id"])
-    
-    return 200
+        requests.post('https://api.notion.com/v1/pages', headers={
+            'Authorization': f'Bearer {NOTION_API_KEY}',
+            'Content-Type': 'application/json',
+            'Notion-Version': '2022-06-28',
+        }, json={
+            'parent': {'database_id': NOTION_DATABASE_ID},
+            'properties': {
+                'Title': {'title': [{'text': {'content': data['data']['key']}}]},
+                'Content': {'rich_text': [{'text': {'content': data['data']['content'][:2000]}}]},
+                'Category': {'select': {'name': data['data'].get('category', 'note')}},
+            },
+        })
+        return jsonify({'status': 'synced'}), 200
+    return jsonify({'status': 'ignored'}), 200
 ```
 
-### Pattern 3: Trigger CI/CD
+### Explanation
 
-Trigger a deployment when a "release" memory is stored:
+This pattern forwards each new memory to a Notion database, preserving the key as the title, content as a text property, and category as a select field. Adapt the API call for Obsidian, Logseq, or other tools.
+
+## Pattern 4: Monitoring & Alerting
+
+Get notified when memories are deleted or when tasks fail.
+
+### Setup
 
 ```python
-@app.post("/webhook")
-async def trigger_deploy(request):
-    payload = await request.json()
-    
-    if payload["event"] == "memory.store":
-        memory = payload["data"]
-        if memory.get("key", "").startswith("release_"):
-            # Trigger GitLab pipeline
-            await gitlab.trigger_pipeline(
-                project="synapse",
-                ref="main",
-                variables={"RELEASE_MEMORY_ID": memory["id"]}
-            )
-    
-    return 200
+from flask import Flask, request, jsonify
+import hashlib, hmac
+
+app = Flask(__name__)
+WEBHOOK_SECRET = 'your-webhook-secret'
+
+@app.route('/webhook', methods=['POST'])
+def webhook():
+    sig = request.headers.get('X-Synapse-Signature', '')
+    expected = 'sha256=' + hmac.new(WEBHOOK_SECRET.encode(), request.get_data(), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(sig, expected):
+        return jsonify({'error': 'invalid signature'}), 401
+
+    event = request.headers.get('X-Synapse-Event')
+    data = request.get_json()
+
+    if event == 'memory.deleted':
+        send_alert(f"Memory deleted: {data['data']['key']}")
+    elif event == 'task.updated':
+        task_data = data['data']
+        if task_data.get('status') == 'failed':
+            send_alert(f"Task failed: {task_data.get('name', 'unknown')}")
+
+    return jsonify({'status': 'ok'}), 200
+
+def send_alert(message):
+    # Send to Slack, Discord, email, etc.
+    print(f'ALERT: {message}')
 ```
 
-### Pattern 4: Wake Up Agent on Human Message
+### Explanation
 
-Trigger an LLM agent run when a human sends a chat message:
+This pattern monitors for `memory.deleted` and `task.updated` events. When a memory is deleted or a task fails, it triggers an alert. Useful for monitoring and ensuring data integrity.
+
+## Pattern 5: Chat Message Relay
+
+Forward chat messages to an external system for logging or analysis.
+
+### Setup
 
 ```python
-@app.post("/webhook")
-async def wake_agent(request):
-    payload = await request.json()
-    
-    if payload["event"] == "chat.message_received":
-        message = payload["data"]
-        # Queue agent processing job
-        await job_queue.enqueue(
-            "process_message",
-            message_id=message["id"],
-            content=message["content"]
-        )
-    
-    return 200
+from flask import Flask, request, jsonify
+import hashlib, hmac
+
+app = Flask(__name__)
+WEBHOOK_SECRET = 'your-webhook-secret'
+
+@app.route('/webhook', methods=['POST'])
+def webhook():
+    sig = request.headers.get('X-Synapse-Signature', '')
+    expected = 'sha256=' + hmac.new(WEBHOOK_SECRET.encode(), request.get_data(), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(sig, expected):
+        return jsonify({'error': 'invalid signature'}), 401
+
+    event = request.headers.get('X-Synapse-Event')
+    if event == 'chat.message_sent':
+        data = request.get_json()
+        # Process chat message
+        log_chat_message(data['data'])
+        return jsonify({'status': 'ok'}), 200
+    return jsonify({'status': 'ignored'}), 200
 ```
 
-### Pattern 5: Aggregate Metrics
+### Explanation
 
-Track memory growth, chat activity, task completion:
-
-```python
-@app.post("/webhook")
-async def track_metrics(request):
-    payload = await request.json()
-    event = payload["event"]
-    
-    metrics = {
-        "memory.store": "memories_stored_total",
-        "memory.delete": "memories_deleted_total",
-        "chat.message_received": "messages_received_total",
-        "task.created": "tasks_created_total",
-        "task.completed": "tasks_completed_total",
-    }
-    
-    if event in metrics:
-        await prometheus.increment(metrics[event])
-    
-    return 200
-```
-
-## Signature Verification
-
-Always verify webhook signatures to prevent spoofing:
-
-```python
-import hmac
-import hashlib
-
-def verify_signature(payload_body: bytes, headers, secret: str) -> bool:
-    signature = headers.get("X-Synapse-Signature", "")
-    if not signature.startswith("sha256="):
-        return False
-    
-    expected = hmac.new(
-        secret.encode(),
-        payload_body,
-        hashlib.sha256
-    ).hexdigest()
-    
-    return hmac.compare_digest(f"sha256={expected}", signature)
-```
-
-## Retry Logic
-
-Synapse retries failed webhooks with exponential backoff. Your handler should:
-
-1. **Return 200 quickly** — don't do heavy work synchronously
-2. **Queue work** — use a background job system
-3. **Be idempotent** — same event may be delivered twice
-
-```python
-@app.post("/webhook")
-async def handle(request):
-    payload = await request.json()
-    # Queue for async processing
-    await job_queue.enqueue("process_webhook", payload)
-    # Return immediately
-    return 200
-```
-
-## Debugging Webhooks
-
-### Check delivery history
-
-Webhook deliveries are logged. Check your webhook's recent deliveries:
-
-```bash
-# Get webhook details including recent deliveries
-curl -H "Authorization: Bearer YOUR_MIND_KEY" \
-     https://synapse.schaefer.zone/webhooks/wh_001
-```
-
-### Test webhook manually
-
-```bash
-# Trigger a test event
-curl -X POST https://synapse.schaefer.zone/webhooks/wh_001/test \
-  -H "Authorization: Bearer YOUR_MIND_KEY"
-```
-
-### Common issues
-
-| Issue | Fix |
-|-------|-----|
-| 4xx responses | Check your handler returns 200 |
-| 5xx responses | Server error — check your app logs |
-| Timeout | Return 200 fast, queue work async |
-| Duplicate deliveries | Make handler idempotent |
-| Signature mismatch | Verify secret is correct |
-
-## Best Practices
-
-> [!TIP]
-> - **Always verify signatures** — never skip this
-> - **Return 200 fast** — don't block Synapse
-> - **Be idempotent** — handle duplicate deliveries
-> - **Use specific events** — `memory.store` not `*`
-> - **Monitor delivery failures** — set up alerting
-
-## Next Steps
-
-- [Webhooks API](/docs/api/webhooks)
-- [Cron & Scheduler](/docs/api/cron)
-- [Persistent LLM Agent](/docs/guides/persistent-llm-agent)
+This pattern listens for `chat.message_sent` events and forwards them to an external logging or analysis system. Useful for conversation analytics, compliance logging, or integration with CRM systems.

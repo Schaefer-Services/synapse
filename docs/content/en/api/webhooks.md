@@ -1,173 +1,177 @@
 ---
-title: "Webhooks API"
-slug: "webhooks"
-category: "api"
-summary: "Register HTTP callbacks for memory, chat, and task events — get notified when data changes."
-audience: ["human", "llm"]
-tags: ["api", "webhooks", "automation", "events"]
-difficulty: "intermediate"
-updated: "2026-06-27"
-llm_context: |
-  Auth: Mind Key
-  Register: POST /webhooks { url, events, secret? }
-  List: GET /webhooks
-  Get: GET /webhooks/:id
-  Update: PUT /webhooks/:id { url?, events?, secret?, enabled? }
-  Delete: DELETE /webhooks/:id
-  Events: memory.*, memory.store, memory.update, memory.delete, chat.*, chat.message_received, task.*, task.created, task.completed
-  Secret: HMAC-SHA256 signed payload, sent in X-Synapse-Signature header
-  Pattern: register webhook → receive POST → process event → call Synapse API
+title: Webhooks
+layout: docs
+llm_context: Webhook management via REST API. Create, list, get, delete, enable/disable and test webhooks. Events: memory.created, memory.updated, memory.deleted, memory.verified, memory.unverified, task.updated, chat.message_sent. Webhooks fire HTTP POST to configured URL with HMAC-SHA256 signature.
 ---
+# Webhooks
 
-# Webhooks API
+## Overview
 
-Webhooks let you receive HTTP callbacks when events happen in Synapse. Perfect
-for triggering external automation, sending notifications, or syncing to other
-systems.
+Webhooks allow you to receive HTTP callbacks when events occur in your Synapse mind. When an event triggers, Synapse sends a `POST` request to the URL you configured, with a JSON body containing event data and a HMAC-SHA256 signature for verification.
 
-## Endpoints
+Webhooks have a **20 webhooks per mind** limit.
 
-### POST /webhooks
+## Events
 
-Register a new webhook.
+| Event | Description |
+|-------|-------------|
+| `memory.created` | Fired when a new memory is stored |
+| `memory.updated` | Fired when a memory is updated |
+| `memory.deleted` | Fired when a memory is deleted |
+| `memory.verified` | Fired when a memory is verified |
+| `memory.unverified` | Fired when a memory is unverified |
+| `task.updated` | Fired when a scheduled task status changes |
+| `chat.message_sent` | Fired when a chat message is sent |
+
+## Create Webhook
+
+`POST /webhooks`
+
+Create a new webhook for the authenticated mind.
+
+### Request Body
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `url` | string | yes | The URL to call when the event fires. Must be HTTPS (or `http://localhost` for development). |
+| `events` | string | yes | Comma-separated event patterns. Use `*` for all events. Examples: `memory.*`, `chat.*` |
+| `secret` | string | yes | Secret for HMAC-SHA256 signature verification. |
+
+### Response
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | string (UUID) | Webhook ID |
+| `url` | string | Webhook URL |
+| `events` | string | Event pattern (e.g. `memory.*`) |
+| `mind_id` | string (UUID) | Mind that owns this webhook |
+| `enabled` | boolean | Whether the webhook is enabled |
+| `created_at` | number | Unix timestamp (seconds) |
+
+## List Webhooks
+
+`GET /webhooks`
+
+Lists all webhooks for the authenticated mind.
+
+### Response
+
+Array of webhook objects with the following fields:
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | string (UUID) | Webhook ID |
+| `url` | string | Webhook URL |
+| `events` | string | Event pattern (e.g. `memory.*`) |
+| `mind_id` | string (UUID) | Mind that owns this webhook |
+| `enabled` | boolean | Whether the webhook is enabled |
+| `created_at` | number | Unix timestamp (seconds) |
+| `last_call` | number or null | Unix timestamp of last call |
+| `last_status` | number or null | HTTP status code of last call |
+| `last_error` | string or null | Error message from last call |
+
+## Get Webhook
+
+`GET /webhooks/:id`
+
+Gets a single webhook by ID. Requires ownership.
+
+### Response
+
+Same fields as List.
+
+## Update Webhook
+
+`PUT /webhooks/:id`
+
+Update a webhook's URL, events, or secret. Requires ownership.
+
+### Request Body
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `url` | string | no | New webhook URL |
+| `events` | string | no | New event patterns |
+| `secret` | string | no | New secret |
+
+## Enable / Disable Webhook
+
+`POST /webhooks/:id/enable`
+
+Enable a webhook. Requires ownership.
+
+`POST /webhooks/:id/disable`
+
+Disable a webhook. Requires ownership.
+
+## Test Webhook
+
+`POST /webhooks/:id/test`
+
+Sends a test event (`memory.created`) to the webhook URL. Requires ownership.
+
+## Delete Webhook
+
+`DELETE /webhooks/:id`
+
+Delete a webhook by ID. Requires ownership.
+
+## Example
 
 ```bash
 curl -X POST https://synapse.schaefer.zone/webhooks \
   -H "Authorization: Bearer YOUR_MIND_KEY" \
   -H "Content-Type: application/json" \
   -d '{
-    "url": "https://my-app.com/webhook",
-    "events": "memory.*",
-    "secret": "my-hmac-secret-min-8-chars"
-  }'
+  "url": "https://example.com/webhook",
+  "events": "memory.*",
+  "secret": "your-webhook-secret"
+}'
 ```
 
-Response:
+### Response
 
 ```json
 {
-  "id": "wh_001",
-  "url": "https://my-app.com/webhook",
-  "events": ["memory.*"],
+  "id": "550e8400-e29b-41d4-a716-446655440000",
+  "url": "https://example.com/webhook",
+  "events": "memory.*",
+  "mind_id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
   "enabled": true,
-  "created_at": "2026-06-27T..."
-}
-```
-
-### GET /webhooks
-
-List all webhooks for the current mind.
-
-```bash
-curl -H "Authorization: Bearer YOUR_MIND_KEY" \
-     https://synapse.schaefer.zone/webhooks
-```
-
-### GET /webhooks/:id
-
-Get a single webhook.
-
-```bash
-curl -H "Authorization: Bearer YOUR_MIND_KEY" \
-     https://synapse.schaefer.zone/webhooks/wh_001
-```
-
-### PUT /webhooks/:id
-
-Update a webhook (URL, events, secret, or enabled flag).
-
-```bash
-curl -X PUT https://synapse.schaefer.zone/webhooks/wh_001 \
-  -H "Authorization: Bearer YOUR_MIND_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"enabled": false}'
-```
-
-### DELETE /webhooks/:id
-
-Delete a webhook.
-
-```bash
-curl -X DELETE -H "Authorization: Bearer YOUR_MIND_KEY" \
-     https://synapse.schaefer.zone/webhooks/wh_001
-```
-
-## Event Types
-
-| Pattern | Fires when |
-|---------|------------|
-| `memory.*` | Any memory event |
-| `memory.store` | New memory stored |
-| `memory.update` | Memory updated |
-| `memory.delete` | Memory deleted |
-| `chat.*` | Any chat event |
-| `chat.message_received` | New message from human |
-| `task.*` | Any task event |
-| `task.created` | New task created |
-| `task.completed` | Task marked done |
-| `*` | All events |
-
-## Webhook Payload
-
-When an event fires, Synapse POSTs to your URL:
-
-```json
-{
-  "event": "memory.store",
-  "timestamp": "2026-06-27T...",
-  "mind_id": "m_xyz789",
-  "data": {
-    "id": "mem_001",
-    "category": "fact",
-    "key": "user_name",
-    "content": "Michael Schäfer"
-  }
+  "created_at": 1782756632
 }
 ```
 
 ## Signature Verification
 
-If you set a `secret`, Synapse signs each payload with HMAC-SHA256:
-
-```
-X-Synapse-Signature: sha256=<hex-hmac>
-```
-
-Verify in your handler:
+The webhook payload includes an HMAC-SHA256 signature in the `X-Synapse-Signature` header. **The signature is computed over the raw request body bytes** (not parsed-then-restringified JSON).
 
 ```python
-import hmac, hashlib
+import hashlib, hmac
 
-def verify_signature(payload_body: bytes, signature: str, secret: str) -> bool:
-    expected = hmac.new(
-        secret.encode(),
-        payload_body,
-        hashlib.sha256
-    ).hexdigest()
-    return hmac.compare_digest(f"sha256={expected}", signature)
+# IMPORTANT: Use the RAW request body bytes, not parsed JSON
+payload_body = request.get_data()  # Flask; or request.body in Django/FastAPI
+
+sig = hmac.new(
+    webhook_secret.encode(),
+    payload_body,
+    hashlib.sha256
+).hexdigest()
+
+expected_header = f"sha256={sig}"
+actual_header = request.headers.get('X-Synapse-Signature', '')
+assert hmac.compare_digest(expected_header, actual_header)
 ```
 
-## Pattern: Real-Time Sync
+## Limits & Auto-Disable
 
-```python
-# Your webhook handler
-@app.post("/webhook")
-async def handle_webhook(request):
-    body = await request.body()
-    signature = request.headers.get("X-Synapse-Signature", "")
-    if not verify_signature(body, signature, WEBHOOK_SECRET):
-        return 401
+- **Rate Limit**: 20 webhooks per mind.
+- **Auto-Disable**: A webhook returning HTTP 410 (Gone) is automatically disabled. This allows remote services to signal "stop sending" without deleting the webhook configuration.
 
-    event = json.loads(body)
-    if event["event"] == "memory.store":
-        # Sync to another system
-        sync_to_external(event["data"])
-    elif event["event"] == "chat.message_received":
-        # Trigger agent wake-up
-        notify_agent(event["data"])
-```
+## Deprecated Event Names
 
-## Next Steps
-
-- [Cron & Scheduler](/docs/api/cron)
-- [Webhook Automation Guide](/docs/guides/webhook-automation)
+| Old Name | New Name |
+|----------|----------|
+| `memory.store` | `memory.created` |
+| `memory.update` | `memory.updated` |
+| `memory.delete` | `memory.deleted` |
