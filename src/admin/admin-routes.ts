@@ -73,14 +73,18 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
   // D5-15: Rate limiting for admin panel
   // ===================================================================
   // Prevents compromised admin sessions from exfiltrating data at unlimited speed.
-  if (process.env.NODE_ENV !== 'test') {
-    await app.register(rateLimit, {
-      max: 300,
-      timeWindow: '60 seconds',
-      addHeaders: {} as any,
-      errorResponseBuilder: () => ({ error: 'rate_limited', message: 'Too many requests. Try again later.' }),
-    });
-  }
+  // 2026-06-29: TEMPORARILY DISABLED for debugging the event-loop deadlock.
+  // The /health endpoint is served by the root app (not this plugin), so it
+  // shouldn't be affected by this rate limiter. But we're disabling all
+  // non-essential plugins to isolate the bug.
+  // if (process.env.NODE_ENV !== 'test') {
+  //   await app.register(rateLimit, {
+  //     max: 300,
+  //     timeWindow: '60 seconds',
+  //     addHeaders: {} as any,
+  //     errorResponseBuilder: () => ({ error: 'rate_limited', message: 'Too many requests. Try again later.' }),
+  //   });
+  // }
 
   // ===================================================================
   // Register all admin panel sub-modules
