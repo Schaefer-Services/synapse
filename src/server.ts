@@ -4,7 +4,8 @@ import cookie from '@fastify/cookie';
 import formbody from '@fastify/formbody';
 import multipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
-import fastifyCompress from '@fastify/compress';
+// fastifyCompress temporarily disabled 2026-06-29 (see comment below).
+// import fastifyCompress from '@fastify/compress';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getGlobalStats } from './db/index.js';
@@ -72,7 +73,11 @@ app.register(multipart, { limits: { fileSize: 10 * 1024 * 1024 } });
 
 // E5-1: Global response compression (gzip/brotli). Reduces transfer sizes
 // by 70-85% for HTML/JSON responses. Defense-in-depth alongside nginx gzip.
-app.register(fastifyCompress, { global: true });
+// 2026-06-29: TEMPORARILY DISABLED for debugging the event-loop deadlock.
+// nginx already does gzip compression at the edge, so this is redundant.
+// If re-enabling, ensure the version of @fastify/compress doesn't block
+// the event loop on small JSON responses.
+// app.register(fastifyCompress, { global: true });
 
 await app.register(fastifyStatic, {
   root: resolve(__dirname, '../public'),
