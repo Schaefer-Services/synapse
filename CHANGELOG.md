@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed — B7 Power-User User-Journey Review (2026-06-30)
+
+**Fixed — `src/server.ts` (PROD-OUTAGE + GLOBAL-GZIP-FIX):**
+- **B7-UJ-10a**: Global `onSend` hook now adds `no-transform` to `Cache-Control` for ALL `text/html` responses (was only `no-cache`). Production nginx gzip filter was returning 0-byte bodies for HTML routes not individually patched with `{ compress: false }`. The `no-transform` directive tells proxies/caches "do not modify the body" — this is the root-cause fix that covers all ~90 HTML routes (admin, dashboard, settings, scripts, computers, tasks, memories, audit, etc.) without per-route patches.
+- **B7-UJ-10b**: `/playground` route now uses `{ compress: false }` + `Cache-Control: no-cache, no-transform` + `text/html; charset=utf-8` (was missing — page rendered BLANK in all browsers due to same gzip 0-byte bug as /human).
+- **B7-UJ-10c**: `/stats` endpoint added to `VALID_ENDPOINTS.public` list (was missing — power users couldn't discover it).
+- **B7-UJ-10d**: `/stats` endpoint added to OpenAPI spec with proper schema (version, memories, minds, users).
+
+**Fixed — `src/routes/help.ts` (GZIP-FIX + DOC-BUG):**
+- **B7-UJ-10e**: `/help` route now uses `{ compress: false }` + `Cache-Control: no-cache, no-transform` + `text/html; charset=utf-8` (was missing — primary API documentation page rendered BLANK in all browsers).
+- **B7-UJ-10f**: "Limited HTTP Tools" table line 407: `POST /memory/embed-batch?key=...` → `GET /memory/embed-batch?key=...` (was mislabeled as POST; text + JSON versions were already correct).
+
+**Fixed — `src/routes/import.ts` (I18N-BROKEN-LABEL):**
+- **B7-UJ-1**: Added `content_label` translation key to all 20 language dictionaries (en/de/zh/hi/es/fr/ja/pt/ru/ar/it/ko/nl/pl/tr/sv/vi/th/id/uk). The textarea `<label>` was rendering as `* content_label 2. Preview & Import` for ALL languages because `impT(lang, 'content_label')` fell back to the literal key name. Also removed the erroneous `${impT(lang, 'step2')}` from the label — `step2` is the section heading, not part of the content field label.
+
 ### Changed — A7 Onboarding UX Polish (2026-06-29)
 
 **Changed — `src/routes/auth.ts` (FEATURE — password strength meter + button loading states):**

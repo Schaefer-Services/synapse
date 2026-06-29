@@ -404,7 +404,7 @@ For example, <code>"key": "user_name"</code> will update the user's name instead
   <tr><td>—</td><td><code>GET /memory/health?key=...</code></td><td>Memory Health Score (0-100)</td></tr>
   <tr><td>—</td><td><code>GET /memory/expiring?key=...&days=7</code></td><td>Expiring memories</td></tr>
   <tr><td>—</td><td><code>GET /memory/semantic-search?key=...&q=...</code></td><td>Semantic search (embeddings)</td></tr>
-  <tr><td>—</td><td><code>POST /memory/embed-batch?key=...&limit=100</code></td><td>Backfill embeddings</td></tr>
+  <tr><td>—</td><td><code>GET /memory/embed-batch?key=...&limit=100</code></td><td>Backfill embeddings</td></tr>
   <tr><td>—</td><td><code>GET /memory/by-tag?key=...&tag=...</code></td><td>Filter by tag</td></tr>
   <tr><td>—</td><td><code>GET /memory/diff?key=...&since=epoch</code></td><td>Incremental sync</td></tr>
   <tr><td><code>POST /chat/reply</code></td><td><code>GET /chat/reply?key=...&content=reply+text</code></td><td>Reply in chat</td></tr>
@@ -906,7 +906,7 @@ const HELP_JSON = {
 };
 
 export default async function (app: FastifyInstance) {
-  app.get('/help', async (req: any, reply) => {
+  app.get('/help', { compress: false }, async (req: any, reply) => {
     if (req.query?.format === 'json') {
       return reply.send(HELP_JSON);
     }
@@ -915,6 +915,11 @@ export default async function (app: FastifyInstance) {
     }
     const lang = detectLang(req);
     const dir = LANGUAGES[lang]?._rtl ? 'rtl' : 'ltr';
-    reply.type('text/html').send(buildHelpHtml(lang, dir));
+    // B7-UJ-10: Same gzip 0-byte workaround as /human, /privacy, /sitemap.xml.
+    // Production nginx gzip filter returns 0-byte bodies for HTML routes when
+    // Accept-Encoding: gzip is sent (all browsers). Disable @fastify/compress
+    // per-route and tell proxies not to modify the body.
+    reply.header('Cache-Control', 'no-cache, no-transform');
+    reply.type('text/html; charset=utf-8').send(buildHelpHtml(lang, dir));
   });
 }

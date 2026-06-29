@@ -121,9 +121,15 @@ app.addHook('onSend', async (req, reply, payload) => {
     reply.header('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   }
   // E5-5-9: Cache-Control on dynamic HTML responses
+  // B7-UJ-10: Add `no-transform` to ALL HTML responses so production nginx
+  // gzip filter doesn't return 0-byte bodies. This is the global fix — per-route
+  // `{ compress: false }` on /human, /help, /playground, /sitemap.xml is the
+  // belt-and-suspenders layer. `no-transform` is the Cache-Control directive
+  // that tells proxies/caches "do not modify the body", which is what nginx
+  // needs to leave the HTML alone.
   const ct = reply.getHeader('content-type');
   if (typeof ct === 'string' && ct.includes('text/html')) {
-    reply.header('Cache-Control', 'no-cache');
+    reply.header('Cache-Control', 'no-cache, no-transform');
   }
   // Attach rate-limit headers for query-param-authenticated requests.
   // No-op for header-authenticated requests (no rate limit applies).
@@ -243,6 +249,7 @@ const VALID_ENDPOINTS = {
       { method: 'GET', path: '/help?format=json', description: 'API docs as JSON' },
       { method: 'GET', path: '/help?format=text', description: 'API docs as plain text' },
       { method: 'GET', path: '/health', description: 'Liveness check' },
+      { method: 'GET', path: '/stats', description: 'Public aggregate statistics (total memories, minds, users)' },
       { method: 'GET', path: '/openapi.json', description: 'OpenAPI 3.0 specification' },
       { method: 'GET', path: '/robots.txt', description: 'Crawler directives (allows /docs/)' },
       { method: 'GET', path: '/sitemap.xml', description: 'XML sitemap (all doc articles)' },
@@ -641,6 +648,7 @@ app.get('/openapi.json', async () => {
       '/memory/semantic-search': { get: { summary: 'Semantic search (by meaning)', description: 'Finds memories by MEANING, not keywords. Uses nomic-embed-text embeddings (768 dims) via local Ollama to compute cosine similarity. "How to deploy" matches "deployment instructions" even with no shared words. Only searches memories that have embeddings — use POST /memory/embed-batch to backfill.', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['memory'], parameters: [{ name: 'q', in: 'query', required: true, schema: { type: 'string', description: 'Search query text' } }, { name: 'limit', in: 'query', schema: { type: 'integer', default: 20, maximum: 100 } }, { name: 'min_sim', in: 'query', schema: { type: 'number', default: 0.3, minimum: 0, maximum: 1, description: 'Minimum similarity threshold (0=any, 1=exact)' } }, { name: 'mind_id', in: 'query', schema: { type: 'string', description: 'Required for JWT auth' } }], responses: { '200': { description: 'Semantic search results with similarity scores' } } } },
       '/memory/embed-batch': { post: { summary: 'Backfill embeddings', description: 'Generates embeddings for memories that do not have one yet. Needed after enabling semantic search on an existing mind. Processes in batches of 20. Returns count of newly embedded memories.', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['memory'], requestBody: { content: { 'application/json': { schema: { type: 'object', properties: { limit: { type: 'integer', default: 100, maximum: 1000 }, mind_id: { type: 'string', description: 'Required for JWT auth' } } } } } }, responses: { '200': { description: 'Batch result with embedded count' } } }, get: { summary: 'Backfill embeddings via GET', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['memory'], parameters: [{ name: 'limit', in: 'query', schema: { type: 'integer', default: 100, maximum: 1000 } }, { name: 'mind_id', in: 'query', schema: { type: 'string', description: 'Required for JWT auth' } }], responses: { '200': { description: 'Batch result with embedded count' } } } },
       '/playground': { get: { summary: 'Interactive API playground', tags: ['public'], description: 'Browser-based playground — loads /openapi.json, lets you try every endpoint with auth token, query params, and JSON body editor.', responses: { '200': { description: 'HTML playground page' } } } },
+      '/stats': { get: { summary: 'Public aggregate statistics', tags: ['public'], description: 'Returns public aggregate counts (total memories, minds, users) plus server version. No auth required.', responses: { '200': { description: 'Aggregate statistics', content: { 'application/json': { schema: { type: 'object', properties: { version: { type: 'string' }, memories: { type: 'integer' }, minds: { type: 'integer' }, users: { type: 'integer' } } } } } } } } },
       '/status': { get: { summary: 'Status redirect', tags: ['public'], description: '307 redirect to /health (conventional alias).', responses: { '307': { description: 'Redirect to /health' } } } },
       '/support': { get: { summary: 'Support / contact form', tags: ['public'], description: 'Contact form for support requests.', responses: { '200': { description: 'HTML support page' } } } },
       '/docs': { get: { summary: 'Documentation index', tags: ['public'], description: 'Documentation system — serves Markdown content as HTML (default), JSON (?format=json), or plain text (?format=text&scope=all). Also supports search (?q=), category pages (/:category), and individual articles (/:category/:slug).', parameters: [{ name: 'format', in: 'query', schema: { type: 'string', enum: ['html', 'json', 'text'] } }, { name: 'scope', in: 'query', schema: { type: 'string', description: 'When format=text, "all" returns all articles concatenated' } }], responses: { '200': { description: 'Documentation index (HTML, JSON, or text)' } } } },
@@ -766,8 +774,10 @@ app.get('/openapi.json', async () => {
 //   - Send button → live response viewer (status, headers, body)
 //   - Deep-link to /openapi.json for machine-readable spec
 // No npm dependencies — pure HTML/CSS/JS, loads /openapi.json at runtime.
-app.get('/playground', async (_req, reply) => {
-  reply.type('text/html').send(`<!doctype html>
+app.get('/playground', { compress: false }, async (_req, reply) => {
+  // B7-UJ-10: Same gzip 0-byte workaround as /human, /help, /sitemap.xml.
+  reply.header('Cache-Control', 'no-cache, no-transform');
+  reply.type('text/html; charset=utf-8').send(`<!doctype html>
 <html lang="en" dir="ltr">
 <head>
 <meta charset="utf-8">
