@@ -34,7 +34,8 @@ CREATE TABLE IF NOT EXISTS users (
   display_name  TEXT,
   created_at    BIGINT  NOT NULL,
   is_admin      INTEGER NOT NULL DEFAULT 0,
-  disabled      INTEGER NOT NULL DEFAULT 0
+  disabled      INTEGER NOT NULL DEFAULT 0,
+  token_version INTEGER NOT NULL DEFAULT 0
 );
 
 -- ===== Minds ========================================================

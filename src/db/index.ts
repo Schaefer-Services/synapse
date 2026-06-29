@@ -94,7 +94,7 @@ try {
   // re-running the full-table search_vector rebuild on every boot.
   // Previously this UPDATE touched every row with a search_vector on startup,
   // which blocked boot for seconds on large databases.
-  const _schemaVersion = 2; // bump when migration logic changes
+  const _schemaVersion = 3; // bump when migration logic changes
   let _currentVersion = 0;
   try {
     const _svResult = await pool.query(
@@ -107,11 +107,21 @@ try {
       CREATE TABLE IF NOT EXISTS _meta (key TEXT PRIMARY KEY, value TEXT);
     `);
     // Rebuild search_vector from 'english' to 'simple' config.
-    await pool.query(`
-      UPDATE memories SET search_vector =
-        to_tsvector('simple', COALESCE(content, '') || ' ' || COALESCE(tags::text, ''))
-      WHERE search_vector IS NOT NULL
-    `);
+    if (_currentVersion < 2) {
+      await pool.query(`
+        UPDATE memories SET search_vector =
+          to_tsvector('simple', COALESCE(content, '') || ' ' || COALESCE(tags::text, ''))
+        WHERE search_vector IS NOT NULL
+      `);
+    }
+    // F5-Iter2: Add token_version column for JWT invalidation on password change.
+    // Uses IF NOT EXISTS for idempotency; COALESCE in incrementTokenVersion
+    // handles existing rows that have NULL.
+    if (_currentVersion < 3) {
+      try {
+        await pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0');
+      } catch { /* column may already exist */ }
+    }
     await pool.query(
       "INSERT INTO _meta (key, value) VALUES ('schema_version', $1) ON CONFLICT (key) DO UPDATE SET value = $1",
       [String(_schemaVersion)]
@@ -335,16 +345,74 @@ export async function verifyUser(email: string, password: string) {
   return { id: row.id, email: row.email, display_name: row.display_name };
 }
 
-export function createToken(userId: string) {
-  return jwt.sign({ userId }, JWT_SECRET, { expiresIn: '30d' });
+export function createToken(userId: string, tokenVersion?: number): string {
+  // F5-Iter2: include token_version (tv) in JWT payload so that password
+  // changes can invalidate existing tokens. If caller doesn't provide the
+  // version, we omit it (backward compatible with pre-migration tokens).
+  const payload: any = { userId };
+  if (tokenVersion !== undefined) {
+    payload.tv = tokenVersion;
+  }
+  return jwt.sign(payload, JWT_SECRET, { expiresIn: '30d' });
 }
 
-export function verifyToken(token: string): { userId: string } | null {
+export function verifyToken(token: string): { userId: string; tv?: number } | null {
   try {
     // D5-4: Pin algorithm to HS256 to prevent algorithm confusion attacks
-    return jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] }) as { userId: string };
+    const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] }) as { userId: string; tv?: number };
+    // F5-Iter2: if token has a tv claim, validate it against the DB.
+    // Tokens without tv (pre-migration) are accepted as-is.
+    if (decoded.tv !== undefined) {
+      // The caller (requireUser / requireMindOrUser) is responsible for
+      // checking tv against the DB. We just expose it in the payload.
+    }
+    return decoded;
   } catch {
     return null;
+  }
+}
+
+/**
+ * F5-Iter2: Verify that a JWT's token_version matches the user's current
+ * token_version in the database. Returns true if valid (or if token has
+ * no tv claim — backward compatibility). Returns false if the token was
+ * issued before a password change.
+ *
+ * This is the mechanism that invalidates all existing JWTs when a user
+ * changes their password or resets it via email.
+ */
+export async function isTokenVersionValid(userId: string, tv?: number): Promise<boolean> {
+  try {
+    const { rows } = await pool.query('SELECT token_version FROM users WHERE id = $1', [userId]);
+    if (rows.length === 0) return false;
+    const dbVersion = rows[0].token_version;
+    // If the DB has token_version column but token has no tv claim,
+    // the token was issued before the migration. Accept it only if
+    // the user has never changed their password (version still 0).
+    if (tv === undefined) {
+      return dbVersion === 0;
+    }
+    return dbVersion === tv;
+  } catch {
+    // Column doesn't exist yet (migration hasn't run) — accept token
+    return true;
+  }
+}
+
+/**
+ * F5-Iter2: Increment a user's token_version, effectively invalidating
+ * all existing JWTs that carry a tv claim. Called after password changes.
+ * Uses a separate DB round-trip so it works even if the password update
+ * was in a transaction (avoids reusing the same client).
+ */
+export async function incrementTokenVersion(userId: string): Promise<void> {
+  try {
+    await pool.query(
+      'UPDATE users SET token_version = COALESCE(token_version, 0) + 1 WHERE id = $1',
+      [userId]
+    );
+  } catch {
+    // Column may not exist yet — silent no-op during migration transition
   }
 }
 
@@ -946,11 +1014,24 @@ export async function getGlobalStats() {
 // === Chat operations ===
 export async function sendChatMessage(userId: string, content: string, role: string = 'human', replyToId?: number) {
   const now = Math.floor(Date.now() / 1000);
-  const { rows } = await pool.query(
-    'INSERT INTO chat_messages (user_id, role, content, created_at, reply_to_id) VALUES ($1, $2, $3, $4, $5) RETURNING id',
-    [userId, role, content, now, replyToId || null]
-  );
-  return { id: rows[0].id, role, content, created_at: now, reply_to_id: replyToId || null };
+  // F5-Iter2: stripNullBytes on chat content (same pattern as memories —
+  // PostgreSQL TEXT columns reject \0 with a cryptic UTF8 error)
+  const sanitizedContent = stripNullBytes(content) || '';
+  try {
+    const { rows } = await pool.query(
+      'INSERT INTO chat_messages (user_id, role, content, created_at, reply_to_id) VALUES ($1, $2, $3, $4, $5) RETURNING id',
+      [userId, role, sanitizedContent, now, replyToId || null]
+    );
+    return { id: rows[0].id, role, content: sanitizedContent, created_at: now, reply_to_id: replyToId || null };
+  } catch (err: any) {
+    // F5-Iter2: if reply_to_id FK constraint fails, return a clear error
+    // instead of a raw 500. The user should see "invalid reply target"
+    // rather than an internal server error.
+    if (replyToId && err?.code === '23503') {
+      throw new Error('FK_VIOLATION_REPLY_TO');
+    }
+    throw err;
+  }
 }
 
 export async function pollChatMessages(userId: string, role: string, sinceId: number = 0) {
@@ -1013,6 +1094,8 @@ export async function changePassword(userId: string, oldPassword: string, newPas
   if (!(await bcrypt.compare(oldPassword, user.password_hash))) return false;
   const hash = await bcrypt.hash(newPassword, 10);
   await pool.query('UPDATE users SET password_hash = $1 WHERE id = $2', [hash, userId]);
+  // F5-Iter2: invalidate all existing JWTs after password change
+  await incrementTokenVersion(userId);
   return true;
 }
 
@@ -1059,6 +1142,8 @@ export async function usePasswordReset(token: string, newPassword: string): Prom
   } finally {
     client.release();
   }
+  // F5-Iter2: invalidate all existing JWTs after password reset
+  await incrementTokenVersion(reset.userId);
   return true;
 }
 

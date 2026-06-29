@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed — Cycle F (5th rotation) — Iteration 2 (Tests & Edge-Cases, 2026-06-29)
 
-**Implementation of 5 deferred items from F5-Iter1 — 1 CRITICAL + 4 HIGH fixes across 8 files**
+**Implementation of 7 deferred items from F5-Iter1 — 1 CRITICAL + 5 HIGH + 1 MEDIUM fixes across 8 files**
 
 #### CRITICAL
 
@@ -17,13 +17,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 #### HIGH
 
 - **Fixed** SQL injection via dynamic column names in admin import (F5-CB-3-1) — 7 entity types (agent_tasks, agent_scripts, computers, cron_jobs, webhooks, variables, audit_log) used `Object.keys(item)` to build INSERT column names from JSON object keys without validation. A crafted import JSON with a key like `"id; DROP TABLE users; --"` could inject arbitrary SQL. Added `sanitizeImportCols()` helper that validates column names against a regex whitelist (`/^[a-z_][a-z0-9_]*$/`) AND the actual `information_schema.columns` for the target table. Column whitelist is cached per table for performance. (1 file)
-- **Fixed** JWT token invalidation on password change (F5-CB-1-3) — Password changes (via `/user/password` or password reset) did not invalidate existing JWT tokens. A stolen or leaked JWT remained valid for up to 30 days. Added `password_changed_at` BIGINT column to users table (schema v3 migration), embedded as `pca` claim in JWTs, and validated on every token verification. Legacy tokens without `pca` are allowed for backward compatibility. (4 files: db/index.ts, db/schema-postgres.sql, lib/auth.ts, routes/user.ts, admin/panel/dashboard.ts)
+- **Fixed** JWT token invalidation on password change (F5-CB-1-3) — Password changes (via `/user/password` or password reset) did not invalidate existing JWT tokens. A stolen or leaked JWT remained valid for up to 30 days. Added `token_version INTEGER NOT NULL DEFAULT 0` column to users table (schema v2→3 migration), embedded as `tv` claim in JWTs via `createToken()`, and validated via `isTokenVersionValid()` on every token verification in all 3 auth paths (`requireUser`, `requireMindOrUser` cookie, `requireMindOrUser` Bearer). Legacy tokens without `tv` claim are accepted only when DB `token_version=0` for backward compatibility. `changePassword()` and `usePasswordReset()` both call `incrementTokenVersion()`. (4 files: db/index.ts, db/schema-postgres.sql, lib/auth.ts, routes/chat.ts)
 - **Fixed** SSRF IPv6 link-local bypass (fe80::/10) — IPv6 link-local addresses (`fe80::/10`, covering `fe8`, `fe9`, `fea`, `feb`) were not blocked by `isPrivateHostname()`. An attacker on the local network could bypass SSRF protection via `http://[fe80::1]:3000/...`. Added regex `/^fe[8-9a-b][0-9a-f]{1,}:/i` to block the full fe80::/10 range. (1 file)
 - **Fixed** `common.redirecting` i18n key — all 20 languages had the Ukrainian text `'Перенаправлення...'` instead of their proper translations. Copied the correct values from each language's `settings.redirecting` key. (1 file)
+- **Fixed** `POST /chat/reply` with invalid `reply_to_id` causes unhandled FK violation → 500 (F5-CB-2-5) — `sendChatMessage()` threw raw PostgreSQL FK constraint error when `reply_to_id` referenced a non-existent message. Added try/catch in all 3 chat send paths (POST /chat/reply, GET /chat/reply, POST /chat) returning `400 invalid_reply_target`. `sendChatMessage()` itself now throws a descriptive `'FK_VIOLATION_REPLY_TO'` error message on FK constraint failure. (2 files: db/index.ts, routes/chat.ts)
+
+#### MEDIUM
+
+- **Fixed** Stored XSS via script name in tasks-scripts.ts `onsubmit` handler (F5-CB-3-2) — `escapeHtml(s.name)` inside a double-quoted `onsubmit` attribute was still exploitable via edge cases. Replaced with `JSON.stringify(String(s.name))` which produces a properly escaped JS string literal, eliminating the XSS vector entirely. (1 file)
 
 #### Erkannte neue Muster
 66. **Object.keys(item) as column names = SQL injection**: Any code that builds SQL column lists from JSON object keys is vulnerable. Always validate column names against a known whitelist (regex + schema).
-67. **JWT password change invalidation requires DB round-trip**: Checking `password_changed_at` on every request adds one DB query. Mitigated by existing `isUserDisabled` cache pattern if needed.
+67. **JWT token_version invalidation requires DB round-trip**: Checking `token_version` on every request adds one DB query per auth check. Can be mitigated by short-lived cache (similar to `isUserDisabled` pattern) if performance becomes a concern. The integer `token_version` approach is preferred over `password_changed_at` timestamp because it avoids clock-skew issues and is simpler to reason about.
 
 ## [Unreleased]
 

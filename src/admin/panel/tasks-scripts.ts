@@ -259,7 +259,7 @@ export default async function adminTasksScriptsRoutes(app: FastifyInstance) {
           <td style="white-space:nowrap">
             <a class="btn secondary" href="/admin/panel/scripts/${encodeURIComponent(String(s.id))}" style="font-size:0.85em">View</a>
             <a class="btn secondary" href="/admin/panel/scripts/${encodeURIComponent(String(s.id))}/edit" style="font-size:0.85em">Edit</a>
-            <form method="POST" action="/admin/panel/scripts/${encodeURIComponent(String(s.id))}/delete" style="display:inline" onsubmit="return confirm('Delete script &quot;${escapeHtml(s.name)}&quot;?')">
+            <form method="POST" action="/admin/panel/scripts/${encodeURIComponent(String(s.id))}/delete" style="display:inline" onsubmit="return confirm('Delete script ' + ${JSON.stringify(String(s.name))} + '?')">
               <button type="submit" class="danger" style="font-size:0.85em">Delete</button>
             </form>
           </td>

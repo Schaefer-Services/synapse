@@ -1,5 +1,5 @@
 import type { FastifyRequest, FastifyReply } from 'fastify';
-import { verifyToken, getMindByKey, isUserDisabled } from '../db/index.js';
+import { verifyToken, getMindByKey, isUserDisabled, isTokenVersionValid } from '../db/index.js';
 
 // Rate limiter for query-param auth (in-memory, per IP)
 const qpRateLimit = new Map<string, { count: number; resetAt: number }>();
@@ -168,6 +168,12 @@ export async function requireUser(req: FastifyRequest, reply: FastifyReply): Pro
     reply.code(401).send({ error: 'invalid_token' });
     return false;
   }
+  // F5-Iter2: check token_version — if password was changed after this
+  // token was issued, reject it (401) to force re-login.
+  if (!(await isTokenVersionValid(payload.userId, payload.tv))) {
+    reply.code(401).send({ error: 'token_revoked', message: 'Password was changed. Please log in again.' });
+    return false;
+  }
   // D5-3: Rate-limit JWT-authenticated requests (same as mind-key auth).
   // A compromised or stolen JWT can make unlimited requests without this.
   if (token !== cookie) {
@@ -231,6 +237,11 @@ export async function requireMindOrUser(
   if (cookie) {
     const payload = verifyToken(cookie);
     if (payload) {
+      // F5-Iter2: check token_version for cookie-based JWT
+      if (!(await isTokenVersionValid(payload.userId, payload.tv))) {
+        reply.code(401).send({ error: 'token_revoked', message: 'Password was changed. Please log in again.' });
+        return null;
+      }
       // F5-CB-1-2: Check if user account is disabled (matches Bearer-JWT path at step 4)
       const disabled = await isUserDisabled(payload.userId);
       if (disabled) {
@@ -273,6 +284,11 @@ export async function requireMindOrUser(
   // 4. Try as JWT token
   const payload = verifyToken(rawKey);
   if (payload) {
+    // F5-Iter2: check token_version for Bearer-JWT
+    if (!(await isTokenVersionValid(payload.userId, payload.tv))) {
+      reply.code(401).send({ error: 'token_revoked', message: 'Password was changed. Please log in again.' });
+      return null;
+    }
     // Rate limit Bearer-token (header) authenticated requests per identity.
     // Internal Docker network IPs are exempt (MCP server, AutoSync, etc.).
     if (!isQueryParamAuth) {

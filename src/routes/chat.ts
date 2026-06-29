@@ -139,7 +139,15 @@ export default async function (app: FastifyInstance) {
       return reply.code(400).send({ error: 'invalid_body' });
     }
 
-    const msg = await sendChatMessage(mind.user_id, parsed.data.content, 'agent', parsed.data.reply_to_id);
+    let msg;
+    try {
+      msg = await sendChatMessage(mind.user_id, parsed.data.content, 'agent', parsed.data.reply_to_id);
+    } catch (err: any) {
+      if (err?.message === 'FK_VIOLATION_REPLY_TO') {
+        return reply.code(400).send({ error: 'invalid_reply_target', message: 'The reply_to_id does not reference an existing message.' });
+      }
+      throw err;
+    }
     // Send push notification to human (if subscribed)
     sendPushNotification(mind.user_id, '🧠 Synapse Chat', parsed.data.content.slice(0, 100));
     // Fire webhook for chat.message_sent (POST /chat/reply)
@@ -170,7 +178,15 @@ export default async function (app: FastifyInstance) {
       return reply.code(400).send({ error: 'invalid_params' });
     }
 
-    const msg = await sendChatMessage(mind.user_id, parsed.data.content, 'agent', parsed.data.reply_to_id);
+    let msg;
+    try {
+      msg = await sendChatMessage(mind.user_id, parsed.data.content, 'agent', parsed.data.reply_to_id);
+    } catch (err: any) {
+      if (err?.message === 'FK_VIOLATION_REPLY_TO') {
+        return reply.code(400).send({ error: 'invalid_reply_target', message: 'The reply_to_id does not reference an existing message.' });
+      }
+      throw err;
+    }
     // Send push notification to human (if subscribed)
     sendPushNotification(mind.user_id, '🧠 Synapse Chat', parsed.data.content.slice(0, 100));
     // Fire webhook for chat.message_sent (GET /chat/reply)
@@ -783,7 +799,16 @@ export default async function (app: FastifyInstance) {
       return reply.code(400).send({ error: 'invalid_body' });
     }
 
-    const msg = await sendChatMessage(userId, parsed.data.content, 'human', parsed.data.reply_to_id);
+    // F5-Iter2: catch FK violation on reply_to_id for human sends too
+    let msg;
+    try {
+      msg = await sendChatMessage(userId, parsed.data.content, 'human', parsed.data.reply_to_id);
+    } catch (err: any) {
+      if (err?.message === 'FK_VIOLATION_REPLY_TO') {
+        return reply.code(400).send({ error: 'invalid_reply_target', message: 'The reply_to_id does not reference an existing message.' });
+      }
+      throw err;
+    }
 
     // Fire webhook for chat.message_received (human sent a message)
     // We need to find the mind(s) for this user to fire webhooks

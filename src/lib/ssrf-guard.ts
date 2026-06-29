@@ -12,6 +12,7 @@
  * Blocklist covers:
  *   - Loopback (127.0.0.1, ::1, localhost, IPv6-mapped)
  *   - Link-local 169.254.0.0/16 (full range, not just .254)
+ *   - IPv6 link-local fe80::/10
  *   - CGNAT 100.64.0.0/10
  *   - Benchmark 198.18.0.0/15
  *   - RFC 1918 private (10.0.0.0/8, 172.16-31.0.0/12, 192.168.0.0/16)
@@ -52,6 +53,10 @@ export function isPrivateHostname(hostname: string): boolean {
     (h.startsWith('172.') && parseInt(h.split('.')[1], 10) >= 16 && parseInt(h.split('.')[1], 10) <= 31) ||
     // IPv6 Unique Local Addresses fc00::/7 (fc and fd only; fb is NOT in this range)
     h.startsWith('fd') || h.startsWith('fc') ||
+    // F5-Iter2: IPv6 link-local fe80::/10 — fe8, fe9, fea, feb
+    // These are only valid on the local network segment and must never
+    // be reached by server-side outbound requests (SSRF vector).
+    /^fe[8-9a-b]/i.test(h) ||
     // Multicast 224.0.0.0/4
     (h.startsWith('224.') || h.startsWith('225.') || h.startsWith('226.') || h.startsWith('227.') ||
      h.startsWith('228.') || h.startsWith('229.') || h.startsWith('230.') || h.startsWith('231.') ||
