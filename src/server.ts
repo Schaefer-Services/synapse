@@ -1061,8 +1061,12 @@ tokenInput.addEventListener('change', () => {
 // ===== robots.txt + sitemap.xml (Phase 3 §7.2) =====
 // Allow crawlers to access the docs explicitly, and expose a complete sitemap
 // of all doc articles so search engines and LLM crawlers can discover them.
-app.get('/robots.txt', async (_req, reply) => {
-  reply.type('text/plain').send(
+app.get('/robots.txt', { compress: false }, async (_req, reply) => {
+  // CRITICAL: Disable compression — production nginx gzip filter returns
+  // 0-byte bodies for this route. no-transform tells proxies to pass
+  // the raw text untouched.
+  reply.header('Cache-Control', 'no-cache, no-transform');
+  reply.type('text/plain; charset=utf-8').send(
     [
       '# Synapse Memory API — robots.txt',
       '# Documentation is explicitly allowed for crawlers.',
@@ -1086,7 +1090,7 @@ app.get('/robots.txt', async (_req, reply) => {
   );
 });
 
-app.get('/sitemap.xml', async (_req, reply) => {
+app.get('/sitemap.xml', { compress: false }, async (_req, reply) => {
   const base = 'https://synapse.schaefer.zone';
   const urls: string[] = [
     `  <url><loc>${base}/</loc><changefreq>weekly</changefreq><priority>1.0</priority></url>`,
@@ -1100,7 +1104,11 @@ app.get('/sitemap.xml', async (_req, reply) => {
       urls.push(`  <url><loc>${base}/docs/${cat.slug}/${article.slug}</loc><changefreq>weekly</changefreq><priority>0.7</priority></url>`);
     }
   }
-  reply.type('application/xml').send(
+  // CRITICAL: Disable compression — production nginx gzip filter returns
+  // 0-byte bodies for this XML route. no-transform tells proxies to pass
+  // the raw XML untouched.
+  reply.header('Cache-Control', 'no-cache, no-transform');
+  reply.type('application/xml; charset=utf-8').send(
     `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>\n`,
   );
 });
