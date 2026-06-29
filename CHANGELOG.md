@@ -3,7 +3,46 @@
 All notable changes to the Synapse project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
-and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Fixed — Cycle F (5th rotation) — Iteration 1 (Tests & Edge-Cases, 2026-06-29)
+
+**10 parallel subagents (9 successful: 5 Code-Basis + 4 User-Journey-Basis; 1 failed: UJ-3 Mobile/A11y) — 9 fixes across 6 files**
+
+#### CRITICAL
+
+- **Resolved** git merge conflict markers in `src/routes/help.ts` — two unresolved `<<<<<<< HEAD` / `>>>>>>> bce8283` blocks in the HTML table and TEXT representation of chat endpoints produced garbled visible output. Kept the "theirs" version with updated parameter docs (`?since=`, `?q=`) and the HEAD's `GET /chat/reply` GET-alternative line. (F5-CB-5-1)
+- **Fixed** `requireMindOrUser()` cookie-auth path missing `isUserDisabled()` check — disabled users with valid pre-disabling JWT could access all API endpoints (`/memory/*`, `/chat/status`, `/chat/search`, `/scripts/*`, `/computers/*`) via cookie for up to 30 days. Added check matching the Bearer-JWT path. (F5-CB-1-2)
+
+#### HIGH
+
+- **Fixed** cron job per-mind limit (50) was completely bypassed — `{rowCount}` destructuring bug: `pg.query()` returns `{rows, rowCount}`, code destructured `rowCount` (a number) then tried `(rowCount as any)?.rows?.[0]?.cnt` which was always `undefined >= 50` → false. Changed to `{rows: cntRows}` with `Number(cntRows[0]?.cnt)`. (F5-CB-5-2)
+- **Fixed** last remaining `e.message` leak in production — `POST /cron/:id/toggle` catch block leaked raw error message in all environments. Applied `NODE_ENV` ternary guard pattern (Pattern P58 now fully resolved). (F5-CB-5-3)
+- **Fixed** IPv6 ULA `fb` false positive in `ssrf-guard.ts` — `h.startsWith('fb')` blocked `fbcdn.net` (Facebook CDN) and any hostname starting with `fb`. `fc00::/7` only covers `fc` and `fd` first bytes. Also removed same false positive from `isInternalIp()` in `auth.ts`. (F5-CB-4-1)
+- **Fixed** IPv4-mapped IPv6 SSRF bypass — `::ffff:10.0.0.1`, `::ffff:192.168.1.1`, `::ffff:169.254.1.1` etc. were NOT blocked by `isPrivateHostname()`. Added regex `/^::ffff:\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/i` to block all IPv4-mapped IPv6 addresses. (F5-CB-3-5)
+
+#### MEDIUM
+
+- **Fixed** `isInternalIp()` used `startsWith('::1')` — would false-positive on `::10`, `::100`, `::1abc`. Changed to exact match `ip === '::1' || ip === '[::1]'`. (F5-CB-1-5)
+- **Added** `.max(100)` to `LoginSchema` password — prevents bcrypt DoS with multi-megabyte password strings (bcrypt processes entire string). RegisterSchema already had this limit. (F5-CB-1-14)
+- **Fixed** `GET /chat/history` negative limit — no lower bound on `limit` query param. `limit=-1` passed `LIMIT -1` to PostgreSQL. Added `Math.max(1, ...)` to ensure minimum limit of 1. (F5-CB-2-2)
+
+#### Erkannte neue Muster
+63. **Merge conflict markers survive CI**: `tsc` and `vitest` don't detect `<<<<<<< HEAD` inside template literals. Need a pre-commit hook or CI step that greps for conflict markers.
+64. **pg `rowCount` vs `rows`**: `pg.Pool.query()` returns `{rows, rowCount, ...}`. Destructuring `rowCount` gives a number, NOT the query result rows. Always destructure `rows` when you need row data.
+65. **isInternalIp() + isPrivateHostname() duplication**: Two separate IP classification functions with different scopes (rate-limit bypass vs SSRF blocking) inevitably drift apart. Consider merging or making one reference the other.
+
+#### Deferred Items (for F5-Iter2 or later cycles)
+- **F5-CB-1-1**: `invalidateDisabledCache()` dead code — never called after admin disables user (60s stale cache window in admin panel HTML only)
+- **F5-CB-1-3**: Password change does not invalidate existing JWTs (architectural — requires token_version column)
+- **F5-CB-2-1**: `sendChatMessage()` missing `stripNullBytes` on content (only storeMemory/updateMemory have it)
+- **F5-CB-2-5**: `POST /chat/reply` with invalid `reply_to_id` causes unhandled FK violation → 500
+- **F5-CB-3-1**: SQL injection via dynamic column names in admin import (7 of 10 entity types)
+- **F5-CB-3-2**: Stored XSS via script name in tasks-scripts.ts `onsubmit` handler
+- **F5-CB-4-18**: `common.redirecting` is Ukrainian in all 20 i18n languages
+- **F5-UJ-5-2/5/6**: Help TEXT missing endpoint, OpenAPI missing params
+- **~70 test coverage gaps** across auth, memory, admin, SSRF guard, tools, and server error handler
 
 ## [Unreleased]
 
