@@ -92,6 +92,18 @@ async function buildApp(): Promise<FastifyInstance> {
   // Register production onSend hook (must mirror server.ts exactly)
   attachProductionOnSendHook(app);
 
+  // Test-only routes used by the "onSend hook — async contract" describe
+  // block below. They MUST be registered here (before any inject() call),
+  // because Fastify refuses to add routes after the instance has started
+  // listening (inject() implicitly starts listening).
+  app.get('/__hooktest/string', async () => 'PAYLOAD_INTACT_42');
+  app.get('/__hooktest/json', async () => ({ ok: true, value: 1337 }));
+  app.get('/__hooktest/html', async (_req, reply) => {
+    reply.type('text/html');
+    return '<html><body>HELLO_HTML_99</body></html>';
+  });
+  app.get('/__hooktest/fast', async () => 'FAST_RESPONSE_OK');
+
   // Public routes that exercise the response pipeline
   const rootRoute = (await import('../src/routes/root.js')).default;
   const docsRoute = (await import('../src/routes/docs.js')).default;
@@ -111,16 +123,14 @@ describe('onSend hook — async contract', () => {
   afterAll(async () => { await app.close(); });
 
   it('returns the payload unchanged (string body preserved)', async () => {
-    // Register a one-off route that returns a known string, then verify
-    // the body actually arrives — proving the onSend hook returns payload.
-    app.get('/__hooktest/string', async () => 'PAYLOAD_INTACT_42');
+    // Route registered in buildApp() — verifies the onSend hook returns
+    // the payload, otherwise the body would be empty.
     const res = await app.inject({ method: 'GET', url: '/__hooktest/string' });
     expect(res.statusCode).toBe(200);
     expect(res.body).toBe('PAYLOAD_INTACT_42');
   });
 
   it('returns the payload unchanged (JSON body preserved)', async () => {
-    app.get('/__hooktest/json', async () => ({ ok: true, value: 1337 }));
     const res = await app.inject({ method: 'GET', url: '/__hooktest/json' });
     expect(res.statusCode).toBe(200);
     const body = res.json();
@@ -129,10 +139,6 @@ describe('onSend hook — async contract', () => {
   });
 
   it('returns the payload unchanged (HTML body preserved)', async () => {
-    app.get('/__hooktest/html', async (_req, reply) => {
-      reply.type('text/html');
-      return '<html><body>HELLO_HTML_99</body></html>';
-    });
     const res = await app.inject({ method: 'GET', url: '/__hooktest/html' });
     expect(res.statusCode).toBe(200);
     expect(res.body).toContain('HELLO_HTML_99');
@@ -143,7 +149,6 @@ describe('onSend hook — async contract', () => {
   it('does not block the event loop (sync hook with reply.header would hang)', async () => {
     // If the hook were sync and called reply.header, this request would
     // either time out or return a 0-byte body. We expect a fast 200.
-    app.get('/__hooktest/fast', async () => 'FAST_RESPONSE_OK');
     const start = Date.now();
     const res = await app.inject({ method: 'GET', url: '/__hooktest/fast' });
     const elapsed = Date.now() - start;
