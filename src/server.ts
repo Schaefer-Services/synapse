@@ -1108,10 +1108,19 @@ app.get('/sitemap.xml', { compress: false }, async (_req, reply) => {
     `  <url><loc>${base}/help</loc><changefreq>weekly</changefreq><priority>0.8</priority></url>`,
     `  <url><loc>${base}/endpoints</loc><changefreq>weekly</changefreq><priority>0.7</priority></url>`,
   ];
+  // hreflang-Alternates für alle verfügbaren Übersetzungen
+  const { hasTranslation, SUPPORTED_LANGS } = await import('./lib/docs-loader.js');
+  const buildAlternates = (category: string, slug: string) => {
+    return SUPPORTED_LANGS
+      .filter(l => hasTranslation(category, slug, l))
+      .map(l => `    <xhtml:link rel="alternate" hreflang="${l}" href="${base}/docs/${category}/${slug}?lang=${l}"/>`)
+      .join('\n');
+  };
   for (const cat of getAllCategories()) {
     urls.push(`  <url><loc>${base}/docs/${cat.slug}</loc><changefreq>weekly</changefreq><priority>0.8</priority></url>`);
     for (const article of getAllArticles().filter(a => a.category === cat.slug)) {
-      urls.push(`  <url><loc>${base}/docs/${cat.slug}/${article.slug}</loc><changefreq>weekly</changefreq><priority>0.7</priority></url>`);
+      const alternates = buildAlternates(cat.slug, article.slug);
+      urls.push(`  <url>\n    <loc>${base}/docs/${cat.slug}/${article.slug}</loc>\n    <changefreq>weekly</changefreq>\n    <priority>0.7</priority>\n${alternates}\n  </url>`);
     }
   }
   // CRITICAL: Disable compression — production nginx gzip filter returns
@@ -1119,7 +1128,7 @@ app.get('/sitemap.xml', { compress: false }, async (_req, reply) => {
   // the raw XML untouched.
   reply.header('Cache-Control', 'no-cache, no-transform');
   reply.type('application/xml; charset=utf-8').send(
-    `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>\n`,
+    `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${urls.join('\n')}\n</urlset>\n`,
   );
 });
 
