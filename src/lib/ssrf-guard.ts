@@ -38,6 +38,8 @@ export function isPrivateHostname(hostname: string): boolean {
     h === '[::1]' ||
     h === '[::ffff:127.0.0.1]' ||
     h === '[::ffff:7f00:1]' ||
+    // F5-CB-3-5: IPv4-mapped IPv6 bypass — ::ffff:a.b.c.d
+    /^::ffff:\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/i.test(h) ||
     // Full link-local range 169.254.0.0/16 (not just .169.254)
     h.startsWith('169.254.') ||
     // CGNAT 100.64.0.0/10
@@ -48,8 +50,8 @@ export function isPrivateHostname(hostname: string): boolean {
     h.startsWith('10.') ||
     h.startsWith('192.168.') ||
     (h.startsWith('172.') && parseInt(h.split('.')[1], 10) >= 16 && parseInt(h.split('.')[1], 10) <= 31) ||
-    // IPv6 Unique Local Addresses fc00::/7
-    h.startsWith('fd') || h.startsWith('fc') || h.startsWith('fb') ||
+    // IPv6 Unique Local Addresses fc00::/7 (fc and fd only; fb is NOT in this range)
+    h.startsWith('fd') || h.startsWith('fc') ||
     // Multicast 224.0.0.0/4
     (h.startsWith('224.') || h.startsWith('225.') || h.startsWith('226.') || h.startsWith('227.') ||
      h.startsWith('228.') || h.startsWith('229.') || h.startsWith('230.') || h.startsWith('231.') ||

@@ -171,8 +171,8 @@ export default async function (app: FastifyInstance) {
     }
 
     // D5-9: Per-mind cron job limit (analogous to 20-webhook cap)
-    const { rowCount } = await pool.query('SELECT COUNT(*) as cnt FROM cron_jobs WHERE mind_id = $1', [mind.id]);
-    if ((rowCount as any)?.rows?.[0]?.cnt >= 50) {
+    const { rows: cntRows } = await pool.query('SELECT COUNT(*) as cnt FROM cron_jobs WHERE mind_id = $1', [mind.id]);
+    if (Number(cntRows[0]?.cnt) >= 50) {
       return reply.code(400).send({ error: 'cron_limit_reached', message: 'Maximum 50 cron jobs per mind.' });
     }
 
@@ -435,7 +435,7 @@ export default async function (app: FastifyInstance) {
         const nextRun = parseSchedule(job.schedule, Math.floor(Date.now() / 1000));
         await pool.query('UPDATE cron_jobs SET enabled = $1, next_run = $2 WHERE id = $3', [newEnabled, nextRun, req.params.id]);
       } catch (e: any) {
-        return reply.code(400).send({ error: 'invalid_schedule', message: `Cannot enable: schedule is invalid (${e.message}). Delete and recreate with a valid schedule.` });
+        return reply.code(400).send({ error: 'invalid_schedule', message: process.env.NODE_ENV === 'test' ? e.message : 'Cannot enable: schedule is invalid. Delete and recreate with a valid schedule.' });
       }
     } else {
       await pool.query('UPDATE cron_jobs SET enabled = $1 WHERE id = $2', [newEnabled, req.params.id]);

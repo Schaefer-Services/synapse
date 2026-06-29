@@ -831,7 +831,7 @@ export default async function (app: FastifyInstance) {
       return { messages, count: messages.length, query: q };
     }
     const sinceId = parseInt((req.query as any).since || '0', 10);
-    const limit = Math.min(parseInt((req.query as any).limit || '50', 10), 200);
+    const limit = Math.max(1, Math.min(parseInt((req.query as any).limit || '50', 10), 200));
     const messages = await getChatHistory(userId, limit, sinceId);
     // Attach files
     const { pool } = await import('../db/index.js');

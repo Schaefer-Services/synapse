@@ -37,7 +37,8 @@ function isInternalIp(ip: string): boolean {
   if (!ip || ip === 'unknown') return false; // A3-9: unknown IP → apply rate limits (was: return true = bypass)
   if (ip.startsWith('10.')) return true;
   if (ip.startsWith('127.')) return true;
-  if (ip.startsWith('::1')) return true;
+  if (ip === '::1' || ip === '[::1]') return true; // F5-CB-1-5: exact match, not startsWith
+  // IPv6 ULA fc00::/7 — fc and fd only (fb is NOT in fc00::/7; would false-positive fbcdn.net)
   if (ip.startsWith('fc') || ip.startsWith('fd')) return true;
   // Docker bridge: 172.16.0.0 – 172.31.255.255
   if (ip.startsWith('172.')) {
@@ -230,6 +231,12 @@ export async function requireMindOrUser(
   if (cookie) {
     const payload = verifyToken(cookie);
     if (payload) {
+      // F5-CB-1-2: Check if user account is disabled (matches Bearer-JWT path at step 4)
+      const disabled = await isUserDisabled(payload.userId);
+      if (disabled) {
+        reply.code(403).send({ error: 'account_disabled' });
+        return null;
+      }
       (req as any).userId = payload.userId;
       return { type: 'user', userId: payload.userId };
     }
