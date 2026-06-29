@@ -45,7 +45,7 @@ export default async function visualizationRoutes(app: FastifyInstance) {
   app.get('/memory/graph', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
-    const mind = (req as any).mind;
+    const mind = req.mind!;
 
     const parsed = GraphSchema.safeParse(req.query);
     if (!parsed.success) {
@@ -184,7 +184,7 @@ export default async function visualizationRoutes(app: FastifyInstance) {
   app.get('/memory/tags', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
-    const mind = (req as any).mind;
+    const mind = req.mind!;
 
     // E2-9: SQL-side tag frequency count using jsonb_array_elements_text() instead of
     // loading up to 100K full memory rows into JS.
@@ -218,7 +218,7 @@ export default async function visualizationRoutes(app: FastifyInstance) {
   app.get('/memory/timeline', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
-    const mind = (req as any).mind;
+    const mind = req.mind!;
 
     const period = (req.query as any).period || 'day';
     let pgFormat: string;

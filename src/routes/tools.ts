@@ -151,7 +151,7 @@ export default async function (app: FastifyInstance) {
   app.post('/cron', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
-    const mind = (req as any).mind;
+    const mind = req.mind!;
 
     const parsed = CronSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -211,7 +211,7 @@ export default async function (app: FastifyInstance) {
   app.get('/cron', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
-    const mind = (req as any).mind;
+    const mind = req.mind!;
 
     const { rows: jobs } = await pool.query('SELECT * FROM cron_jobs WHERE mind_id = $1 ORDER BY next_run ASC LIMIT 500', [mind.id]);
     const now = Math.floor(Date.now() / 1000);
@@ -231,7 +231,7 @@ export default async function (app: FastifyInstance) {
   app.delete<{ Params: { id: string } }>('/cron/:id', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
-    const mind = (req as any).mind;
+    const mind = req.mind!;
 
     const result = await pool.query('DELETE FROM cron_jobs WHERE id = $1 AND mind_id = $2', [req.params.id, mind.id]);
     if (result.rowCount === 0) return reply.code(404).send({ error: 'not_found' });
@@ -242,7 +242,7 @@ export default async function (app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/cron/:id/toggle', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
-    const mind = (req as any).mind;
+    const mind = req.mind!;
 
     const { rows } = await pool.query('SELECT enabled, schedule FROM cron_jobs WHERE id = $1 AND mind_id = $2', [req.params.id, mind.id]);
     const job = rows[0] as any;
@@ -271,7 +271,7 @@ export default async function (app: FastifyInstance) {
   app.post('/var', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
-    const mind = (req as any).mind;
+    const mind = req.mind!;
 
     const parsed = VarSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -290,7 +290,7 @@ export default async function (app: FastifyInstance) {
   app.get<{ Params: { key: string } }>('/var/:key', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
-    const mind = (req as any).mind;
+    const mind = req.mind!;
 
     const { rows } = await pool.query('SELECT * FROM variables WHERE mind_id = $1 AND key = $2', [mind.id, req.params.key]);
     const row = rows[0] as any;
@@ -302,7 +302,7 @@ export default async function (app: FastifyInstance) {
   app.get('/var', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
-    const mind = (req as any).mind;
+    const mind = req.mind!;
 
     const { rows } = await pool.query('SELECT * FROM variables WHERE mind_id = $1 ORDER BY key LIMIT 500', [mind.id]);
     const vars: Record<string, string> = {};
@@ -314,7 +314,7 @@ export default async function (app: FastifyInstance) {
   app.delete<{ Params: { key: string } }>('/var/:key', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
-    const mind = (req as any).mind;
+    const mind = req.mind!;
 
     const result = await pool.query('DELETE FROM variables WHERE mind_id = $1 AND key = $2', [mind.id, req.params.key]);
     if (result.rowCount === 0) return reply.code(404).send({ error: 'not_found' });
@@ -333,7 +333,7 @@ export default async function (app: FastifyInstance) {
   app.get('/cron/create', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
-    const mind = (req as any).mind;
+    const mind = req.mind!;
 
     const query = req.query as any;
     if (!query?.name || !query?.schedule || !query?.endpoint) {
@@ -417,7 +417,7 @@ export default async function (app: FastifyInstance) {
   app.get<{ Params: { id: string } }>('/cron/:id/delete', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
-    const mind = (req as any).mind;
+    const mind = req.mind!;
 
     const result = await pool.query('DELETE FROM cron_jobs WHERE id = $1 AND mind_id = $2', [req.params.id, mind.id]);
     if (result.rowCount === 0) return reply.code(404).send({ error: 'not_found' });
@@ -428,7 +428,7 @@ export default async function (app: FastifyInstance) {
   app.get<{ Params: { id: string } }>('/cron/:id/toggle', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
-    const mind = (req as any).mind;
+    const mind = req.mind!;
 
     const { rows } = await pool.query('SELECT enabled, schedule FROM cron_jobs WHERE id = $1 AND mind_id = $2', [req.params.id, mind.id]);
     const job = rows[0] as any;
@@ -453,7 +453,7 @@ export default async function (app: FastifyInstance) {
   app.get('/var/set', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
-    const mind = (req as any).mind;
+    const mind = req.mind!;
 
     const query = req.query as any;
     if (!query?.var_key) {
@@ -484,7 +484,7 @@ export default async function (app: FastifyInstance) {
   app.get<{ Params: { key: string } }>('/var/:key/delete', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
-    const mind = (req as any).mind;
+    const mind = req.mind!;
 
     const result = await pool.query('DELETE FROM variables WHERE mind_id = $1 AND key = $2', [mind.id, req.params.key]);
     if (result.rowCount === 0) return reply.code(404).send({ error: 'not_found' });
@@ -649,7 +649,7 @@ export default async function (app: FastifyInstance) {
   app.get('/mind/tasks', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
-    const mind = (req as any).mind;
+    const mind = req.mind!;
     const query = req.query as any;
     const status = query?.status; // optional filter
     let sql = 'SELECT * FROM agent_tasks WHERE mind_id = $1';
@@ -666,7 +666,7 @@ export default async function (app: FastifyInstance) {
   app.get('/mind/task', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
-    const mind = (req as any).mind;
+    const mind = req.mind!;
     const query = req.query as any;
     if (!query?.title) return reply.code(400).send({ error: 'missing_title', message: 'Use ?title=task+title (required). Optional: &description=...&priority=normal&due_at=epoch' });
 
@@ -682,7 +682,7 @@ export default async function (app: FastifyInstance) {
   app.post('/mind/task', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
-    const mind = (req as any).mind;
+    const mind = req.mind!;
     const body = req.body as any;
     if (!body?.title) return reply.code(400).send({ error: 'missing_title' });
     const id = randomUUID();
@@ -698,7 +698,7 @@ export default async function (app: FastifyInstance) {
   app.put<{ Params: { id: string } }>('/mind/task/:id', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
-    const mind = (req as any).mind;
+    const mind = req.mind!;
     const body = req.body as any || {};
     const now = Math.floor(Date.now() / 1000);
 
@@ -740,7 +740,7 @@ export default async function (app: FastifyInstance) {
   app.get<{ Params: { id: string } }>('/mind/task/:id/complete', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
-    const mind = (req as any).mind;
+    const mind = req.mind!;
     const now = Math.floor(Date.now() / 1000);
     const result = await pool.query('UPDATE agent_tasks SET status = $1, updated_at = $2, completed_at = $3 WHERE id = $4 AND mind_id = $5',
       ['done', now, now, req.params.id, mind.id]);
@@ -752,7 +752,7 @@ export default async function (app: FastifyInstance) {
   app.get<{ Params: { id: string } }>('/mind/task/:id/delete', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
-    const mind = (req as any).mind;
+    const mind = req.mind!;
     const result = await pool.query('DELETE FROM agent_tasks WHERE id = $1 AND mind_id = $2', [req.params.id, mind.id]);
     if (result.rowCount === 0) return reply.code(404).send({ error: 'not_found' });
     return { status: 'deleted', id: req.params.id };

@@ -253,7 +253,7 @@ export default async function webhookRoutes(app: FastifyInstance) {
   app.post('/webhooks', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
-    const mind = (req as any).mind;
+    const mind = req.mind!;
 
     const parsed = CreateWebhookSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -302,7 +302,7 @@ export default async function webhookRoutes(app: FastifyInstance) {
   app.get('/webhooks', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
-    const mind = (req as any).mind;
+    const mind = req.mind!;
 
     const { rows: hooks } = await pool.query(
       'SELECT id, url, events, enabled, last_call, last_status, last_error, call_count, fail_count, created_at FROM webhooks WHERE mind_id = $1 ORDER BY created_at DESC',
@@ -322,7 +322,7 @@ export default async function webhookRoutes(app: FastifyInstance) {
   app.get<{ Params: { id: string } }>('/webhooks/:id', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
-    const mind = (req as any).mind;
+    const mind = req.mind!;
 
     const { rows } = await pool.query(
       'SELECT id, mind_id, url, events, enabled, created_at, updated_at FROM webhooks WHERE id = $1 AND mind_id = $2',
@@ -339,7 +339,7 @@ export default async function webhookRoutes(app: FastifyInstance) {
   app.put<{ Params: { id: string } }>('/webhooks/:id', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
-    const mind = (req as any).mind;
+    const mind = req.mind!;
 
     const parsed = UpdateWebhookSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -381,7 +381,7 @@ export default async function webhookRoutes(app: FastifyInstance) {
   app.delete<{ Params: { id: string } }>('/webhooks/:id', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
-    const mind = (req as any).mind;
+    const mind = req.mind!;
 
     const result = await pool.query('DELETE FROM webhooks WHERE id = $1 AND mind_id = $2', [req.params.id, mind.id]);
     if (result.rowCount === 0) return reply.code(404).send({ error: 'not_found' });
@@ -392,7 +392,7 @@ export default async function webhookRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/webhooks/:id/test', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
-    const mind = (req as any).mind;
+    const mind = req.mind!;
 
     const { rows } = await pool.query('SELECT * FROM webhooks WHERE id = $1 AND mind_id = $2', [req.params.id, mind.id]);
     const hook = rows[0] as any;

@@ -40,7 +40,7 @@ export default async function sharingRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/minds/:id/share', async (req, reply) => {
     const ok = await requireUser(req, reply);
     if (!ok) return;
-    const userId = (req as any).userId;
+    const userId = req.userId!;
 
     const body = (req.body || {}) as { user_email?: string; acl?: 'read' | 'write' | 'admin' };
     const parsed = ShareSchema.safeParse({
@@ -121,7 +121,7 @@ export default async function sharingRoutes(app: FastifyInstance) {
   app.get<{ Params: { id: string } }>('/minds/:id/shares', async (req, reply) => {
     const ok = await requireUser(req, reply);
     if (!ok) return;
-    const userId = (req as any).userId;
+    const userId = req.userId!;
 
     const { rows: mindRows } = await pool.query('SELECT id, user_id, name FROM minds WHERE id = $1', [req.params.id]);
     const mind = mindRows[0] as any;
@@ -174,7 +174,7 @@ export default async function sharingRoutes(app: FastifyInstance) {
   app.put<{ Params: { id: string; shareId: string } }>('/minds/:id/shares/:shareId', async (req, reply) => {
     const ok = await requireUser(req, reply);
     if (!ok) return;
-    const userId = (req as any).userId;
+    const userId = req.userId!;
 
     const parsed = UpdateShareSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -209,7 +209,7 @@ export default async function sharingRoutes(app: FastifyInstance) {
   app.delete<{ Params: { id: string; shareId: string } }>('/minds/:id/shares/:shareId', async (req, reply) => {
     const ok = await requireUser(req, reply);
     if (!ok) return;
-    const userId = (req as any).userId;
+    const userId = req.userId!;
 
     const { rows: mindRows } = await pool.query('SELECT id, user_id FROM minds WHERE id = $1', [req.params.id]);
     const mind = mindRows[0] as any;
@@ -239,7 +239,7 @@ export default async function sharingRoutes(app: FastifyInstance) {
   app.get('/minds/shared', async (req, reply) => {
     const ok = await requireUser(req, reply);
     if (!ok) return;
-    const userId = (req as any).userId;
+    const userId = req.userId!;
 
     const { rows: shared } = await pool.query(
       `SELECT m.id, m.name, m.description, m.created_at,

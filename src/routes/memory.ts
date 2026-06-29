@@ -145,7 +145,7 @@ export default async function (app: FastifyInstance) {
   app.get('/memory', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
-    const mind = (req as any).mind;
+    const mind = req.mind!;
 
     const query = req.query as any;
     const memories = await listMemories(mind.id, {
@@ -166,7 +166,7 @@ export default async function (app: FastifyInstance) {
   app.get('/memory/recall', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
-    const mind = (req as any).mind;
+    const mind = req.mind!;
     const prompt = await recallAsPrompt(mind.id, mind.name);
     reply.type('text/plain').send(prompt);
   });
@@ -175,7 +175,7 @@ export default async function (app: FastifyInstance) {
   app.get('/memory/search', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
-    const mind = (req as any).mind;
+    const mind = req.mind!;
 
     const q = (req.query as any).q;
     if (!q) return reply.code(400).send({ error: 'missing_query', message: 'Use ?q=your+search+term' });
@@ -194,7 +194,7 @@ export default async function (app: FastifyInstance) {
   app.get('/memory/stats', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
-    const mind = (req as any).mind;
+    const mind = req.mind!;
     const stats = await getStats(mind.id);
     return { ...stats, _meta: META_HINT };
   });
@@ -203,7 +203,7 @@ export default async function (app: FastifyInstance) {
   app.get<{ Params: { id: string } }>('/memory/:id/related', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
-    const mind = (req as any).mind;
+    const mind = req.mind!;
     const related = await getRelatedMemories(mind.id, req.params.id, 20);
     return {
       memories: related,
@@ -222,7 +222,7 @@ export default async function (app: FastifyInstance) {
   app.get('/memory/unverified', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
-    const mind = (req as any).mind;
+    const mind = req.mind!;
     const query = req.query as any;
     const limit = parseInt(query?.limit) || 100;
     const memories = await getUnverifiedMemories(mind.id, limit);
@@ -241,7 +241,7 @@ export default async function (app: FastifyInstance) {
   app.get('/memory/contradictions', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
-    const mind = (req as any).mind;
+    const mind = req.mind!;
     const query = req.query as any;
     const within = parseInt(query?.within) || 86400; // default 24h
     const contradictions = await getContradictions(mind.id, within);
@@ -296,7 +296,7 @@ export default async function (app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/memory/:id/verify', async (req, reply) => {
     const ok = await requireUser(req, reply);
     if (!ok) return;
-    const userId = (req as any).userId;
+    const userId = req.userId!;
     const memoryId = req.params.id;
 
     // Find the memory across all of this user's minds.
@@ -328,7 +328,7 @@ export default async function (app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/memory/:id/unverify', async (req, reply) => {
     const ok = await requireUser(req, reply);
     if (!ok) return;
-    const userId = (req as any).userId;
+    const userId = req.userId!;
     const memoryId = req.params.id;
 
     const { rows: memRows } = await pool.query(
@@ -360,7 +360,7 @@ export default async function (app: FastifyInstance) {
   app.post('/memory', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
-    const mind = (req as any).mind;
+    const mind = req.mind!;
 
     const parsed = StoreSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -432,7 +432,7 @@ export default async function (app: FastifyInstance) {
   app.post('/memory/sync', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
-    const mind = (req as any).mind;
+    const mind = req.mind!;
 
     const parsed = SyncSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -456,7 +456,7 @@ export default async function (app: FastifyInstance) {
   app.put<{ Params: { id: string } }>('/memory/:id', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
-    const mind = (req as any).mind;
+    const mind = req.mind!;
 
     const parsed = UpdateSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -491,7 +491,7 @@ export default async function (app: FastifyInstance) {
   app.delete<{ Params: { id: string } }>('/memory/:id', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
-    const mind = (req as any).mind;
+    const mind = req.mind!;
 
     const deleted = await deleteMemory(mind.id, req.params.id);
     if (!deleted) return reply.code(404).send({ error: 'not_found' });
@@ -522,7 +522,7 @@ export default async function (app: FastifyInstance) {
   app.get('/memory/store', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
-    const mind = (req as any).mind;
+    const mind = req.mind!;
 
     const query = req.query as any;
 
@@ -578,7 +578,7 @@ export default async function (app: FastifyInstance) {
   app.get<{ Params: { id: string } }>('/memory/:id/update', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
-    const mind = (req as any).mind;
+    const mind = req.mind!;
 
     const query = req.query as any;
     const data: any = {};
@@ -617,7 +617,7 @@ export default async function (app: FastifyInstance) {
   app.get<{ Params: { id: string } }>('/memory/:id/delete', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
-    const mind = (req as any).mind;
+    const mind = req.mind!;
 
     const deleted = await deleteMemory(mind.id, req.params.id);
     if (!deleted) return reply.code(404).send({ error: 'not_found' });
@@ -641,7 +641,7 @@ export default async function (app: FastifyInstance) {
   app.get('/memory/bulk-delete', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
-    const mind = (req as any).mind;
+    const mind = req.mind!;
     const query = req.query as any;
 
     if (!query?.tag && !query?.category && !query?.older_than) {
@@ -692,7 +692,7 @@ export default async function (app: FastifyInstance) {
   app.get('/memory/by-tag', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
-    const mind = (req as any).mind;
+    const mind = req.mind!;
     const query = req.query as any;
     if (!query?.tag) return reply.code(400).send({ error: 'missing_tag', message: 'Use ?tag=tagname' });
     const memories = await listMemories(mind.id, { tag: query.tag, limit: Math.min(Math.max(parseInt(query.limit) || 500, 1), 10000) });
@@ -704,7 +704,7 @@ export default async function (app: FastifyInstance) {
   app.get('/memory/diff', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
-    const mind = (req as any).mind;
+    const mind = req.mind!;
     const query = req.query as any;
     const since = parseInt(query?.since || '0');
 

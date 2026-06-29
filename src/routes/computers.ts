@@ -17,8 +17,9 @@
  *   GET    /computers/me/poll                — long-poll for commands (?wait=60)
  *   POST   /computers/me/commands/:cid/result — post result for a command
  */
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { requireMindOrUser } from '../lib/auth.js';
+import { z } from 'zod';
 import {
   pool,
   createInstallCode,
@@ -37,7 +38,7 @@ import {
 } from '../db/index.js';
 
 // Helper: extract computer token from request
-function getComputerToken(req: any): string | null {
+function getComputerToken(req: FastifyRequest): string | null {
   // Try Authorization: Bearer ...
   const auth = req.headers.authorization || '';
   const m = auth.match(/^Bearer\s+(.+)$/i);
@@ -46,12 +47,20 @@ function getComputerToken(req: any): string | null {
   const xHeader = req.headers['x-computer-token'];
   if (xHeader) return String(xHeader);
   // Try ?computer_token= query param
-  const q = req.query as any;
+  const q = req.query as Record<string, string | undefined>;
   if (q?.computer_token) return String(q.computer_token);
   return null;
 }
 
 const COMMAND_TIMEOUT_MS = 30_000; // wait max 30s for command result
+
+// Zod schema for command creation
+const CommandSchema = z.object({
+  type: z.string().refine(t => VALID_COMMAND_TYPES.has(t), { message: 'Invalid command type' }),
+  payload: z.record(z.unknown()).optional().default({}),
+});
+
+const COMMAND_LIST_MAX = 200; // cap on command list queries
 
 // Rate limiter for computer registration (per IP, prevents brute-force on install codes)
 const computerRegRateLimit = new Map<string, { count: number; resetAt: number }>();
@@ -223,18 +232,13 @@ export default async function computerRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/computers/:id/commands', async (req, reply) => {
     const auth = await requireMindOrUser(req, reply);
     if (!auth) return;
-    const body = req.body as any;
-    if (!body?.type) {
-      return reply.code(400).send({ error: 'missing_type', message: 'Command type is required' });
-    }
-    if (!VALID_COMMAND_TYPES.has(body.type)) {
-      return reply.code(400).send({
-        error: 'invalid_type',
-        message: `Type must be one of: ${Array.from(VALID_COMMAND_TYPES).join(', ')}`,
-      });
+
+    const parsed = CommandSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'invalid_body', details: parsed.error.flatten() });
     }
     try {
-      const cmd = await createCommand(auth.userId, req.params.id, body.type, body.payload || {});
+      const cmd = await createCommand(auth.userId, req.params.id, parsed.data.type, parsed.data.payload);
       return cmd;
     } catch (e: any) {
       // D5-5: Sanitize e.message in production to avoid leaking DB internals
