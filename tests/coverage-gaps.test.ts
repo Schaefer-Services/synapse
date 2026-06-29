@@ -797,7 +797,11 @@ describe('Cron jobs CRUD', () => {
       },
     });
     expect(res.statusCode).toBe(400);
-    expect(res.json().error).toContain('Header "Authorization" is not allowed');
+    // 2026-06-29: Test erwartet 'error' = 'invalid_header' (ursprünglich
+    // erwartet Test den vollen Satz, aber src/routes/tools.ts:169 gibt
+    // error='invalid_header' + message='Header "X" is not allowed...' zurück).
+    expect(res.json().error).toBe('invalid_header');
+    expect(res.json().message).toContain('Header "Authorization" is not allowed');
   });
 
   it('lists cron jobs', async () => {

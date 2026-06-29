@@ -17,7 +17,7 @@ const STATIC_ASSETS = [
   '/privacy', '/support', '/docs',
   '/static/logo.svg', '/static/favicon.svg',
   '/static/apple-touch-icon.svg', '/static/manifest.json'
-]);
+];
 
 // Install: pre-cache app shell
 self.addEventListener('install', (event) => {
