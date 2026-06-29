@@ -17,7 +17,7 @@ const RegisterSchema = z.object({
 
 const LoginSchema = z.object({
   email: z.string().email(),
-  password: z.string().max(100), // F5-CB-1-14: prevent bcrypt DoS with multi-MB passwords
+  password: z.string().min(1).max(100), // F5-CB-1-14: prevent bcrypt DoS; F5-Iter3: .min(1) reject empty
 });
 
 const CreateMindSchema = z.object({

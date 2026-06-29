@@ -10589,8 +10589,8 @@ export function buildLangSelector(currentLang: string): string {
     <script>
       // setLang: save language in BOTH cookie + localStorage, then reload
       function setLang(code) {
-        // Cookie (for server-side detectLang)
-        document.cookie = 'synapse_lang=' + code + ';path=/;max-age=2592000;SameSite=Lax';
+        // Cookie (for server-side detectLang) — include Secure when served over HTTPS
+        document.cookie = 'synapse_lang=' + code + ';path=/;max-age=2592000;SameSite=Lax' + (location.protocol === 'https:' ? ';Secure' : '');
         // localStorage (for client-side persistence across page navigations)
         try { localStorage.setItem('synapse_lang', code); } catch(e) {}
         // Reload page with ?lang= to ensure server picks it up immediately

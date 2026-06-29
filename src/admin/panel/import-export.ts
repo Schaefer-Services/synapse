@@ -35,6 +35,51 @@ import {
 } from './shared.js';
 
 // ---------------------------------------------------------------------------
+// Column name sanitizer for dynamic SQL (F5-Iter3: prevent SQL injection)
+// ---------------------------------------------------------------------------
+
+/** Regex: only lowercase alphanumeric + underscore, must start with letter/underscore */
+const COL_NAME_RE = /^[a-z_][a-z0-9_]*$/;
+
+/** Per-table column whitelist cache (populated from information_schema) */
+const colWhitelistCache = new Map<string, string[]>();
+
+/**
+ * Validate and filter column names against a regex AND the actual DB schema.
+ * Returns only those column names that exist in the target table.
+ * Throws if ANY key fails the regex (even if it would be filtered out by schema check).
+ */
+async function sanitizeImportCols(rawCols: string[], tableName: string): Promise<string[]> {
+  // Step 1: Regex validation — reject anything that looks like SQL injection
+  for (const c of rawCols) {
+    if (!COL_NAME_RE.test(c)) {
+      throw new Error(`Invalid column name: "${c}" — only lowercase a-z, 0-9, underscore allowed, must start with letter/underscore`);
+    }
+  }
+
+  // Step 2: Schema whitelist — only allow columns that actually exist in the table
+  let whitelist = colWhitelistCache.get(tableName);
+  if (!whitelist) {
+    const { rows } = await pool.query(
+      `SELECT column_name FROM information_schema.columns WHERE table_name = $1`,
+      [tableName]
+    );
+    whitelist = rows.map((r: any) => r.column_name as string);
+    colWhitelistCache.set(tableName, whitelist);
+  }
+
+  // Step 3: Intersect — only keep columns present in both sets
+  const safe = rawCols.filter(c => whitelist!.includes(c));
+  if (safe.length === 0 && rawCols.length > 0) {
+    throw new Error(`None of the provided columns exist in table "${tableName}"`);
+  }
+  return safe;
+}
+
+/** Max items per entity type in a single import (F5-Iter3: prevent event-loop blocking) */
+const MAX_IMPORT_ITEMS_PER_ENTITY = 5000;
+
+// ---------------------------------------------------------------------------
 // Entity type definitions
 // ---------------------------------------------------------------------------
 
@@ -317,6 +362,12 @@ async function executeImport(
       continue;
     }
 
+    // F5-Iter3: Cap items per entity to prevent event-loop blocking
+    if (items.length > MAX_IMPORT_ITEMS_PER_ENTITY) {
+      results.errors.push({ entity: entityType, error: `Too many items: ${items.length} exceeds limit of ${MAX_IMPORT_ITEMS_PER_ENTITY}` });
+      continue;
+    }
+
     for (const item of items) {
       try {
         if (dryRun) {
@@ -446,7 +497,7 @@ async function executeImport(
               }
               results.skipped++; // overwrite not fully supported for tasks
             } else {
-              const cols = Object.keys(item).filter(k => item[k] !== undefined);
+              const cols = await sanitizeImportCols(Object.keys(item).filter(k => item[k] !== undefined), 'agent_tasks');
               const vals = cols.map(k => item[k]);
               const placeholders = cols.map((_, i) => `$${i + 1}`).join(',');
               await pool.query(
@@ -476,7 +527,7 @@ async function executeImport(
               );
               results.created++;
             } else {
-              const cols = Object.keys(item).filter(k => item[k] !== undefined);
+              const cols = await sanitizeImportCols(Object.keys(item).filter(k => item[k] !== undefined), 'agent_scripts');
               const vals = cols.map(k => item[k]);
               const placeholders = cols.map((_, i) => `$${i + 1}`).join(',');
               await pool.query(
@@ -505,7 +556,7 @@ async function executeImport(
               );
               results.created++;
             } else {
-              const cols = Object.keys(item).filter(k => item[k] !== undefined);
+              const cols = await sanitizeImportCols(Object.keys(item).filter(k => item[k] !== undefined), 'computers');
               const vals = cols.map(k => item[k]);
               const placeholders = cols.map((_, i) => `$${i + 1}`).join(',');
               await pool.query(
@@ -529,7 +580,7 @@ async function executeImport(
               }
               results.skipped++;
             } else {
-              const cols = Object.keys(item).filter(k => item[k] !== undefined);
+              const cols = await sanitizeImportCols(Object.keys(item).filter(k => item[k] !== undefined), 'cron_jobs');
               const vals = cols.map(k => item[k]);
               const placeholders = cols.map((_, i) => `$${i + 1}`).join(',');
               await pool.query(
@@ -553,7 +604,7 @@ async function executeImport(
               }
               results.skipped++;
             } else {
-              const cols = Object.keys(item).filter(k => item[k] !== undefined);
+              const cols = await sanitizeImportCols(Object.keys(item).filter(k => item[k] !== undefined), 'webhooks');
               const vals = cols.map(k => item[k]);
               const placeholders = cols.map((_, i) => `$${i + 1}`).join(',');
               await pool.query(
@@ -577,7 +628,7 @@ async function executeImport(
               }
               results.skipped++;
             } else {
-              const cols = Object.keys(item).filter(k => item[k] !== undefined);
+              const cols = await sanitizeImportCols(Object.keys(item).filter(k => item[k] !== undefined), 'variables');
               const vals = cols.map(k => item[k]);
               const placeholders = cols.map((_, i) => `$${i + 1}`).join(',');
               await pool.query(
@@ -597,7 +648,7 @@ async function executeImport(
             if (existing.length > 0) {
               results.skipped++;
             } else {
-              const cols = Object.keys(item).filter(k => item[k] !== undefined);
+              const cols = await sanitizeImportCols(Object.keys(item).filter(k => item[k] !== undefined), 'audit_log');
               const vals = cols.map(k => item[k]);
               const placeholders = cols.map((_, i) => `$${i + 1}`).join(',');
               await pool.query(

@@ -6,6 +6,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed — Cycle F (5th rotation) — Iteration 3 (Tests & Edge-Cases, 2026-06-29)
+
+**10 parallel subagents (3 returned results due to rate limits) — 1 CRITICAL + 1 HIGH + 2 MEDIUM + 1 LOW fixes across 3 files**
+
+#### CRITICAL
+
+- **Fixed** SQL injection in admin import — PHANTOM FIX (F5-CB-4-1) — The CHANGELOG claimed F5-CB-3-1 added `sanitizeImportCols()` but the function was NEVER implemented in code. All 7 entity types (agent_tasks, agent_scripts, computers, cron_jobs, webhooks, variables, audit_log) still used `Object.keys(item)` directly as SQL column names. A crafted import JSON with a key like `"id; DROP TABLE users; --"` could inject arbitrary SQL. Now implemented `sanitizeImportCols()` with two-layer validation: (1) regex `/^[a-z_][a-z0-9_]*$/` rejects any non-standard characters, (2) `information_schema.columns` whitelist ensures only real table columns are accepted. Cache per table for performance. (1 file: admin/panel/import-export.ts)
+
+#### HIGH
+
+- **Added** MAX_IMPORT_ITEMS_PER_ENTITY = 5000 cap (F5-CB-4-3) — Admin import processed unlimited items sequentially, potentially blocking the event loop for minutes with 10,000+ items. Now rejects imports exceeding 5,000 items per entity type with a clear error message. (1 file: admin/panel/import-export.ts)
+
+#### MEDIUM
+
+- **Fixed** LoginSchema missing `.min(1)` for password (F5-UJ-3-2) — Empty string `""` passed `z.string().max(100)` validation and reached `verifyUser()` + bcrypt. Now rejected at schema level with 400. (1 file: routes/user.ts)
+- **Fixed** `synapse_lang` cookie missing `Secure` flag in client-side JS (F5-UJ-3-7) — Server-side `setLangCookie()` correctly sets `secure: true` in production, but the client-side `setLang()` function in the language selector did not. Now adds `;Secure` when served over HTTPS via `location.protocol` check. (1 file: lib/i18n.ts)
+
+#### Erkannte neue Muster
+68. **CHANGELOG phantom fix — claiming a fix that was never implemented**: Commit 10fe7b0 updated CHANGELOG to describe `sanitizeImportCols()` but only modified CHANGELOG.md, not the actual source code. Root cause: the fix was planned but the implementation step was skipped, yet the CHANGELOG was written as if completed. Mitigation: always validate CHANGELOG claims against actual code diffs.
+69. **Empty string passes z.string().max(N)**: Zod's `.string()` allows empty strings by default. Always add `.min(1)` for non-optional string fields that should reject empty input.
+
+## [Unreleased]
+
 ### Fixed — Cycle F (5th rotation) — Iteration 2 (Tests & Edge-Cases, 2026-06-29)
 
 **Implementation of 7 deferred items from F5-Iter1 — 1 CRITICAL + 5 HIGH + 1 MEDIUM fixes across 8 files**
