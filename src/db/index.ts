@@ -658,46 +658,40 @@ export async function listMemories(mindId: string, opts?: {
 export async function searchMemories(mindId: string, query: string, limit: number = 50) {
   // BUGFIX 2026-06-29: Short query strings like "ft" or "ftp" returned 0
   // results because plainto_tsquery('simple', 'ft') only matches the exact
-  // token "ft" in the tsvector index. Tokens like "ftp", "ftplib", "Schäfer"
-  // (contains "ft" as substring) were NOT matched.
+  // token "ft" in the tsvector index. Tokens like "ftp", "ftplib" were NOT
+  // matched because FTS uses exact token matching, not prefix/substring.
   //
-  // Fix: Use a hybrid approach:
-  //   1. Build a prefix-aware tsquery: each whitespace-separated word gets
-  //      `:*` appended → "ft" becomes "ft:*" which matches "ftp", "ftplib", etc.
-  //   2. Also do an ILIKE substring search as fallback/boost for cases where
-  //      the token boundary doesn't align (e.g. "ft" inside "Schäfer").
-  //   3. Merge results, deduplicate, rank by relevance.
+  // Fix: Keep plainto_tsquery (safe against injection — no operator
+  // interpretation) for the FTS part, and add a SEPARATE ILIKE substring
+  // search that catches prefix/substring matches that FTS misses.
+  // This is safe because ILIKE doesn't interpret SQL/FTS operators.
   //
-  // The prefix tsquery is built safely by splitting on whitespace and
-  // sanitizing each token (strip non-alphanumeric, append :*).
+  // We do NOT use to_tsquery with ':*' prefix matching because to_tsquery
+  // interprets special characters (OR, AND, *, !, etc.) which would
+  // reintroduce the injection vulnerability fixed in the security tests.
 
   const trimmedQuery = query.trim();
   if (!trimmedQuery) return [];
 
-  // Build prefix tsquery: "ft docker" → "ft:* & docker:*"
-  const tokens = trimmedQuery.split(/\s+/).filter(t => t.length > 0);
-  const prefixTsQuery = tokens
-    .map(t => t.replace(/[^a-zA-Z0-9_\-]/g, '') + ':*')
-    .join(' & ');
-
-  // ILIKE pattern: "ft docker" → "%ft%docker%"
+  // ILIKE pattern: "ft docker" → "%ft%docker%" (whitespace = % wildcard)
+  // Special characters % _ \ are escaped so they're treated as literals.
   const ilikePattern = '%' + trimmedQuery.replace(/[%_\\]/g, '\\$&').replace(/\s+/g, '%') + '%';
 
   const { rows } = await pool.query(
     `SELECT id, mind_id, category, key, content, tags, priority, source, confidence, created_at, updated_at, expires_at, verified_at, verified_by,
             GREATEST(
-              ts_rank(search_vector, to_tsquery('simple', $4)),
-              CASE WHEN content ILIKE $3 THEN 0.01 ELSE 0 END
+              COALESCE(ts_rank(search_vector, plainto_tsquery('simple', $3)), 0),
+              CASE WHEN content ILIKE $2 THEN 0.01 ELSE 0 END
             ) AS rank
      FROM memories
      WHERE mind_id = $1
-       AND (search_vector @@ to_tsquery('simple', $4)
-            OR content ILIKE $3
-            OR key ILIKE $3
-            OR tags::text ILIKE $3)
+       AND (search_vector @@ plainto_tsquery('simple', $3)
+            OR content ILIKE $2
+            OR key ILIKE $2
+            OR tags::text ILIKE $2)
      ORDER BY rank DESC
-     LIMIT $2`,
-    [mindId, limit, ilikePattern, prefixTsQuery]
+     LIMIT $4`,
+    [mindId, ilikePattern, trimmedQuery, limit]
   );
   return rows.map(r => ({ ...r, tags: r.tags ?? [] }));
 }
@@ -1883,30 +1877,27 @@ export async function getMemoryById(memoryId: string): Promise<any | null> {
 
 /** Search memories globally across all minds (admin). */
 export async function searchMemoriesGlobal(query: string, limit: number = 50): Promise<any[]> {
-  // BUGFIX 2026-06-29: Same prefix + ILIKE fix as searchMemories() above.
+  // BUGFIX 2026-06-29: Same ILIKE fix as searchMemories() above.
+  // Keep plainto_tsquery (injection-safe), add ILIKE for substring matching.
   const trimmedQuery = query.trim();
   if (!trimmedQuery) return [];
 
-  const tokens = trimmedQuery.split(/\s+/).filter(t => t.length > 0);
-  const prefixTsQuery = tokens
-    .map(t => t.replace(/[^a-zA-Z0-9_\-]/g, '') + ':*')
-    .join(' & ');
   const ilikePattern = '%' + trimmedQuery.replace(/[%_\\]/g, '\\$&').replace(/\s+/g, '%') + '%';
 
   const { rows } = await pool.query(
     `SELECT id, mind_id, category, key, content, tags, priority, source, confidence, created_at, updated_at, expires_at, verified_at, verified_by,
             GREATEST(
-              ts_rank_cd(search_vector, to_tsquery('simple', $3)),
+              COALESCE(ts_rank_cd(search_vector, plainto_tsquery('simple', $3)), 0),
               CASE WHEN content ILIKE $2 THEN 0.01 ELSE 0 END
             ) AS rank
      FROM memories
-     WHERE search_vector @@ to_tsquery('simple', $3)
+     WHERE search_vector @@ plainto_tsquery('simple', $3)
             OR content ILIKE $2
             OR key ILIKE $2
             OR tags::text ILIKE $2
      ORDER BY rank DESC
      LIMIT $1`,
-    [limit, ilikePattern, prefixTsQuery]
+    [limit, ilikePattern, trimmedQuery]
   );
   return rows;
 }
