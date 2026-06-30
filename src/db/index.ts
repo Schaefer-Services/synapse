@@ -656,17 +656,48 @@ export async function listMemories(mindId: string, opts?: {
 }
 
 export async function searchMemories(mindId: string, query: string, limit: number = 50) {
-  // Use plainto_tsquery with 'simple' config for language-agnostic tokenization.
-  // 'english' config applies English stemming + stop-word removal, which breaks
-  // search for non-English content (e.g. German "Laufen" won't match "lauf",
-  // and German stop words are not removed). 'simple' only splits on whitespace/
-  // punctuation — works reasonably for all languages (Cycle A, A-15).
+  // BUGFIX 2026-06-29: Short query strings like "ft" or "ftp" returned 0
+  // results because plainto_tsquery('simple', 'ft') only matches the exact
+  // token "ft" in the tsvector index. Tokens like "ftp", "ftplib", "Schäfer"
+  // (contains "ft" as substring) were NOT matched.
+  //
+  // Fix: Use a hybrid approach:
+  //   1. Build a prefix-aware tsquery: each whitespace-separated word gets
+  //      `:*` appended → "ft" becomes "ft:*" which matches "ftp", "ftplib", etc.
+  //   2. Also do an ILIKE substring search as fallback/boost for cases where
+  //      the token boundary doesn't align (e.g. "ft" inside "Schäfer").
+  //   3. Merge results, deduplicate, rank by relevance.
+  //
+  // The prefix tsquery is built safely by splitting on whitespace and
+  // sanitizing each token (strip non-alphanumeric, append :*).
+
+  const trimmedQuery = query.trim();
+  if (!trimmedQuery) return [];
+
+  // Build prefix tsquery: "ft docker" → "ft:* & docker:*"
+  const tokens = trimmedQuery.split(/\s+/).filter(t => t.length > 0);
+  const prefixTsQuery = tokens
+    .map(t => t.replace(/[^a-zA-Z0-9_\-]/g, '') + ':*')
+    .join(' & ');
+
+  // ILIKE pattern: "ft docker" → "%ft%docker%"
+  const ilikePattern = '%' + trimmedQuery.replace(/[%_\\]/g, '\\$&').replace(/\s+/g, '%') + '%';
+
   const { rows } = await pool.query(
-    `SELECT id, mind_id, category, key, content, tags, priority, source, confidence, created_at, updated_at, expires_at, verified_at, verified_by FROM memories
-     WHERE mind_id = $1 AND search_vector @@ plainto_tsquery('simple', $2)
-     ORDER BY ts_rank(search_vector, plainto_tsquery('simple', $2)) DESC
-     LIMIT $3`,
-    [mindId, query, limit]
+    `SELECT id, mind_id, category, key, content, tags, priority, source, confidence, created_at, updated_at, expires_at, verified_at, verified_by,
+            GREATEST(
+              ts_rank(search_vector, to_tsquery('simple', $4)),
+              CASE WHEN content ILIKE $3 THEN 0.01 ELSE 0 END
+            ) AS rank
+     FROM memories
+     WHERE mind_id = $1
+       AND (search_vector @@ to_tsquery('simple', $4)
+            OR content ILIKE $3
+            OR key ILIKE $3
+            OR tags::text ILIKE $3)
+     ORDER BY rank DESC
+     LIMIT $2`,
+    [mindId, limit, ilikePattern, prefixTsQuery]
   );
   return rows.map(r => ({ ...r, tags: r.tags ?? [] }));
 }
@@ -1852,15 +1883,30 @@ export async function getMemoryById(memoryId: string): Promise<any | null> {
 
 /** Search memories globally across all minds (admin). */
 export async function searchMemoriesGlobal(query: string, limit: number = 50): Promise<any[]> {
-  // E5-CB-1-27: Exclude search_vector from SELECT *
+  // BUGFIX 2026-06-29: Same prefix + ILIKE fix as searchMemories() above.
+  const trimmedQuery = query.trim();
+  if (!trimmedQuery) return [];
+
+  const tokens = trimmedQuery.split(/\s+/).filter(t => t.length > 0);
+  const prefixTsQuery = tokens
+    .map(t => t.replace(/[^a-zA-Z0-9_\-]/g, '') + ':*')
+    .join(' & ');
+  const ilikePattern = '%' + trimmedQuery.replace(/[%_\\]/g, '\\$&').replace(/\s+/g, '%') + '%';
+
   const { rows } = await pool.query(
     `SELECT id, mind_id, category, key, content, tags, priority, source, confidence, created_at, updated_at, expires_at, verified_at, verified_by,
-            ts_rank_cd(search_vector, plainto_tsquery('simple', $1)) AS rank
+            GREATEST(
+              ts_rank_cd(search_vector, to_tsquery('simple', $3)),
+              CASE WHEN content ILIKE $2 THEN 0.01 ELSE 0 END
+            ) AS rank
      FROM memories
-     WHERE search_vector @@ plainto_tsquery('simple', $1)
+     WHERE search_vector @@ to_tsquery('simple', $3)
+            OR content ILIKE $2
+            OR key ILIKE $2
+            OR tags::text ILIKE $2
      ORDER BY rank DESC
-     LIMIT $2`,
-    [query, limit]
+     LIMIT $1`,
+    [limit, ilikePattern, prefixTsQuery]
   );
   return rows;
 }
