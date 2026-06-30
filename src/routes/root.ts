@@ -266,7 +266,9 @@ open https://synapse.schaefer.zone/mind/tasks?key=YOUR_MIND_KEY
 open https://synapse.schaefer.zone/tools/time
 open https://synapse.schaefer.zone/tools/calc?expr=(10+5)*3
 open https://synapse.schaefer.zone/tools/random?type=uuid
-open https://synapse.schaefer.zone/endpoints</code></pre>
+open https://synapse.schaefer.zone/endpoints
+open https://ssh.proxy.schaefer.zone/endpoints?key=YOUR_MIND_KEY
+open https://browser.proxy.schaefer.zone/endpoints?key=YOUR_MIND_KEY</code></pre>
 </div>
 
 <h2>Quick Start (3 Steps)</h2>
@@ -405,7 +407,7 @@ then create a Mind at <code>POST /minds</code>.</p>
   <tr><td><code>identity</code></td><td>Who the user is, who you are</td><td>"User is Michael Schäfer, in Privatinsolvenz"</td></tr>
   <tr><td><code>preference</code></td><td>How the user wants you to behave</td><td>"Trust your own judgment, don't ask for everything"</td></tr>
   <tr><td><code>fact</code></td><td>Hard knowledge about the user/world</td><td>"Anwältin: Christine Wesche, info@insbw.de"</td></tr>
-  <tr><td><code>project</code></td><td>Active projects + status + config</td><td>"Mail-API on vps1, Port 12700, Token: ..."</td></tr>
+  <tr><td><code>project</code></td><td>Active projects + status + config</td><td>"Mail-API, Port 12700, Token: ..."</td></tr>
   <tr><td><code>skill</code></td><td>Patterns and heuristics you've learned</td><td>".shop TLD + numeric local-part = spam"</td></tr>
   <tr><td><code>mistake</code></td><td>Errors you made + corrections</td><td>"Don't auto-learn paypal.com as spam"</td></tr>
   <tr><td><code>context</code></td><td>Session-spanning context</td><td>"Session 2026-06-20: 1100+ mails sorted"</td></tr>
@@ -495,7 +497,7 @@ POST /memory
 <pre><code>⚠️ CRITICAL — Never forget:
 • The user's name is Michael Schäfer [identity] ✓
 • Michael is in Privatinsolvenz [legal] ✓
-• Project Mail-API is on vps1 [project] ~
+• Project Mail-API [project] ~
 
 Legend: ✓ = human-verified ground truth · ~ = agent-inferred, low confidence</code></pre>
 
@@ -654,6 +656,50 @@ within the time window (default 24h). Surfaces candidates, NOT verdicts — the 
 
 <hr>
 
+<h2>🔧 Companion Tools — SSH & Browser Proxy</h2>
+<p>Two companion services run alongside Synapse. They share the same Mind Key for authentication and are accessible via their own subdomains or via Synapse's path prefix.</p>
+
+<h3>SSH Proxy</h3>
+<p>Persistent SSH sessions for LLM agents. Open one session, run many commands asynchronously. No paramiko re-install needed.</p>
+<table>
+  <tr><th>Method</th><th>Path</th><th>Description</th></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>https://ssh.proxy.schaefer.zone/health</code></td><td>Health check (no auth)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>https://ssh.proxy.schaefer.zone/endpoints</code></td><td>All SSH proxy endpoints (machine-readable)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>https://ssh.proxy.schaefer.zone/help</code></td><td>Full SSH proxy documentation</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/ssh/new</code> or <code>https://ssh.proxy.schaefer.zone/ssh/new</code></td><td>Create SSH session (JSON: host, port, username, privateKey or password)</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/ssh/:id/exec</code></td><td>Execute command (returns exec_id, poll for result)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/ssh/:id/exec/:execId</code></td><td>Poll exec result</td></tr>
+  <tr><td><span class="method DELETE">DEL</span></td><td><code>/ssh/:id</code></td><td>Close session</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/ssh/targets</code></td><td>Pre-register SSH target (no privateKey in every request)</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/ssh/connect</code></td><td>Connect by target name</td></tr>
+</table>
+<p class="muted">Auth: Same Mind Key as Synapse (<code>Authorization: Bearer YOUR_MIND_KEY</code> or <code>?key=YOUR_MIND_KEY</code>).<br>
+Also accessible via Synapse path prefix: <code>https://synapse.schaefer.zone/ssh/*</code></p>
+
+<h3>Browser Proxy</h3>
+<p>Headless Chrome for LLM agents. Load web pages, execute JavaScript, take screenshots, fill forms, click elements.</p>
+<table>
+  <tr><th>Method</th><th>Path</th><th>Description</th></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>https://browser.proxy.schaefer.zone/health</code></td><td>Health check (no auth)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>https://browser.proxy.schaefer.zone/endpoints</code></td><td>All browser proxy endpoints (machine-readable)</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/browser/new</code> or <code>https://browser.proxy.schaefer.zone/browser/new</code></td><td>Open new browser tab (?url=https://example.com)</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/browser/:id/navigate</code></td><td>Navigate to URL (JSON: {url})</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/browser/:id/url</code></td><td>Get current URL</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/browser/:id/text</code></td><td>Get page text content</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/browser/:id/html</code></td><td>Get page HTML</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/browser/:id/screenshot</code></td><td>Take screenshot</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/browser/:id/click</code></td><td>Click element (JSON: {selector})</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/browser/:id/fill</code></td><td>Fill input (JSON: {selector, value})</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/browser/:id/eval</code></td><td>Execute JavaScript (JSON: {script})</td></tr>
+  <tr><td><span class="method DELETE">DEL</span></td><td><code>/browser/:id</code></td><td>Close tab</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/browser/search</code></td><td>Web search (?q=query)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/browser/sessions</code></td><td>List active tabs</td></tr>
+</table>
+<p class="muted">Auth: Same Mind Key as Synapse.<br>
+Also accessible via Synapse path prefix: <code>https://synapse.schaefer.zone/browser/*</code></p>
+
+<hr>
+
 <h2>📦 SDKs — Use Synapse in your code</h2>
 <p>Synapse has official SDKs for Python and TypeScript/JavaScript. Install with one command and get typed access to all 50+ API methods.</p>
 
@@ -765,7 +811,7 @@ await synapse.sharing.share(mindId, 'user@example.com', 'read');</code></pre>
   }
 }</code></pre>
 
-<h3>Option 2: Remote HTTP/SSE (multi-tenant, central on vps1)</h3>
+<h3>Option 2: Remote HTTP/SSE (multi-tenant)</h3>
 <pre><code># Connect your MCP client to:
 URL: https://synapse-mcp.schaefer.zone/sse
 Headers: Authorization: Bearer YOUR_MIND_KEY</code></pre>
