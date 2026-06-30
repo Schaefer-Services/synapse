@@ -229,7 +229,13 @@ await app.register(adminPanelRoute);
 // ===== Documentation System =====
 // Lädt alle Markdown-Artikel aus /docs/content/ beim Server-Start in den RAM.
 // Danach stehen HTML-, JSON- und Text-Ausgabeformate unter /docs/* bereit.
-loadAllDocs();
+// try/catch: Wenn ein YAML-Frontmatter-Fehler auftritt, soll der Server
+// trotzdem starten (Docs sind nicht kritisch für den Memory-API Betrieb).
+try {
+  loadAllDocs();
+} catch (e) {
+  console.error('[server] loadAllDocs() failed, docs will be unavailable:', (e as Error).message);
+}
 await app.register(docsRoute);
 
 // ===== Endpoint Discovery (no auth) =====
