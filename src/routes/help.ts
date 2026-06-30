@@ -360,11 +360,11 @@ and execute many commands asynchronously. Authentication uses the same Mind Key 
   <tr><td><span class="method GET">GET</span></td><td><code>/health</code></td><td>None</td><td>Health check</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/endpoints</code></td><td>None</td><td>All endpoints (machine-readable)</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/help</code></td><td>None</td><td>Full documentation (HTML/JSON/Text)</td></tr>
-  <tr><td><span class="method POST">POST</span></td><td><code>/ssh/new</code></td><td>Mind Key</td><td>Create session (JSON: host, port, username, privateKey/password)</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/ssh/new</code></td><td>Mind Key</td><td>Create session (JSON: host, port?, username, privateKey/password. port defaults to 22)</td></tr>
   <tr><td><span class="method POST">POST</span></td><td><code>/ssh/:id/exec</code></td><td>Mind Key</td><td>Execute command (returns exec_id)</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/ssh/:id/exec/:execId</code></td><td>Mind Key</td><td>Poll exec result</td></tr>
   <tr><td><span class="method DELETE">DELETE</span></td><td><code>/ssh/:id</code></td><td>Mind Key</td><td>Close session</td></tr>
-  <tr><td><span class="method POST">POST</span></td><td><code>/ssh/targets</code></td><td>Mind Key</td><td>Register SSH target (name → host+credentials)</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/ssh/targets</code></td><td>Mind Key</td><td>Register SSH target (JSON: name, host, port?, username, privateKey. port defaults to 22)</td></tr>
   <tr><td><span class="method POST">POST</span></td><td><code>/ssh/connect</code></td><td>Mind Key</td><td>Connect by target name (no privateKey in request)</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/ssh/sessions</code></td><td>Mind Key</td><td>List active sessions</td></tr>
 </table>
@@ -746,11 +746,11 @@ Base URLs: https://ssh.proxy.schaefer.zone or https://synapse.schaefer.zone/ssh
 - GET /health (no auth) - Health check
 - GET /endpoints (no auth) - All endpoints (machine-readable)
 - GET /help (no auth) - Full documentation (HTML/JSON/Text)
-- POST /ssh/new (Mind Key) - Create session {host, port, username, privateKey|password}
+- POST /ssh/new (Mind Key) - Create session {host, port?, username, privateKey|password}. port default 22
 - POST /ssh/:id/exec (Mind Key) - Execute command (returns exec_id)
 - GET /ssh/:id/exec/:execId (Mind Key) - Poll exec result
 - DELETE /ssh/:id (Mind Key) - Close session
-- POST /ssh/targets (Mind Key) - Register SSH target (name -> host+credentials)
+- POST /ssh/targets (Mind Key) - Register SSH target {name, host, port?, username, privateKey}. port default 22
 - POST /ssh/connect (Mind Key) - Connect by target name (no privateKey in request)
 - GET /ssh/sessions (Mind Key) - List active sessions
 
@@ -975,11 +975,11 @@ const HELP_JSON = {
         { method: 'GET', path: '/health', auth: 'none', description: 'Health check' },
         { method: 'GET', path: '/endpoints', auth: 'none', description: 'All endpoints (machine-readable)' },
         { method: 'GET', path: '/help', auth: 'none', description: 'Full documentation (HTML/JSON/Text)' },
-        { method: 'POST', path: '/ssh/new', auth: 'Mind Key', description: 'Create session {host, port, username, privateKey|password}' },
+        { method: 'POST', path: '/ssh/new', auth: 'Mind Key', description: 'Create session {host, port?, username, privateKey|password}. port default 22' },
         { method: 'POST', path: '/ssh/:id/exec', auth: 'Mind Key', description: 'Execute command (returns exec_id)' },
         { method: 'GET', path: '/ssh/:id/exec/:execId', auth: 'Mind Key', description: 'Poll exec result' },
         { method: 'DELETE', path: '/ssh/:id', auth: 'Mind Key', description: 'Close session' },
-        { method: 'POST', path: '/ssh/targets', auth: 'Mind Key', description: 'Register SSH target (name -> host+credentials)' },
+        { method: 'POST', path: '/ssh/targets', auth: 'Mind Key', description: 'Register SSH target {name, host, port?, username, privateKey}. port default 22' },
         { method: 'POST', path: '/ssh/connect', auth: 'Mind Key', description: 'Connect by target name (no privateKey in request)' },
         { method: 'GET', path: '/ssh/sessions', auth: 'Mind Key', description: 'List active sessions' }
       ]

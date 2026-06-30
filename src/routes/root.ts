@@ -666,11 +666,11 @@ within the time window (default 24h). Surfaces candidates, NOT verdicts — the 
   <tr><td><span class="method GET">GET</span></td><td><code>https://ssh.proxy.schaefer.zone/health</code></td><td>Health check (no auth)</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>https://ssh.proxy.schaefer.zone/endpoints</code></td><td>All SSH proxy endpoints (machine-readable)</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>https://ssh.proxy.schaefer.zone/help</code></td><td>Full SSH proxy documentation</td></tr>
-  <tr><td><span class="method POST">POST</span></td><td><code>/ssh/new</code> or <code>https://ssh.proxy.schaefer.zone/ssh/new</code></td><td>Create SSH session (JSON: host, port, username, privateKey or password)</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/ssh/new</code> or <code>https://ssh.proxy.schaefer.zone/ssh/new</code></td><td>Create SSH session (JSON: host, port?, username, privateKey or password. port defaults to 22)</td></tr>
   <tr><td><span class="method POST">POST</span></td><td><code>/ssh/:id/exec</code></td><td>Execute command (returns exec_id, poll for result)</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/ssh/:id/exec/:execId</code></td><td>Poll exec result</td></tr>
   <tr><td><span class="method DELETE">DEL</span></td><td><code>/ssh/:id</code></td><td>Close session</td></tr>
-  <tr><td><span class="method POST">POST</span></td><td><code>/ssh/targets</code></td><td>Pre-register SSH target (no privateKey in every request)</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/ssh/targets</code></td><td>Pre-register SSH target (JSON: name, host, port?, username, privateKey. port defaults to 22)</td></tr>
   <tr><td><span class="method POST">POST</span></td><td><code>/ssh/connect</code></td><td>Connect by target name</td></tr>
 </table>
 <p class="muted">Auth: Same Mind Key as Synapse (<code>Authorization: Bearer YOUR_MIND_KEY</code> or <code>?key=YOUR_MIND_KEY</code>).<br>
