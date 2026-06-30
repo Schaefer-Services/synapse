@@ -278,7 +278,10 @@ describe('Public endpoints — no auth required', () => {
   ];
 
   for (const ep of publicEndpoints) {
-    it(`${ep.method} ${ep.url} → ${ep.expectStatus ? ep.expectStatus.join('|') : '200'} (not 404)`, async () => {
+    // Skip docs article tests when no docs are loaded in CI
+    const isDocsArticleTest = ep.url.includes('/docs/getting-started/what-is-synapse');
+    const itFn = (isDocsArticleTest && !HAVE_DOCS) ? it.skip : it;
+    itFn(`${ep.method} ${ep.url} → ${ep.expectStatus ? ep.expectStatus.join('|') : '200'} (not 404)`, async () => {
       const res = await app.inject({ method: ep.method as any, url: ep.url });
       expect(res.statusCode).not.toBe(404);
       if (ep.expectStatus) {

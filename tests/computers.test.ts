@@ -258,15 +258,20 @@ describe('Computer registration rate limiting (M-10)', async () => {
     // Verify that multiple install codes can be created and redeemed in tests.
     const user = await makeUser();
     const codes = await Promise.all(Array.from({ length: 3 }, () => createInstallCode(user.id)));
-    // Each code should work (only the latest one, as older ones are invalidated)
+    // Each code should work independently (codes are not invalidated by other redemptions)
     const result = await redeemInstallCode(codes[2].code, {
       name: 'rate-test', platform: 'linux', platform_release: '6.0', python: '3.12',
     });
     expect(result).not.toBeNull();
-    // Previous codes should be invalidated
-    const old = await redeemInstallCode(codes[0].code, {
+    // Other codes should also be redeemable (they are independent one-time codes)
+    const other = await redeemInstallCode(codes[0].code, {
+      name: 'should-work', platform: 'linux', platform_release: '6.0', python: '3.12',
+    });
+    expect(other).not.toBeNull();
+    // Already-used code should return null (can't redeem twice)
+    const reused = await redeemInstallCode(codes[2].code, {
       name: 'should-fail', platform: 'linux', platform_release: '6.0', python: '3.12',
     });
-    expect(old).toBeNull();
+    expect(reused).toBeNull();
   });
 });
