@@ -7,7 +7,7 @@ audience: ["human", "llm"]
 tags: ["mcp", "troubleshooting", "errors", "debugging"]
 difficulty: "intermediate"
 updated: "2026-06-27"
-llm_context: "|"
+llm_context: |
   Common issues:
   1. Node.js < 18 → upgrade to 18+
   2. Mind Key invalid → check format (mk_...), get fresh via POST /minds

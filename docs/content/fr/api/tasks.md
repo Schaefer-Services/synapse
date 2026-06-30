@@ -7,7 +7,7 @@ audience: ["human", "llm"]
 tags: ["api", "tasks", "todo", "management"]
 difficulty: "beginner"
 updated: "2026-06-27"
-llm_context: "|"
+llm_context: |
   Auth: Mind Key
   List: GET /mind/tasks?status=pending|in_progress|done|cancelled|all
   Create: POST /mind/task { title, description?, priority?, due_at? }

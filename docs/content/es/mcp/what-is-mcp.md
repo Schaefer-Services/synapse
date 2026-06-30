@@ -7,7 +7,7 @@ audience: ["human", "llm"]
 tags: ["mcp", "intro", "overview"]
 difficulty: "beginner"
 updated: "2026-06-27"
-llm_context: "|"
+llm_context: |
   MCP = Model Context Protocol (Anthropic, 2024). Open standard for LLM-tool integration.
   Synapse has official MCP server: synapse-mcp-api (npm package, npx -y synapse-mcp-api@latest)
   79 tools exposed: 22 memory, 7 chat, 8 scheduler, 4 tasks, 5 scripts, 9 computers, 4 push, 5 user, 3 utility

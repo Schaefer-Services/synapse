@@ -7,7 +7,7 @@ audience: ["human", "llm"]
 tags: ["api", "memory", "crud", "search", "fts5", "semantic"]
 difficulty: "intermediate"
 updated: "2026-06-27"
-llm_context: "|"
+llm_context: |
   Auth: Mind Key (Authorization: Bearer mk_xxx OR ?key=mk_xxx)
   ALWAYS call GET /memory/recall at session start.
   POST /memory with same category+key updates the existing memory.

@@ -7,7 +7,7 @@ audience: ["human", "llm"]
 tags: ["auth", "mind-key", "jwt", "decision-guide"]
 difficulty: "beginner"
 updated: "2026-06-27"
-llm_context: "|"
+llm_context: |
   Mind Key: tenant-scoped, never expires, for memory/chat/tasks/scripts/computers/webhooks.
   JWT: user-scoped, 7-day expiry, for /register, /login, /minds (CRUD), /sharing, /push.
   Simple rule: if it touches a single mind's data → Mind Key. If it manages the account → JWT.

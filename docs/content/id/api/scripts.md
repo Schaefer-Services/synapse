@@ -7,7 +7,7 @@ audience: ["human", "llm"]
 tags: ["api", "scripts", "automation", "snippets"]
 difficulty: "beginner"
 updated: "2026-06-27"
-llm_context: "|"
+llm_context: |
   Auth: Mind Key or JWT
   Store: POST /script { name, content, description?, language? }
   Fetch as text: GET /script/:name (returns text/plain, curl | bash ready)

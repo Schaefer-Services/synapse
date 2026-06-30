@@ -7,7 +7,7 @@ audience: ["human", "llm"]
 tags: ["mcp", "claude-code", "terminal", "coding"]
 difficulty: "intermediate"
 updated: "2026-06-27"
-llm_context: "|"
+llm_context: |
   Claude Code config: ~/.claude/config.json (or via `claude mcp add` command)
   Command: npx -y synapse-mcp-api@latest
   Env: SYNAPSE_MIND_KEY (required), SYNAPSE_URL (optional)

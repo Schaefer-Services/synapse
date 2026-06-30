@@ -7,7 +7,7 @@ audience: ["human", "llm"]
 tags: ["api", "overview", "endpoints"]
 difficulty: "beginner"
 updated: "2026-06-27"
-llm_context: "|"
+llm_context: |
   Base URL: https://synapse.schaefer.zone
   Auth: Authorization: Bearer YOUR_MIND_KEY (header, no rate limit)
         OR ?key=YOUR_MIND_KEY (query, 60 req/min)

@@ -7,7 +7,7 @@ audience: ["llm"]
 tags: ["llm", "agent", "quickstart", "memory"]
 difficulty: "beginner"
 updated: "2026-06-27"
-llm_context: "|"
+llm_context: |
   Base URL: https://synapse.schaefer.zone
   Auth: Authorization: Bearer YOUR_MIND_KEY (header) OR ?key=YOUR_MIND_KEY (query)
   ALWAYS call /memory/recall at the start of every session.

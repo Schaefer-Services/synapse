@@ -7,7 +7,7 @@ audience: ["human", "llm"]
 tags: ["api", "rate-limits", "quotas", "throttling"]
 difficulty: "beginner"
 updated: "2026-06-27"
-llm_context: "|"
+llm_context: |
   Mind Key (Authorization: Bearer header) → NO rate limit
   Mind Key (?key= query param) → 60 req/min per IP
   JWT (Authorization: Bearer header) → NO rate limit

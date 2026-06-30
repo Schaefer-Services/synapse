@@ -7,7 +7,7 @@ audience: ["human", "llm"]
 tags: ["api", "webhooks", "automation", "events"]
 difficulty: "intermediate"
 updated: "2026-06-27"
-llm_context: "|"
+llm_context: |
   Auth: Mind Key
   Register: POST /webhooks { url, events, secret? }
   List: GET /webhooks

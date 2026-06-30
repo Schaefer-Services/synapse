@@ -7,7 +7,7 @@ audience: ["human", "llm"]
 tags: ["api", "computers", "remote-control", "automation"]
 difficulty: "advanced"
 updated: "2026-06-27"
-llm_context: "|"
+llm_context: |
   Two sides: user-facing (Mind Key/JWT) and agent-facing (Computer Token)
   Register agent: POST /computers/register { install_code } → returns computer_token
   List: GET /computers/list (Mind Key or JWT)

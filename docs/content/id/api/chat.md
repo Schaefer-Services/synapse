@@ -7,7 +7,7 @@ audience: ["human", "llm"]
 tags: ["api", "chat", "async", "messaging"]
 difficulty: "intermediate"
 updated: "2026-06-27"
-llm_context: "|"
+llm_context: |
   Auth: Mind Key (agent side, ?role=agent) or JWT (human side, ?role=human)
   Poll: GET /chat/poll (returns unread messages, marks them as read)
   Reply: POST /chat/reply { content }

@@ -7,7 +7,7 @@ audience: ["human", "llm"]
 tags: ["api", "user", "account", "minds", "jwt"]
 difficulty: "beginner"
 updated: "2026-06-27"
-llm_context: "|"
+llm_context: |
   Auth: JWT (from /register or /login)
   Register: POST /register { email, password, display_name? } → returns JWT
   Login: POST /login { email, password } → returns JWT

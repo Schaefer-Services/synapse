@@ -7,7 +7,7 @@ audience: ["human", "llm"]
 tags: ["api", "tools", "utility", "public"]
 difficulty: "beginner"
 updated: "2026-06-27"
-llm_context: "|"
+llm_context: |
   No auth required for any /tools/* endpoint.
   GET /tools/time → { time, timezone, offset }
   GET /tools/calc?expr=(10+5)*3 → { result, expr } (safe, no eval, arithmetic only)

@@ -7,7 +7,7 @@ audience: ["human", "llm"]
 tags: ["api", "errors", "troubleshooting", "http"]
 difficulty: "beginner"
 updated: "2026-06-27"
-llm_context: "|"
+llm_context: |
   Error format: { statusCode, error, message, docs? }
   Common errors: 401 (auth), 404 (wrong path), 429 (rate limit), 500 (server)
   401 → check Mind Key/JWT, see /docs/getting-started/authentication
