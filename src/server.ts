@@ -402,8 +402,42 @@ const VALID_ENDPOINTS = {
       { method: 'GET', path: '/computers/me/poll', description: 'Long-poll for commands (?wait=30, Computer Token auth)' },
       { method: 'POST', path: '/computers/me/commands/:cid/result', description: 'Post command result (Computer Token auth)' },
     ],
-    // NOTE (DOC-4): ssh_proxy and browser_proxy are SEPARATE Docker services
-    // (ports 12900/13000), NOT Synapse endpoints. Removed to prevent LLM 404s.
+    companion_tools: [
+      // SSH Proxy — persistent SSH sessions for LLM agents
+      // Accessible via https://ssh.proxy.schaefer.zone or https://synapse.schaefer.zone/ssh/*
+      { method: 'GET', path: '/ssh/health', description: 'SSH Proxy health check (no auth)' },
+      { method: 'GET', path: '/ssh/endpoints', description: 'SSH Proxy all endpoints (no auth)' },
+      { method: 'GET', path: '/ssh/help', description: 'SSH Proxy documentation (no auth)' },
+      { method: 'POST', path: '/ssh/new', description: 'Create SSH session (JSON: host, port, username, privateKey/Password)' },
+      { method: 'POST', path: '/ssh/:id/exec', description: 'Execute command on SSH session (returns exec_id)' },
+      { method: 'GET', path: '/ssh/:id/exec/:execId', description: 'Poll exec result' },
+      { method: 'DELETE', path: '/ssh/:id', description: 'Close SSH session' },
+      { method: 'GET', path: '/ssh/:id/close', description: 'Close SSH session via GET' },
+      { method: 'POST', path: '/ssh/targets', description: 'Register SSH target (name → host+credentials)' },
+      { method: 'GET', path: '/ssh/targets', description: 'List registered SSH targets' },
+      { method: 'POST', path: '/ssh/connect', description: 'Connect by target name (no privateKey in request)' },
+      { method: 'GET', path: '/ssh/connect', description: 'Connect by target name via GET' },
+      { method: 'GET', path: '/ssh/sessions', description: 'List active SSH sessions' },
+      // Browser Proxy — headless Chrome for LLM agents
+      // Accessible via https://browser.proxy.schaefer.zone or https://synapse.schaefer.zone/browser/*
+      { method: 'GET', path: '/browser/health', description: 'Browser Proxy health check (no auth)' },
+      { method: 'GET', path: '/browser/endpoints', description: 'Browser Proxy all endpoints (no auth)' },
+      { method: 'POST', path: '/browser/new', description: 'Open new browser tab (?url= for initial URL)' },
+      { method: 'POST', path: '/browser/:id/navigate', description: 'Navigate to URL (JSON: {url})' },
+      { method: 'GET', path: '/browser/:id/url', description: 'Get current URL' },
+      { method: 'GET', path: '/browser/:id/text', description: 'Get page text content' },
+      { method: 'GET', path: '/browser/:id/html', description: 'Get page HTML' },
+      { method: 'GET', path: '/browser/:id/dom', description: 'Get DOM structure' },
+      { method: 'POST', path: '/browser/:id/screenshot', description: 'Take screenshot (returns PNG)' },
+      { method: 'POST', path: '/browser/:id/click', description: 'Click element (JSON: {selector})' },
+      { method: 'POST', path: '/browser/:id/fill', description: 'Fill input (JSON: {selector, value})' },
+      { method: 'POST', path: '/browser/:id/eval', description: 'Execute JavaScript (JSON: {script})' },
+      { method: 'DELETE', path: '/browser/:id', description: 'Close browser tab' },
+      { method: 'GET', path: '/browser/:id/close', description: 'Close browser tab via GET' },
+      { method: 'GET', path: '/browser/search', description: 'Web search (?q=query)' },
+      { method: 'GET', path: '/browser/sessions', description: 'List active browser tabs' },
+      { method: 'GET', path: '/browser/fetch', description: 'Fetch URL content (?url=)' },
+    ],
   },
   non_existent_paths: [
     'These paths do NOT exist and will return 404:',
@@ -413,6 +447,7 @@ const VALID_ENDPOINTS = {
     '/api/v1/*, /api/v2/*, /v1/*, /v2/* (no versioned API paths)',
     '/synapse/* (no /synapse prefix)',
     '/ping, /info (use /health instead — /status is a 307 redirect to /health)',
+    'NOTE: /ssh/* and /browser/* DO exist (see companion_tools above) — proxied via nginx from separate Docker services on ports 12900/13000.',
   ],
 };
 
