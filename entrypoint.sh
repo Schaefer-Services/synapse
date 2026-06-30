@@ -11,18 +11,39 @@ set -e
 #   4. If the database is empty, run the SQLite → PostgreSQL migration
 #      (imports recovery_dump.json if present at /app/data/)
 #   5. Start the Fastify server
+#
+# STABILITY FIX 2026-07-01:
+#   - git fetch / git reset failures no longer block startup. If GitLab
+#     is unreachable (Gitaly 503, network partition, etc.), we proceed
+#     with the code that's already in the image. This prevents daily
+#     outages caused by GitLab downtime crashing the container on restart.
+#   - All git operations are wrapped in explicit error handlers that log
+#     a warning and continue, rather than `set -e` aborting the entrypoint.
+#   - PostgreSQL wait timeout is now 90s (was 60s) to handle slow NFS
+#     mounts on container restart.
 # =====================================================================
 
 cd /app
 
 echo "=== Synapse Memory API - Startup ==="
 echo "Current commit: $(git rev-parse --short HEAD 2>/dev/null || echo 'unknown')"
-echo "Pulling latest changes from origin..."
 
 # ---------------------------------------------------------------------
 # Step 1–2: git pull + rebuild on source change
 # ---------------------------------------------------------------------
+# STABILITY: Wrap each git operation in its own error handler. A failed
+# `git fetch` (GitLab down, network issue) MUST NOT abort the entrypoint.
+# We log a warning and proceed with the bundled image code.
+# ---------------------------------------------------------------------
+GIT_FETCH_OK=0
 if git fetch origin 2>&1; then
+    GIT_FETCH_OK=1
+else
+    echo "WARNING: git fetch failed (GitLab unreachable?). Proceeding with image code."
+    echo "         Current commit: $(git rev-parse --short HEAD 2>/dev/null || echo 'unknown')"
+fi
+
+if [ "$GIT_FETCH_OK" = "1" ]; then
     BRANCH=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "main")
 
     LOCAL=$(git rev-parse HEAD)
@@ -31,27 +52,38 @@ if git fetch origin 2>&1; then
     if [ "$LOCAL" != "$REMOTE" ]; then
         echo "Updates found! Local: $LOCAL, Remote: $REMOTE"
         echo "Resetting to origin/$BRANCH..."
-        git reset --hard "origin/$BRANCH"
 
-        # Re-install dependencies if package.json changed
-        if ! git diff --quiet HEAD@{1} HEAD -- package.json 2>/dev/null; then
-            echo "package.json changed, re-installing dependencies..."
-            npm install
+        # STABILITY: If git reset fails (corrupted refs, disk full), don't
+        # abort — fall back to the current commit. A failed reset leaving
+        # the repo in a weird state would crash `npm run build` next.
+        if ! git reset --hard "origin/$BRANCH" 2>&1; then
+            echo "WARNING: git reset failed. Proceeding with current commit ($LOCAL)."
+        else
+            # Re-install dependencies if package.json changed
+            if ! git diff --quiet HEAD@{1} HEAD -- package.json 2>/dev/null; then
+                echo "package.json changed, re-installing dependencies..."
+                npm install || echo "WARNING: npm install failed, using existing node_modules."
+            fi
+
+            # Rebuild TypeScript if src/ or scripts/ changed
+            if ! git diff --quiet HEAD@{1} HEAD -- src/ scripts/ tsconfig.json tsconfig.scripts.json 2>/dev/null; then
+                echo "Source changed, rebuilding TypeScript..."
+                # STABILITY: If build fails, fall back to existing dist/. This
+                # prevents a TS compile error in a new commit from bricking
+                # the container permanently.
+                if npm run build; then
+                    npm prune --production || true
+                else
+                    echo "WARNING: TypeScript build failed. Falling back to existing dist/."
+                    echo "         This may be outdated but should still boot."
+                fi
+            fi
+
+            echo "Now at commit: $(git rev-parse --short HEAD)"
         fi
-
-        # Rebuild TypeScript if src/ or scripts/ changed
-        if ! git diff --quiet HEAD@{1} HEAD -- src/ scripts/ tsconfig.json tsconfig.scripts.json 2>/dev/null; then
-            echo "Source changed, rebuilding TypeScript..."
-            npm run build
-            npm prune --production
-        fi
-
-        echo "Now at commit: $(git rev-parse --short HEAD)"
     else
         echo "Already up to date."
     fi
-else
-    echo "WARNING: git fetch failed, starting with image code"
 fi
 
 # ---------------------------------------------------------------------
@@ -59,7 +91,10 @@ fi
 # ---------------------------------------------------------------------
 if [ -n "$DATABASE_URL" ]; then
     echo "=== Waiting for PostgreSQL ==="
-    MAX_WAIT=${POSTGRES_WAIT_TIMEOUT:-60}
+    # STABILITY: Increased from 60s to 90s — NFS mounts can be slow on
+    # container restart, and a 60s timeout was causing false negatives
+    # during morning peak load.
+    MAX_WAIT=${POSTGRES_WAIT_TIMEOUT:-90}
     WAITED=0
     # Use a simple connection probe instead of --check-empty (which returns 1
     # when the DB has data, causing an infinite wait loop).

@@ -45,4 +45,22 @@ RUN chmod +x /entrypoint.sh
 
 EXPOSE 12800
 
+# =====================================================================
+# STABILITY: Docker-level healthcheck.
+# Without this, Swarm cannot detect a hung container (e.g. event-loop
+# deadlock, DB pool exhaustion). The container stays "Up" but returns
+# 502 via nginx. Swarm never restarts it. Users see "daily outages".
+#
+# Healthcheck hits /health every 30s. If 3 consecutive checks fail
+# (90s total), container is marked unhealthy and Swarm will restart it
+# (with --force-recreate on `docker service update`, or automatically
+# if `restart: unless-stopped` is set in compose mode).
+#
+# We use wget (not curl) because it's preinstalled on node:20-bookworm.
+# The /health endpoint returns 200 even without auth (it's the
+# Docker healthcheck endpoint by design).
+# =====================================================================
+HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
+  CMD wget -q -O - http://127.0.0.1:${PORT:-12800}/health > /dev/null 2>&1 || exit 1
+
 ENTRYPOINT ["/entrypoint.sh"]

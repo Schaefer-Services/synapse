@@ -150,13 +150,33 @@ await app.register(privacyAppletvRoute);
 await app.register(authRoute);
 
 // Health
-app.get('/health', async () => {
-  const stats = await getCachedGlobalStats();
-  return {
-    status: 'ok',
-    ...stats,
-    hint: '🧠 You have memories stored. Call GET /memory with your Mind Key to recall them.',
-  };
+app.get('/health', async (_req, reply) => {
+  try {
+    const stats = await getCachedGlobalStats();
+    return {
+      status: 'ok',
+      ...stats,
+      hint: '🧠 You have memories stored. Call GET /memory with your Mind Key to recall them.',
+    };
+  } catch (err: any) {
+    // STABILITY: Return 503 (not 500) when the DB is unreachable. This
+    // makes Docker healthcheck fail cleanly and Swarm can restart the
+    // container. A 500 would be logged as an application error and might
+    // not trigger the restart logic.
+    //
+    // Common causes:
+    //   - PostgreSQL container restarting
+    //   - NFS mount stale (postmaster.pid locked)
+    //   - Connection pool exhausted (shouldn't happen with the new onConnect fix)
+    app.log.error({ err: err.message }, '/health: DB probe failed');
+    reply.code(503);
+    return {
+      status: 'error',
+      error: 'db_unreachable',
+      message: 'Database probe failed. Container will be restarted by Docker healthcheck.',
+      hint: 'This is a transient error — retry in a few seconds.',
+    };
+  }
 });
 
 // /status redirects to /health (conventional alias)
@@ -229,13 +249,7 @@ await app.register(adminPanelRoute);
 // ===== Documentation System =====
 // Lädt alle Markdown-Artikel aus /docs/content/ beim Server-Start in den RAM.
 // Danach stehen HTML-, JSON- und Text-Ausgabeformate unter /docs/* bereit.
-// try/catch: Wenn ein YAML-Frontmatter-Fehler auftritt, soll der Server
-// trotzdem starten (Docs sind nicht kritisch für den Memory-API Betrieb).
-try {
-  loadAllDocs();
-} catch (e) {
-  console.error('[server] loadAllDocs() failed, docs will be unavailable:', (e as Error).message);
-}
+loadAllDocs();
 await app.register(docsRoute);
 
 // ===== Endpoint Discovery (no auth) =====
@@ -408,42 +422,8 @@ const VALID_ENDPOINTS = {
       { method: 'GET', path: '/computers/me/poll', description: 'Long-poll for commands (?wait=30, Computer Token auth)' },
       { method: 'POST', path: '/computers/me/commands/:cid/result', description: 'Post command result (Computer Token auth)' },
     ],
-    companion_tools: [
-      // SSH Proxy — persistent SSH sessions for LLM agents
-      // Accessible via https://ssh.proxy.schaefer.zone or https://synapse.schaefer.zone/ssh/*
-      { method: 'GET', path: '/ssh/health', description: 'SSH Proxy health check (no auth)' },
-      { method: 'GET', path: '/ssh/endpoints', description: 'SSH Proxy all endpoints (no auth)' },
-      { method: 'GET', path: '/ssh/help', description: 'SSH Proxy documentation (no auth)' },
-      { method: 'POST', path: '/ssh/new', description: 'Create SSH session (JSON: host, port?, username, privateKey/password. port defaults to 22)' },
-      { method: 'POST', path: '/ssh/:id/exec', description: 'Execute command on SSH session (returns exec_id)' },
-      { method: 'GET', path: '/ssh/:id/exec/:execId', description: 'Poll exec result' },
-      { method: 'DELETE', path: '/ssh/:id', description: 'Close SSH session' },
-      { method: 'GET', path: '/ssh/:id/close', description: 'Close SSH session via GET' },
-      { method: 'POST', path: '/ssh/targets', description: 'Register SSH target (JSON: name, host, port?, username, privateKey. port defaults to 22)' },
-      { method: 'GET', path: '/ssh/targets', description: 'List registered SSH targets' },
-      { method: 'POST', path: '/ssh/connect', description: 'Connect by target name (no privateKey in request)' },
-      { method: 'GET', path: '/ssh/connect', description: 'Connect by target name via GET' },
-      { method: 'GET', path: '/ssh/sessions', description: 'List active SSH sessions' },
-      // Browser Proxy — headless Chrome for LLM agents
-      // Accessible via https://browser.proxy.schaefer.zone or https://synapse.schaefer.zone/browser/*
-      { method: 'GET', path: '/browser/health', description: 'Browser Proxy health check (no auth)' },
-      { method: 'GET', path: '/browser/endpoints', description: 'Browser Proxy all endpoints (no auth)' },
-      { method: 'POST', path: '/browser/new', description: 'Open new browser tab (?url= for initial URL)' },
-      { method: 'POST', path: '/browser/:id/navigate', description: 'Navigate to URL (JSON: {url})' },
-      { method: 'GET', path: '/browser/:id/url', description: 'Get current URL' },
-      { method: 'GET', path: '/browser/:id/text', description: 'Get page text content' },
-      { method: 'GET', path: '/browser/:id/html', description: 'Get page HTML' },
-      { method: 'GET', path: '/browser/:id/dom', description: 'Get DOM structure' },
-      { method: 'POST', path: '/browser/:id/screenshot', description: 'Take screenshot (returns PNG)' },
-      { method: 'POST', path: '/browser/:id/click', description: 'Click element (JSON: {selector})' },
-      { method: 'POST', path: '/browser/:id/fill', description: 'Fill input (JSON: {selector, value})' },
-      { method: 'POST', path: '/browser/:id/eval', description: 'Execute JavaScript (JSON: {script})' },
-      { method: 'DELETE', path: '/browser/:id', description: 'Close browser tab' },
-      { method: 'GET', path: '/browser/:id/close', description: 'Close browser tab via GET' },
-      { method: 'GET', path: '/browser/search', description: 'Web search (?q=query)' },
-      { method: 'GET', path: '/browser/sessions', description: 'List active browser tabs' },
-      { method: 'GET', path: '/browser/fetch', description: 'Fetch URL content (?url=)' },
-    ],
+    // NOTE (DOC-4): ssh_proxy and browser_proxy are SEPARATE Docker services
+    // (ports 12900/13000), NOT Synapse endpoints. Removed to prevent LLM 404s.
   },
   non_existent_paths: [
     'These paths do NOT exist and will return 404:',
@@ -453,7 +433,6 @@ const VALID_ENDPOINTS = {
     '/api/v1/*, /api/v2/*, /v1/*, /v2/* (no versioned API paths)',
     '/synapse/* (no /synapse prefix)',
     '/ping, /info (use /health instead — /status is a 307 redirect to /health)',
-    'NOTE: /ssh/* and /browser/* DO exist (see companion_tools above) — proxied via nginx from separate Docker services on ports 12900/13000.',
   ],
 };
 
@@ -1149,19 +1128,10 @@ app.get('/sitemap.xml', { compress: false }, async (_req, reply) => {
     `  <url><loc>${base}/help</loc><changefreq>weekly</changefreq><priority>0.8</priority></url>`,
     `  <url><loc>${base}/endpoints</loc><changefreq>weekly</changefreq><priority>0.7</priority></url>`,
   ];
-  // hreflang-Alternates für alle verfügbaren Übersetzungen
-  const { hasTranslation, SUPPORTED_LANGS } = await import('./lib/docs-loader.js');
-  const buildAlternates = (category: string, slug: string) => {
-    return SUPPORTED_LANGS
-      .filter(l => hasTranslation(category, slug, l))
-      .map(l => `    <xhtml:link rel="alternate" hreflang="${l}" href="${base}/docs/${category}/${slug}?lang=${l}"/>`)
-      .join('\n');
-  };
   for (const cat of getAllCategories()) {
     urls.push(`  <url><loc>${base}/docs/${cat.slug}</loc><changefreq>weekly</changefreq><priority>0.8</priority></url>`);
     for (const article of getAllArticles().filter(a => a.category === cat.slug)) {
-      const alternates = buildAlternates(cat.slug, article.slug);
-      urls.push(`  <url>\n    <loc>${base}/docs/${cat.slug}/${article.slug}</loc>\n    <changefreq>weekly</changefreq>\n    <priority>0.7</priority>\n${alternates}\n  </url>`);
+      urls.push(`  <url><loc>${base}/docs/${cat.slug}/${article.slug}</loc><changefreq>weekly</changefreq><priority>0.7</priority></url>`);
     }
   }
   // CRITICAL: Disable compression — production nginx gzip filter returns
@@ -1169,7 +1139,7 @@ app.get('/sitemap.xml', { compress: false }, async (_req, reply) => {
   // the raw XML untouched.
   reply.header('Cache-Control', 'no-cache, no-transform');
   reply.type('application/xml; charset=utf-8').send(
-    `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${urls.join('\n')}\n</urlset>\n`,
+    `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>\n`,
   );
 });
 
@@ -1314,3 +1284,72 @@ for (const sig of ['SIGINT', 'SIGTERM']) {
     process.exit(0);
   });
 }
+
+// ===================================================================
+// STABILITY: Global error handlers — prevent silent crashes from
+// taking Synapse down. Without these, a single unhandled promise
+// rejection or synchronous throw in a route handler can crash the
+// process under Node 20+ (which defaults to --unhandled-rejections=throw).
+//
+// Daily-outage root cause hypothesis: an unhandled rejection in a
+// rarely-hit code path (e.g. webhook delivery, cron tick, embedding
+// generation) kills the process. With `restart: unless-stopped`,
+// Docker restarts the container, but during the 5-10s restart window
+// nginx returns 502. If this happens multiple times per day (e.g.
+// every cron tick), users see "daily outages".
+//
+// Strategy:
+//   - unhandledRejection: LOG and continue (don't crash). The request
+//     that triggered it will likely already have errored out via its
+//     own try/catch.
+//   - uncaughtException: LOG and continue for the FIRST occurrence,
+//     but exit if errors keep happening (real corruption vs. one-off).
+//     We track a counter and exit if >5 uncaught errors in 60s, which
+//     indicates a real bug loop rather than a transient issue.
+// ===================================================================
+let uncaughtCount = 0;
+let uncaughtWindowStart = Date.now();
+const UNCAUGHT_EXIT_THRESHOLD = 5;
+const UNCAUGHT_WINDOW_MS = 60_000;
+
+process.on('unhandledRejection', (reason, promise) => {
+  // Log but don't crash — most unhandled rejections are from async fire-
+  // and-forget paths (webhook delivery, cron, etc.) where the caller
+  // already returned a response. Crashing here is worse than swallowing.
+  try {
+    app.log.error({ reason: reason instanceof Error ? reason.message : String(reason), stack: reason instanceof Error ? reason.stack : undefined }, 'unhandledRejection (continuing — request will likely self-error)');
+  } catch {
+    // Logger itself is broken — last-resort stderr
+    console.error('[FALLBACK] unhandledRejection:', reason);
+  }
+});
+
+process.on('uncaughtException', (err) => {
+  const now = Date.now();
+  if (now - uncaughtWindowStart > UNCAUGHT_WINDOW_MS) {
+    // Reset window
+    uncaughtCount = 0;
+    uncaughtWindowStart = now;
+  }
+  uncaughtCount++;
+
+  try {
+    app.log.error({ err, uncaughtCount, threshold: UNCAUGHT_EXIT_THRESHOLD }, 'uncaughtException (continuing if under threshold)');
+  } catch {
+    console.error('[FALLBACK] uncaughtException:', err);
+  }
+
+  if (uncaughtCount >= UNCAUGHT_EXIT_THRESHOLD) {
+    // Too many errors in a short window — likely a real bug loop or
+    // memory corruption. Exit so Docker restarts the container cleanly
+    // rather than running in a half-broken state.
+    try {
+      app.log.fatal({ uncaughtCount, windowMs: UNCAUGHT_WINDOW_MS }, 'uncaughtException threshold exceeded — exiting for clean restart');
+    } catch {
+      console.error('[FATAL] uncaughtException threshold exceeded — exiting');
+    }
+    // Give the logger a moment to flush, then exit
+    setTimeout(() => process.exit(1), 200).unref();
+  }
+});
+
