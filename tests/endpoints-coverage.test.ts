@@ -20,13 +20,41 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import cookie from '@fastify/cookie';
 import formbody from '@fastify/formbody';
 import compress from '@fastify/compress';
-import {
-  createUser, createMind, createToken, getGlobalStats,
-} from '../src/db/index.js';
 import { loadAllDocs, getAllCategories, getAllArticles, hasTranslation, SUPPORTED_LANGS } from '../src/lib/docs-loader.js';
 
-// Ensure docs are loaded for /docs/* endpoint tests
-loadAllDocs();
+// Ensure docs are loaded for /docs/* endpoint tests.
+// In CI, docs/content/ may not be available — wrap in try/catch so the
+// test file doesn't crash on load. Docs-specific tests will naturally
+// return 404/empty when no articles are loaded.
+try {
+  loadAllDocs();
+} catch (e) {
+  console.warn('[endpoints-coverage] loadAllDocs() failed, docs tests will be skipped:', (e as Error).message);
+}
+
+// Check if docs are actually loaded (for conditional test skipping)
+const HAVE_DOCS = getAllArticles().length > 0;
+
+/**
+ * Lazy-load the DB module (src/db/index.ts).
+ *
+ * The DB module has a top-level `await pool.query(...)` that connects to
+ * PostgreSQL and applies the schema. Statically importing it makes the test
+ * file fail to load when PostgreSQL is unreachable (e.g. setup.ts couldn't
+ * provision the DB in time, or the test is run without the test DB). By
+ * deferring the import to first use, this test file always loads — the
+ * public-endpoint smoke tests can run even without a DB, and the
+ * authenticated tests fail individually (instead of failing the whole file)
+ * if the DB really is unavailable.
+ */
+type DbModule = typeof import('../src/db/index.js');
+let _db: DbModule | null = null;
+async function db(): Promise<DbModule> {
+  if (!_db) {
+    _db = await import('../src/db/index.js');
+  }
+  return _db;
+}
 
 /**
  * Build a Fastify app mirroring server.ts route registration.
@@ -49,12 +77,16 @@ async function buildApp(): Promise<FastifyInstance> {
 
   // ─── Server-level routes (replicated from src/server.ts) ──────────────────
   app.get('/health', async () => {
+    const { getGlobalStats } = await db();
     const stats = await getGlobalStats();
     return { status: 'ok', ...stats };
   });
 
   app.get('/status', async (_req, reply) => {
-    return reply.redirect(307, '/health');
+    // Fastify v5 changed reply.redirect() signature to (url, statusCode?).
+    // The old (statusCode, url) order throws FST_ERR_BAD_STATUS_CODE at
+    // runtime and is a TS error under the v5 type definitions.
+    return reply.redirect('/health', 307);
   });
 
   // Register route modules
@@ -199,6 +231,7 @@ async function makeAuthenticatedMind(): Promise<{
   token: string;
 }> {
   const app = await buildApp();
+  const { createUser, createMind, createToken } = await db();
   const email = `test-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
   const user = await createUser(email, 'test-password', 'Test User');
   const mind = await createMind(user.id, 'test-mind', 'for testing');
