@@ -350,6 +350,50 @@ Use <code>dry_run: true</code> to preview without storing.</p>
   <tr><td><span class="method GET">GET</span></td><td><code>/docs/:category/:slug</code></td><td>Article (HTML, ?format=text, ?format=json, ?format=llm)</td></tr>
 </table>
 
+<h2>🔧 SSH Proxy — Persistent SSH Sessions</h2>
+<p>The SSH Proxy is a companion service that provides persistent SSH sessions for LLM agents.
+Instead of opening a new SSH connection for every command (like paramiko), you open one session
+and execute many commands asynchronously. Authentication uses the same Mind Key as Synapse.</p>
+<p><strong>Base URLs:</strong> <code>https://ssh.proxy.schaefer.zone</code> or <code>https://synapse.schaefer.zone/ssh</code></p>
+<table>
+  <tr><th>Method</th><th>Path</th><th>Auth</th><th>Description</th></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/health</code></td><td>None</td><td>Health check</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/endpoints</code></td><td>None</td><td>All endpoints (machine-readable)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/help</code></td><td>None</td><td>Full documentation (HTML/JSON/Text)</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/ssh/new</code></td><td>Mind Key</td><td>Create session (JSON: host, port, username, privateKey/password)</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/ssh/:id/exec</code></td><td>Mind Key</td><td>Execute command (returns exec_id)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/ssh/:id/exec/:execId</code></td><td>Mind Key</td><td>Poll exec result</td></tr>
+  <tr><td><span class="method DELETE">DELETE</span></td><td><code>/ssh/:id</code></td><td>Mind Key</td><td>Close session</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/ssh/targets</code></td><td>Mind Key</td><td>Register SSH target (name → host+credentials)</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/ssh/connect</code></td><td>Mind Key</td><td>Connect by target name (no privateKey in request)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/ssh/sessions</code></td><td>Mind Key</td><td>List active sessions</td></tr>
+</table>
+
+<h2>🌐 Browser Proxy — Headless Chrome for LLMs</h2>
+<p>The Browser Proxy is a companion service that provides headless Chrome access for LLM agents.
+Load web pages, execute JavaScript, take screenshots, fill forms, click elements, and extract content.
+Authentication uses the same Mind Key as Synapse.</p>
+<p><strong>Base URLs:</strong> <code>https://browser.proxy.schaefer.zone</code> or <code>https://synapse.schaefer.zone/browser</code></p>
+<table>
+  <tr><th>Method</th><th>Path</th><th>Auth</th><th>Description</th></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/health</code></td><td>None</td><td>Health check (shows browserless+redis status)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/endpoints</code></td><td>None</td><td>All endpoints (machine-readable)</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/browser/new</code></td><td>Mind Key</td><td>Open new tab (?url= for initial URL)</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/browser/:id/navigate</code></td><td>Mind Key</td><td>Navigate to URL (JSON: {url})</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/browser/:id/url</code></td><td>Mind Key</td><td>Get current URL</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/browser/:id/text</code></td><td>Mind Key</td><td>Get page text content</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/browser/:id/html</code></td><td>Mind Key</td><td>Get page HTML</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/browser/:id/dom</code></td><td>Mind Key</td><td>Get DOM structure</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/browser/:id/screenshot</code></td><td>Mind Key</td><td>Take screenshot (returns PNG)</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/browser/:id/click</code></td><td>Mind Key</td><td>Click element (JSON: {selector})</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/browser/:id/fill</code></td><td>Mind Key</td><td>Fill input (JSON: {selector, value})</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/browser/:id/eval</code></td><td>Mind Key</td><td>Execute JavaScript (JSON: {script})</td></tr>
+  <tr><td><span class="method DELETE">DELETE</span></td><td><code>/browser/:id</code></td><td>Mind Key</td><td>Close tab</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/browser/search</code></td><td>Mind Key</td><td>Web search (?q=query)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/browser/sessions</code></td><td>Mind Key</td><td>List active tabs</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/browser/fetch</code></td><td>Mind Key</td><td>Fetch URL content (?url=)</td></tr>
+</table>
+
 <h2>Memory Categories</h2>
 <table>
   <tr><th>Category</th><th>Use for</th></tr>
@@ -393,6 +437,12 @@ For example, <code>"key": "user_name"</code> will update the user's name instead
 <h3>Auth via URL parameter</h3>
 <p>Instead of <code>Authorization: Bearer</code>, add <code>?key=YOUR_MIND_KEY</code> to any URL.</p>
 <pre><code>open https://synapse.schaefer.zone/memory/recall?key=YOUR_MIND_KEY</code></pre>
+
+<h3>Companion Proxy Services (separate base URLs, same Mind Key)</h3>
+<p>The SSH and Browser proxies live on their own hosts but accept the same Mind Key
+(via <code>Authorization: Bearer</code> header). Use these base URLs:</p>
+<pre><code>https://ssh.proxy.schaefer.zone      (or https://synapse.schaefer.zone/ssh)
+https://browser.proxy.schaefer.zone  (or https://synapse.schaefer.zone/browser)</code></pre>
 
 <h3>GET-based endpoint alternatives</h3>
 <table>
@@ -585,6 +635,10 @@ Script Store (curl | bash ready, Mind Key or JWT):
 If your tool can only open URLs (no custom headers, no POST/PUT/DELETE):
 Auth: Add ?key=YOUR_MIND_KEY to any URL instead of Authorization header.
 
+Companion proxy services (separate base URLs, same Mind Key via Bearer header):
+- SSH Proxy:     https://ssh.proxy.schaefer.zone     (or https://synapse.schaefer.zone/ssh)
+- Browser Proxy: https://browser.proxy.schaefer.zone (or https://synapse.schaefer.zone/browser)
+
 GET-based alternatives:
 - GET /memory/store?key=...&content=...&category=fact&priority=normal&tags=tag1,tag2&memory_key=upsert-key - Store
 - GET /memory/:id/update?key=...&content=... - Update
@@ -681,6 +735,48 @@ Agent-facing (Computer Token — obtained via install code redemption):
 - POST /computers/register - Redeem install code -> computer_token {install_code, computer_name?, platform?, platform_release?, python?}
 - GET /computers/me/poll - Long-poll for commands (?wait=30)
 - POST /computers/me/commands/:cid/result - Post command result {ok: true/false, ...}
+
+## SSH Proxy — Persistent SSH Sessions (companion service)
+The SSH Proxy provides persistent SSH sessions for LLM agents. Open one session,
+execute many commands asynchronously (instead of one connection per command like paramiko).
+Same Mind Key auth as Synapse.
+
+Base URLs: https://ssh.proxy.schaefer.zone or https://synapse.schaefer.zone/ssh
+
+- GET /health (no auth) - Health check
+- GET /endpoints (no auth) - All endpoints (machine-readable)
+- GET /help (no auth) - Full documentation (HTML/JSON/Text)
+- POST /ssh/new (Mind Key) - Create session {host, port, username, privateKey|password}
+- POST /ssh/:id/exec (Mind Key) - Execute command (returns exec_id)
+- GET /ssh/:id/exec/:execId (Mind Key) - Poll exec result
+- DELETE /ssh/:id (Mind Key) - Close session
+- POST /ssh/targets (Mind Key) - Register SSH target (name -> host+credentials)
+- POST /ssh/connect (Mind Key) - Connect by target name (no privateKey in request)
+- GET /ssh/sessions (Mind Key) - List active sessions
+
+## Browser Proxy — Headless Chrome for LLMs (companion service)
+The Browser Proxy provides headless Chrome for LLMs: load pages, run JavaScript,
+take screenshots, fill forms, click elements, extract content.
+Same Mind Key auth as Synapse.
+
+Base URLs: https://browser.proxy.schaefer.zone or https://synapse.schaefer.zone/browser
+
+- GET /health (no auth) - Health check (browserless+redis status)
+- GET /endpoints (no auth) - All endpoints (machine-readable)
+- POST /browser/new (Mind Key) - Open new tab (?url= for initial URL)
+- POST /browser/:id/navigate (Mind Key) - Navigate to URL {url}
+- GET /browser/:id/url (Mind Key) - Get current URL
+- GET /browser/:id/text (Mind Key) - Get page text content
+- GET /browser/:id/html (Mind Key) - Get page HTML
+- GET /browser/:id/dom (Mind Key) - Get DOM structure
+- POST /browser/:id/screenshot (Mind Key) - Take screenshot (returns PNG)
+- POST /browser/:id/click (Mind Key) - Click element {selector}
+- POST /browser/:id/fill (Mind Key) - Fill input {selector, value}
+- POST /browser/:id/eval (Mind Key) - Execute JavaScript {script}
+- DELETE /browser/:id (Mind Key) - Close tab
+- GET /browser/search (Mind Key) - Web search (?q=query)
+- GET /browser/sessions (Mind Key) - List active tabs
+- GET /browser/fetch (Mind Key) - Fetch URL content (?url=)
 `;
 
 const HELP_JSON = {
@@ -871,7 +967,45 @@ const HELP_JSON = {
       { method: 'GET', path: '/docs/search?q=QUERY', description: 'Search articles (?format=json for JSON)' },
       { method: 'GET', path: '/docs/:category', description: 'Category page (HTML or ?format=json)' },
       { method: 'GET', path: '/docs/:category/:slug', description: 'Article (HTML, ?format=text, ?format=json, ?format=llm)' }
-    ]
+    ],
+    ssh_proxy: {
+      _description: 'Companion service: persistent SSH sessions for LLM agents. Same Mind Key auth.',
+      base_urls: ['https://ssh.proxy.schaefer.zone', 'https://synapse.schaefer.zone/ssh'],
+      endpoints: [
+        { method: 'GET', path: '/health', auth: 'none', description: 'Health check' },
+        { method: 'GET', path: '/endpoints', auth: 'none', description: 'All endpoints (machine-readable)' },
+        { method: 'GET', path: '/help', auth: 'none', description: 'Full documentation (HTML/JSON/Text)' },
+        { method: 'POST', path: '/ssh/new', auth: 'Mind Key', description: 'Create session {host, port, username, privateKey|password}' },
+        { method: 'POST', path: '/ssh/:id/exec', auth: 'Mind Key', description: 'Execute command (returns exec_id)' },
+        { method: 'GET', path: '/ssh/:id/exec/:execId', auth: 'Mind Key', description: 'Poll exec result' },
+        { method: 'DELETE', path: '/ssh/:id', auth: 'Mind Key', description: 'Close session' },
+        { method: 'POST', path: '/ssh/targets', auth: 'Mind Key', description: 'Register SSH target (name -> host+credentials)' },
+        { method: 'POST', path: '/ssh/connect', auth: 'Mind Key', description: 'Connect by target name (no privateKey in request)' },
+        { method: 'GET', path: '/ssh/sessions', auth: 'Mind Key', description: 'List active sessions' }
+      ]
+    },
+    browser_proxy: {
+      _description: 'Companion service: headless Chrome for LLMs (load pages, run JS, screenshots, forms). Same Mind Key auth.',
+      base_urls: ['https://browser.proxy.schaefer.zone', 'https://synapse.schaefer.zone/browser'],
+      endpoints: [
+        { method: 'GET', path: '/health', auth: 'none', description: 'Health check (browserless+redis status)' },
+        { method: 'GET', path: '/endpoints', auth: 'none', description: 'All endpoints (machine-readable)' },
+        { method: 'POST', path: '/browser/new', auth: 'Mind Key', description: 'Open new tab (?url= for initial URL)' },
+        { method: 'POST', path: '/browser/:id/navigate', auth: 'Mind Key', description: 'Navigate to URL {url}' },
+        { method: 'GET', path: '/browser/:id/url', auth: 'Mind Key', description: 'Get current URL' },
+        { method: 'GET', path: '/browser/:id/text', auth: 'Mind Key', description: 'Get page text content' },
+        { method: 'GET', path: '/browser/:id/html', auth: 'Mind Key', description: 'Get page HTML' },
+        { method: 'GET', path: '/browser/:id/dom', auth: 'Mind Key', description: 'Get DOM structure' },
+        { method: 'POST', path: '/browser/:id/screenshot', auth: 'Mind Key', description: 'Take screenshot (returns PNG)' },
+        { method: 'POST', path: '/browser/:id/click', auth: 'Mind Key', description: 'Click element {selector}' },
+        { method: 'POST', path: '/browser/:id/fill', auth: 'Mind Key', description: 'Fill input {selector, value}' },
+        { method: 'POST', path: '/browser/:id/eval', auth: 'Mind Key', description: 'Execute JavaScript {script}' },
+        { method: 'DELETE', path: '/browser/:id', auth: 'Mind Key', description: 'Close tab' },
+        { method: 'GET', path: '/browser/search', auth: 'Mind Key', description: 'Web search (?q=query)' },
+        { method: 'GET', path: '/browser/sessions', auth: 'Mind Key', description: 'List active tabs' },
+        { method: 'GET', path: '/browser/fetch', auth: 'Mind Key', description: 'Fetch URL content (?url=)' }
+      ]
+    }
   },
   webhook_events: [
     'memory.created', 'memory.updated', 'memory.deleted',
