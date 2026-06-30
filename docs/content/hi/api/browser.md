@@ -7,7 +7,7 @@ audience: ["human", "llm"]
 tags: ["api", "browser", "automation", "playwright"]
 difficulty: "advanced"
 updated: "2026-06-27"
-llm_context: |
+llm_context: "|"
   Browser Proxy is a SEPARATE Docker service (port 13000), NOT a Synapse endpoint.
   Synapse endpoints do NOT include /browser/* paths.
   For browser automation, use the MCP browser_new tool OR connect to the browser-proxy service directly.

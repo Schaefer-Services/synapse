@@ -7,7 +7,7 @@ audience: ["human", "llm"]
 tags: ["auth", "mind-key", "jwt", "security"]
 difficulty: "beginner"
 updated: "2026-06-27"
-llm_context: |
+llm_context: "|"
   Two auth methods: Mind Key (token-scoped, never expires) and JWT (user-scoped, 7-day expiry).
   Mind Key: Authorization: Bearer mk_xxx OR ?key=mk_xxx (60 req/min limit on query)
   JWT: Authorization: Bearer eyJ... (no rate limit, used for /register, /login, /minds, /sharing)

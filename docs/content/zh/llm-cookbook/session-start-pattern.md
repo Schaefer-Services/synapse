@@ -7,7 +7,7 @@ audience: ["llm"]
 tags: ["cookbook", "session", "pattern", "startup"]
 difficulty: "beginner"
 updated: "2026-06-27"
-llm_context: |
+llm_context: "|"
   ALWAYS at session start: 1) GET /memory/recall, 2) GET /chat/poll, 3) GET /mind/tasks?status=in_progress
   Build system prompt from recall output.
   Process unread chat messages before doing new work.

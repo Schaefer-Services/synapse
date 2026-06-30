@@ -7,7 +7,7 @@ audience: ["human", "llm"]
 tags: ["api", "variables", "kv-store", "state"]
 difficulty: "beginner"
 updated: "2026-06-27"
-llm_context: |
+llm_context: "|"
   Auth: Mind Key
   Set: POST /var { key, value }
   Get: GET /var/:key

@@ -7,7 +7,7 @@ audience: ["human", "llm"]
 tags: ["mcp", "claude", "desktop", "integration"]
 difficulty: "beginner"
 updated: "2026-06-27"
-llm_context: |
+llm_context: "|"
   Config file: ~/Library/Application Support/Claude/claude_desktop_config.json (macOS)
                %APPDATA%\Claude\claude_desktop_config.json (Windows)
   MCP server command: npx -y synapse-mcp-api@latest

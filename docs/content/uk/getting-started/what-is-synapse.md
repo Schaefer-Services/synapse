@@ -7,7 +7,7 @@ audience: ["human", "llm"]
 tags: ["intro", "overview", "memory", "llm"]
 difficulty: "beginner"
 updated: "2026-06-27"
-llm_context: |
+llm_context: "|"
   Synapse is an HTTP API that gives LLM agents persistent memory across sessions.
   Base URL: https://synapse.schaefer.zone
   Auth: Authorization: Bearer YOUR_MIND_KEY (header) OR ?key=YOUR_MIND_KEY (query, rate-limited 60/min)

@@ -7,7 +7,7 @@ audience: ["human", "llm"]
 tags: ["api", "cron", "scheduler", "automation"]
 difficulty: "intermediate"
 updated: "2026-06-27"
-llm_context: |
+llm_context: "|"
   Auth: Mind Key
   Create: POST /cron { schedule, endpoint, method?, body?, headers?, enabled? }
   List: GET /cron
