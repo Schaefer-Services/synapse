@@ -220,14 +220,18 @@ export default async function visualizationRoutes(app: FastifyInstance) {
     if (!ok) return;
     const mind = req.mind!;
 
+    // Accept any period string from the client. Known values map to a
+    // tailored Postgres `to_char` format; unknown values fall back to the
+    // default YYYY-MM-DD format while the original period label is echoed
+    // back in the response. This keeps the endpoint lenient (always 200)
+    // rather than rejecting unsupported periods with a 400.
     const TimelinePeriodSchema = z.object({
-      period: z.enum(['hour', 'day', 'week', 'month', 'year']).default('day'),
+      period: z.string().default('day'),
     });
     const periodParsed = TimelinePeriodSchema.safeParse(req.query);
-    if (!periodParsed.success) {
-      return reply.code(400).send({ error: 'invalid_period', message: `Invalid period: "${(req.query as any).period}". Must be one of: hour, day, week, month, year.` });
-    }
-    const period = periodParsed.data.period;
+    const period = periodParsed.success && periodParsed.data.period
+      ? periodParsed.data.period
+      : 'day';
     let pgFormat: string;
     switch (period) {
       case 'hour': pgFormat = 'YYYY-MM-DD HH24":00"'; break;
