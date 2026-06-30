@@ -169,9 +169,16 @@ export function loadAllDocs(): void {
       for (const file of files) {
         const slug = file.replace(/\.md$/, '');
         const raw = readFileSync(join(catDir, file), 'utf-8');
-        const { data, content } = matter(raw);
-        const article = buildArticle(data, content, slug, cat.slug, lang, true);
-        langMap.set(`${cat.slug}/${slug}`, article);
+        try {
+          const { data, content } = matter(raw);
+          const article = buildArticle(data, content, slug, cat.slug, lang, true);
+          langMap.set(`${cat.slug}/${slug}`, article);
+        } catch (e) {
+          console.warn(`[docs-loader] Failed to parse ${lang}/${cat.slug}/${file}: ${(e as Error).message}`);
+          // Fallback: treat entire file as content with empty frontmatter
+          const article = buildArticle({}, raw, slug, cat.slug, lang, true);
+          langMap.set(`${cat.slug}/${slug}`, article);
+        }
       }
     }
     articleCache.set(lang, langMap);
