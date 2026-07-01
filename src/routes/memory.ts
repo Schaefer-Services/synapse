@@ -142,7 +142,10 @@ function reqMeta(req: FastifyRequest) {
 export default async function (app: FastifyInstance) {
 
   // GET /memory – recall all memories
-  app.get('/memory', async (req, reply) => {
+  // STREAMING FIX 2026-07-01: same as /memory/recall — large JSON responses
+  // with ?key= auth can stall under nginx buffering. Disable compression
+  // and tell nginx to stream directly.
+  app.get('/memory', { compress: false }, async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
     const mind = req.mind!;
@@ -156,6 +159,7 @@ export default async function (app: FastifyInstance) {
         offset: parseInt(query.offset) || 0,
       });
 
+      reply.header('X-Accel-Buffering', 'no');
       return {
         memories,
         count: memories.length,
@@ -176,13 +180,29 @@ export default async function (app: FastifyInstance) {
   // on DB errors. Previously a single "Connection terminated unexpectedly"
   // error would propagate as a 500 and confuse LLM clients into thinking
   // their Mind Key was wrong. Now: 503 + clear retry hint.
-  app.get('/memory/recall', async (req, reply) => {
+  //
+  // STREAMING FIX 2026-07-01: `compress: false` + `X-Accel-Buffering: no`.
+  // Problem: with ?key= auth, large text/plain responses (870KB for 1000
+  // memories) intermittently took 30+ seconds to stream, causing open-tool
+  // clients (DeepSeek) to see an "empty page" on timeout. Root cause:
+  // Fastify's @fastify/compress plugin buffers the entire response to
+  // compute Content-Length for gzip, but when combined with the onSend
+  // hook that sets X-RateLimit-* headers on ?key= requests, nginx's
+  // proxy_buffering interacts badly and stalls the stream.
+  // Fix: disable compression for this route and tell nginx (via
+  // X-Accel-Buffering: no) to stream the response immediately without
+  // buffering. The response is already text/plain UTF-8 which compresses
+  // well, but the 1-2x transfer size increase is worth the reliability.
+  app.get('/memory/recall', { compress: false }, async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
     const mind = req.mind!;
     try {
       const prompt = await recallAsPrompt(mind.id, mind.name);
-      reply.type('text/plain').send(prompt);
+      // X-Accel-Buffering: no tells nginx to stream the response directly
+      // without buffering. This prevents the 30s-stall issue on ?key= requests.
+      reply.header('X-Accel-Buffering', 'no');
+      reply.type('text/plain; charset=utf-8').send(prompt);
     } catch (err: any) {
       req.log.error({ err: err.message, mindId: mind.id, isDbError: !!err?.isDbError }, '/memory/recall: DB query failed');
       // 503 Service Unavailable — distinguishes DB failures from real 500s.
@@ -198,7 +218,8 @@ export default async function (app: FastifyInstance) {
   });
 
   // GET /memory/search?q=...
-  app.get('/memory/search', async (req, reply) => {
+  // STREAMING FIX 2026-07-01: same buffering fix as /memory/recall
+  app.get('/memory/search', { compress: false }, async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
     const mind = req.mind!;
@@ -209,6 +230,7 @@ export default async function (app: FastifyInstance) {
 
     try {
       const results = await searchMemories(mind.id, q, 50);
+      reply.header('X-Accel-Buffering', 'no');
       return {
         results,
         count: results.length,
