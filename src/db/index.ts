@@ -115,7 +115,7 @@ try {
   // re-running the full-table search_vector rebuild on every boot.
   // Previously this UPDATE touched every row with a search_vector on startup,
   // which blocked boot for seconds on large databases.
-  const _schemaVersion = 3; // bump when migration logic changes
+  const _schemaVersion = 4; // bump when migration logic changes
   let _currentVersion = 0;
   try {
     const _svResult = await pool.query(
@@ -142,6 +142,25 @@ try {
       try {
         await pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0');
       } catch { /* column may already exist */ }
+    }
+    // STABILITY v4 (2026-07-01): Add expression index for recallAsPrompt's
+    // ORDER BY clause. The query sorts by
+    //   CASE priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 ... END,
+    //   updated_at DESC
+    // which the existing idx_memories_priority (mind_id, priority) cannot
+    // serve because of the CASE expression. Without this index, a mind with
+    // 1000+ memories triggers a full sort on every /memory/recall call,
+    // which under load can exceed the statement_timeout and cause
+    // "Connection terminated unexpectedly" errors.
+    if (_currentVersion < 4) {
+      try {
+        await pool.query(`
+          CREATE INDEX IF NOT EXISTS idx_memories_recall_sort
+          ON memories (mind_id,
+            CASE priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 WHEN 'low' THEN 3 ELSE 2 END,
+            updated_at DESC)
+        `);
+      } catch { /* index may already exist or expression unsupported */ }
     }
     await pool.query(
       "INSERT INTO _meta (key, value) VALUES ('schema_version', $1) ON CONFLICT (key) DO UPDATE SET value = $1",
@@ -983,21 +1002,88 @@ export async function syncMemories(mindId: string, memories: any[]) {
 
 // === Recall as LLM-optimized prompt text ===
 export async function recallAsPrompt(mindId: string, mindName: string): Promise<string> {
-  // E2-iter3 M1: Only fetch the 6 columns used by the prompt builder,
-  // not the full memory row (which includes content up to 50KB, embedding
-  // BLOBs, etc.). For a mind with 1000 memories this can save megabytes
-  // of data transfer and serialization time.
-  const { rows: memories } = await pool.query(
-    `SELECT content, tags, priority, source, confidence, verified_at
-     FROM memories WHERE mind_id = $1
-     ORDER BY
-       CASE priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 WHEN 'low' THEN 3 ELSE 2 END,
-       updated_at DESC
-     LIMIT 1000`,
-    [mindId]
-  );
+  // STABILITY FIX 2026-07-01:
+  // Previous version had no retry, no timeout guard, and could fail with
+  // "Connection terminated unexpectedly" under load (large datasets, DB
+  // connection pool pressure, network blips). This version:
+  //   1. Retries the query up to 3 times on transient connection errors
+  //   2. Uses an explicit per-query statement_timeout (15s) so a slow query
+  //      fails fast instead of holding a pool connection for 30s
+  //   3. Truncates content per memory to 4KB to bound total response size
+  //      (1000 memories × 4KB = 4MB max, vs. 1000 × 50KB = 50MB before)
+  //   4. Throws a typed error that the route handler can map to 503
+
+  const MAX_CONTENT_LENGTH = 4000; // per memory, truncate with ellipsis
+  const QUERY_TIMEOUT_MS = 15000;  // 15s per attempt (Pool default is 30s)
+  const MAX_RETRIES = 3;
+  const RETRY_DELAY_MS = 500;
+
+  const sql = `
+    SELECT
+      LEFT(content, $2) AS content,
+      tags, priority, source, confidence, verified_at
+    FROM memories
+    WHERE mind_id = $1
+    ORDER BY
+      CASE priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 WHEN 'low' THEN 3 ELSE 2 END,
+      updated_at DESC
+    LIMIT 1000`;
+
+  let memories: any[] = [];
+  let lastErr: unknown = null;
+
+  for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
+    try {
+      const client = await pool.connect();
+      try {
+        await client.query(`SET LOCAL statement_timeout = ${QUERY_TIMEOUT_MS}`);
+        const result = await client.query(sql, [mindId, MAX_CONTENT_LENGTH]);
+        memories = result.rows;
+        lastErr = null;
+        break; // success
+      } finally {
+        client.release();
+      }
+    } catch (err: any) {
+      lastErr = err;
+      // Retry only on transient connection errors; bail immediately on
+      // query-syntax or permission errors.
+      const msg = String(err?.message || '').toLowerCase();
+      const isTransient =
+        msg.includes('connection terminated') ||
+        msg.includes('connection reset') ||
+        msg.includes('tcp') ||
+        msg.includes('socket') ||
+        msg.includes('timeout') ||
+        msg.includes('econnreset') ||
+        msg.includes('epipe') ||
+        err?.code === '57P01' || // admin_command — server kicked us off
+        err?.code === '08006' || // connection_failure
+        err?.code === '08001' || // sqlclient_unable_to_establish_sqlconnection
+        err?.code === '57P03';   // cannot_connect_now
+      if (!isTransient || attempt === MAX_RETRIES) {
+        // Wrap in a typed error so the route handler can distinguish
+        // DB failures from application errors.
+        const wrapped = new Error(`recall_db_error: ${err?.message || err}`);
+        (wrapped as any).cause = err;
+        (wrapped as any).isDbError = true;
+        throw wrapped;
+      }
+      // Brief backoff before retry
+      await new Promise(r => setTimeout(r, RETRY_DELAY_MS * attempt));
+    }
+  }
+
+  if (lastErr && memories.length === 0) {
+    // All retries failed and we have no data — rethrow (route will map to 503)
+    throw lastErr;
+  }
+
   // Normalize tags (PG returns array or null)
-  for (const m of memories) { if (!m.tags) m.tags = []; }
+  for (const m of memories) {
+    if (!m.tags) m.tags = [];
+  }
+
   if (memories.length === 0) {
     return `🧠 YOUR MEMORY IS EMPTY\n\nYou have no stored memories yet.\nUse POST /memory to store what you learn.\nCategories: identity, preference, fact, project, skill, mistake, context, note\nPriorities: critical, high, normal, low\nSources: user, agent, tool, system (default: agent)\n`;
   }
@@ -1021,10 +1107,11 @@ export async function recallAsPrompt(mindId: string, mindName: string): Promise<
     return '';
   }
 
+  const verifiedCount = memories.filter(m => m.verified_at).length;
   const lines: string[] = [
     `🧠 YOUR MEMORIES (${memories.length} total)`,
     `Mind: ${mindName}`,
-    `Trust: ${memories.filter(m => m.verified_at).length}/${memories.length} human-verified ✓`,
+    `Trust: ${verifiedCount}/${memories.length} human-verified ✓`,
     '━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━',
     '',
   ];

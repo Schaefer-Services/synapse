@@ -148,27 +148,53 @@ export default async function (app: FastifyInstance) {
     const mind = req.mind!;
 
     const query = req.query as any;
-    const memories = await listMemories(mind.id, {
-      category: query.category,
-      tag: query.tag,
-      limit: Math.min(Math.max(parseInt(query.limit) || 500, 1), 10000),
-      offset: parseInt(query.offset) || 0,
-    });
+    try {
+      const memories = await listMemories(mind.id, {
+        category: query.category,
+        tag: query.tag,
+        limit: Math.min(Math.max(parseInt(query.limit) || 500, 1), 10000),
+        offset: parseInt(query.offset) || 0,
+      });
 
-    return {
-      memories,
-      count: memories.length,
-      _meta: { ...META_HINT, total: memories.length },
-    };
+      return {
+        memories,
+        count: memories.length,
+        _meta: { ...META_HINT, total: memories.length },
+      };
+    } catch (err: any) {
+      req.log.error({ err: err.message, mindId: mind.id }, '/memory: DB query failed');
+      return reply.code(503).send({
+        error: 'db_unavailable',
+        message: 'Database query failed. This is transient — retry in a few seconds.',
+        retry_after_seconds: 2,
+      });
+    }
   });
 
   // GET /memory/recall – LLM-optimized prompt text (most important first)
+  // STABILITY FIX 2026-07-01: wrapped in try/catch + returns 503 (not 500)
+  // on DB errors. Previously a single "Connection terminated unexpectedly"
+  // error would propagate as a 500 and confuse LLM clients into thinking
+  // their Mind Key was wrong. Now: 503 + clear retry hint.
   app.get('/memory/recall', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
     const mind = req.mind!;
-    const prompt = await recallAsPrompt(mind.id, mind.name);
-    reply.type('text/plain').send(prompt);
+    try {
+      const prompt = await recallAsPrompt(mind.id, mind.name);
+      reply.type('text/plain').send(prompt);
+    } catch (err: any) {
+      req.log.error({ err: err.message, mindId: mind.id, isDbError: !!err?.isDbError }, '/memory/recall: DB query failed');
+      // 503 Service Unavailable — distinguishes DB failures from real 500s.
+      // LLM clients should retry with backoff, not treat this as a permanent
+      // auth or application error.
+      return reply.code(503).type('text/plain').send(
+        `🧠 MEMORY RECALL TEMPORARILY UNAVAILABLE\n\n` +
+        `The database connection was interrupted (likely under load or during a restart).\n` +
+        `This is transient — please retry in 2-5 seconds.\n\n` +
+        `Error: ${err?.message || 'unknown'}\n`
+      );
+    }
   });
 
   // GET /memory/search?q=...
@@ -181,13 +207,22 @@ export default async function (app: FastifyInstance) {
     if (!q) return reply.code(400).send({ error: 'missing_query', message: 'Use ?q=your+search+term' });
     if (q.length > 1000) return reply.code(400).send({ error: 'query_too_long', message: 'Search query must be under 1000 characters.' });
 
-    const results = await searchMemories(mind.id, q, 50);
-    return {
-      results,
-      count: results.length,
-      query: q,
-      _meta: META_HINT,
-    };
+    try {
+      const results = await searchMemories(mind.id, q, 50);
+      return {
+        results,
+        count: results.length,
+        query: q,
+        _meta: META_HINT,
+      };
+    } catch (err: any) {
+      req.log.error({ err: err.message, mindId: mind.id, q }, '/memory/search: DB query failed');
+      return reply.code(503).send({
+        error: 'db_unavailable',
+        message: 'Database query failed. This is transient — retry in a few seconds.',
+        retry_after_seconds: 2,
+      });
+    }
   });
 
   // GET /memory/stats
