@@ -11,8 +11,7 @@ import {
   getUserById, listAllUsers, pool,
   isAdmin, isUserDisabled, getUserBannerInfo,
   CATEGORIES, PRIORITIES, SOURCES,
-  verifyMemory, unverifyMemory, getUnverifiedMemories,
-  getContradictions, getAuditLog, writeAudit, storeMemory,
+  getAuditLog, writeAudit, storeMemory,
   // Screen Remote Agent
   createInstallCode, listComputers, getComputer, deleteComputer, disableComputer,
   createCommand, listCommands,
@@ -110,7 +109,6 @@ export function shell(
       <ul style="list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:2px;align-items:center">
         <li><a href="/user/dashboard">${t(l, 'nav.dashboard')}</a></li>
         <li><a href="/user/memories">${t(l, 'nav.memories')}</a></li>
-        <li><a href="/user/verify" class="nav-hide-sm">${t(l, 'nav.verify')}</a></li>
         <li><a href="/user/minds">${t(l, 'nav.minds')}</a></li>
         <li><a href="/user/tasks" class="nav-hide-sm">${t(l, 'nav.tasks')}</a></li>
         <li><a href="/user/audit" class="nav-hide-sm">${t(l, 'nav.audit')}</a></li>
@@ -341,26 +339,18 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
       }
     }
     let totalMemories = 0;
-    let totalUnverified = 0;
-    let totalVerified = 0;
     for (const m of minds) {
       const s = statsMap.get(m.id) || { total: 0, verified: 0, unverified: 0 };
       (m as any).memory_count = s.total;
-      (m as any).unverified_count = s.unverified;
-      (m as any).verified_count = s.verified;
       totalMemories += s.total;
-      totalUnverified += s.unverified;
-      totalVerified += s.verified;
     }
     const mindsBlock = minds.length ? `
       <div class="table-wrap"><table>
-        <tr><th>${t(lang, 'dash.your_minds')}</th><th>${t(lang, 'dash.memories')}</th><th>${t(lang, 'dash.verified')}</th><th>${t(lang, 'dash.pending_verification')}</th><th>${t(lang, 'minds.mind_key')}</th><th>${t(lang, 'mem.created')}</th><th></th></tr>
+        <tr><th>${t(lang, 'dash.your_minds')}</th><th>${t(lang, 'dash.memories')}</th><th>${t(lang, 'minds.mind_key')}</th><th>${t(lang, 'mem.created')}</th><th></th></tr>
         ${minds.map((m: any) => `
           <tr>
             <td><strong>${escapeHtml(m.name)}</strong></td>
             <td>${m.memory_count}</td>
-            <td>${m.verified_count}</td>
-            <td>${m.unverified_count > 0 ? `<a href="/user/verify?mind=${m.id}" style="color:var(--warn);font-weight:600">${m.unverified_count}</a>` : `<span class="muted">0</span>`}</td>
             <td><code style="font-size:0.8em">${escapeHtml(m.mind_key.slice(0, 20))}...</code></td>
             <td class="muted">${new Date(m.created_at * 1000).toISOString().slice(0, 10)}</td>
             <td>
@@ -371,13 +361,6 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
         `).join('')}
       </table></div>
 ` : `<p class="muted">${t(lang, 'dash.no_minds')}</p>`;
-
-    // Show a prominent alert if there are unverified memories.
-    const verifyAlert = totalUnverified > 0 ? `
-      <div class="card warn" style="margin-bottom:16px">
-        <strong>⚠️ ${totalUnverified} ${t(lang, 'dash.pending_verification')}</strong>
-        <p style="margin:8px 0 0 0"><a class="btn" href="/user/verify" style="font-size:0.85em">${t(lang, 'nav.verify')} →</a></p>
-      </div>` : '';
 
     // Error flash from redirect (e.g. ?error=mind_create_failed)
     const errorParam = (req.query as any).error;
@@ -411,7 +394,6 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
       ${errorFlash}
       <h1>${t(lang, 'dash.title')}</h1>
       ${onboardingNudge}
-      ${verifyAlert}
       <div class="grid2">
         <div class="card" style="border-inline-start:3px solid var(--acc);text-align:center;padding:20px">
           <div style="font-size:2em;font-weight:800;color:var(--acc);line-height:1.1">${minds.length}</div>
@@ -420,14 +402,6 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
         <div class="card" style="border-inline-start:3px solid var(--acc2);text-align:center;padding:20px">
           <div style="font-size:2em;font-weight:800;color:var(--acc2);line-height:1.1">${totalMemories}</div>
           <div class="muted" style="font-size:0.85em;margin-top:4px">${t(lang, 'dash.total_memories')}</div>
-        </div>
-        <div class="card" style="border-inline-start:3px solid #60a5fa;text-align:center;padding:20px">
-          <div style="font-size:2em;font-weight:800;color:#60a5fa;line-height:1.1">${totalVerified}</div>
-          <div class="muted" style="font-size:0.85em;margin-top:4px">${t(lang, 'dash.verified')}</div>
-        </div>
-        <div class="card" style="border-inline-start:3px solid var(--warn);text-align:center;padding:20px">
-          <div style="font-size:2em;font-weight:800;color:var(--warn);line-height:1.1">${totalUnverified}</div>
-          <div class="muted" style="font-size:0.85em;margin-top:4px">${t(lang, 'dash.pending_verification')}</div>
         </div>
       </div>
       <h2>${t(lang, 'dash.your_minds')}</h2>
@@ -587,21 +561,14 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
         <button type="submit">${t(lang, 'tasks.filter')}</button>
       </form>
       <div class="card muted" style="font-size:0.9em">
-        ${memories.length} ${t(lang, 'mem.x_memories')} · ${stats.total} ${t(lang, 'mem.x_total')} · ${stats.verified || 0} ${t(lang, 'mem.x_verified')} ✓ · ${stats.unverified || 0} ${t(lang, 'mem.x_pending')}
+        ${memories.length} ${t(lang, 'mem.x_memories')} · ${stats.total} ${t(lang, 'mem.x_total')}
       </div>
       ${memories.map((m: any) => {
-        // Trust badges: source + confidence + verification status
+        // Trust badges: source + confidence
         const sourceBadge = `<span class="badge cat" title="${t(lang, 'mem.source_colon')} ${escapeHtml(m.source || 'agent')}">${escapeHtml(m.source || 'agent')}</span>`;
-        const verifiedBadge = m.verified_at
-          ? `<span class="badge" style="background:#1a3a26;color:var(--acc2)" title="${t(lang, 'mem.verified_by_human')} ${new Date(m.verified_at * 1000).toISOString().slice(0,19)}">${t(lang, 'mem.verified_text')}</span>`
-          : `<span class="badge" style="background:#3a2f1f;color:var(--warn)" title="${t(lang, 'mem.not_yet_verified')}">${t(lang, 'mem.unverified_text')}</span>`;
         const confBadge = m.confidence !== undefined && m.confidence !== null
           ? `<span class="badge cat" title="${t(lang, 'mem.confidence')}">${(m.confidence * 100).toFixed(0)}%</span>`
           : '';
-        // Verify/Unverify button
-        const verifyBtn = m.verified_at
-          ? `<form method="POST" action="/user/memories/${m.id}/unverify?mind=${mind.id}" style="display:inline"><button type="submit" class="secondary btn-sm" title="${t(lang, 'mem.revoke_verification')}">${t(lang, 'mem.unverify')}</button></form>`
-          : `<form method="POST" action="/user/memories/${m.id}/verify?mind=${mind.id}" style="display:inline"><button type="submit" class="btn-sm" style="background:var(--acc2);color:#0a0c10" title="${t(lang, 'mem.mark_verified')}">✓ ${t(lang, 'mem.verify')}</button></form>`;
         return `
         <div class="card" style="margin-bottom:8px">
           <div style="display:flex;justify-content:space-between;align-items:start;flex-wrap:wrap;gap:6px">
@@ -611,10 +578,8 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
               ${m.key ? `<code style="font-size:0.8em">${escapeHtml(m.key)}</code>` : ''}
               ${sourceBadge}
               ${confBadge}
-              ${verifiedBadge}
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap">
-              ${verifyBtn}
               <a class="btn secondary" href="/user/memories/${m.id}/edit?mind=${mind.id}">${t(lang, 'common.edit')}</a>
               <form method="POST" action="/user/memories/${m.id}/delete?mind=${mind.id}" style="display:inline"
                     data-confirm="${escapeHtml(t(lang, 'mem.delete_confirm'))}" onsubmit="return confirm(this.dataset.confirm)">
@@ -624,7 +589,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
           </div>
           <pre style="margin:8px 0 4px 0;font-size:0.9em;white-space:pre-wrap">${escapeHtml(m.content)}</pre>
           ${m.tags.length > 0 ? `<div>${m.tags.map((t: string) => `<span class="tag">${escapeHtml(t)}</span>`).join('')}</div>` : ''}
-          <div class="muted" style="font-size:0.78em;margin-top:4px">${t(lang, 'mem.updated_prefix')} ${new Date(m.updated_at * 1000).toISOString().slice(0,19)}${m.verified_at ? ` · ${t(lang, 'mem.verified_prefix')} ${new Date(m.verified_at * 1000).toISOString().slice(0,19)}` : ''}</div>
+          <div class="muted" style="font-size:0.78em;margin-top:4px">${t(lang, 'mem.updated_prefix')} ${new Date(m.updated_at * 1000).toISOString().slice(0,19)}</div>
         </div>`;
       }).join('')}
       <h2>${t(lang, 'mem.add_memory')}</h2>
@@ -743,179 +708,8 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
     return reply.redirect(`/user/memories?mind=${mindId}`, 303);
   });
 
-  // POST /memories/:id/verify — mark as human-verified ground truth
-  app.post<{ Params: { id: string } }>('/user/memories/:id/verify', async (req, reply) => {
-    const userId = (req as any).userId;
-    const minds = await listMinds(userId);
-    const mindId = (req.query as any).mind;
-    const mind = minds.find(m => m.id === mindId);
-    if (!mind) return reply.redirect('/user/dashboard', 303);
-    const result = await verifyMemory(mind.id, req.params.id, userId);
-    if (result) {
-      await writeAudit(mind.id, {
-        action: 'memory.verified',
-        target_id: req.params.id,
-        details: { verified_by: userId, via: 'admin_ui' },
-        actor: 'human',
-      });
-    }
-    // Redirect back to a safe default (Referer is attacker-controlled — never trust it)
-    return reply.redirect(`/user/memories?mind=${mindId}`, 303);
-  });
-
-  // POST /memories/:id/unverify — revoke human verification
-  app.post<{ Params: { id: string } }>('/user/memories/:id/unverify', async (req, reply) => {
-    const userId = (req as any).userId;
-    const minds = await listMinds(userId);
-    const mindId = (req.query as any).mind;
-    const mind = minds.find(m => m.id === mindId);
-    if (!mind) return reply.redirect('/user/dashboard', 303);
-    const result = await unverifyMemory(mind.id, req.params.id);
-    if (result) {
-      await writeAudit(mind.id, {
-        action: 'memory.unverified',
-        target_id: req.params.id,
-        details: { revoked_by: userId, via: 'admin_ui' },
-        actor: 'human',
-      });
-    }
-    // Redirect back to a safe default (Referer is attacker-controlled — never trust it)
-    return reply.redirect(`/user/memories?mind=${mindId}`, 303);
-  });
-
-  // ===================================================================
-  // Verification Queue: GET /verify
-  // Shows all unverified memories across all of the user's minds.
-  // The human reviews them and either verifies (✓) or deletes.
-  // ===================================================================
-  app.get('/user/verify', async (req, reply) => {
-    const userId = (req as any).userId;
-    const lang = detectLang(req);
-    const minds = await listMinds(userId);
-    const selectedMindId = (req.query as any).mind || minds[0]?.id;
-
-    // Gather unverified memories from the selected mind (or all minds).
-    let unverified: any[] = [];
-    const mindMap = new Map(minds.map((m: any) => [m.id, m]));
-    if (selectedMindId && mindMap.has(selectedMindId)) {
-      unverified = (await getUnverifiedMemories(selectedMindId, 200)).map((m: any) => ({
-        ...m,
-        mind_name: mindMap.get(selectedMindId).name,
-      }));
-    } else {
-      // Aggregate across all minds (cap at 50 per mind to avoid overload)
-      for (const m of minds) {
-        const items = (await getUnverifiedMemories(m.id, 50)).map((item: any) => ({
-          ...item,
-          mind_name: m.name,
-        }));
-        unverified.push(...items);
-      }
-    }
-
-    // Also surface potential contradictions as a separate section.
-    const contradictions = selectedMindId && mindMap.has(selectedMindId)
-      ? await getContradictions(selectedMindId)
-      : [];
-
-    const mindSelect = await (async () => {
-      // E2-5: Batch query for unverified counts across all minds instead of
-      // N individual getStats() calls (each doing 2 queries).
-      const mindIds = minds.map((m: any) => m.id);
-      const unverifiedMap = new Map<string, number>();
-      if (mindIds.length > 0) {
-        try {
-          const { rows } = await pool.query(
-            `SELECT mind_id, COUNT(*) AS cnt
-             FROM memories
-             WHERE mind_id = ANY($1) AND verified_at IS NULL
-             GROUP BY mind_id`,
-            [mindIds]
-          );
-          for (const r of rows) unverifiedMap.set(r.mind_id, r.cnt);
-        } catch { /* ignore */ }
-      }
-      return minds.map((m: any) => {
-        const unv = unverifiedMap.get(m.id) || 0;
-        return `<option value="${m.id}" ${m.id === selectedMindId ? 'selected' : ''}>${escapeHtml(m.name)} (${unv} ${t(lang, 'verify.pending_count')})</option>`;
-      }).join('');
-    })();
-    const allMindsOption = `<option value="" ${!selectedMindId ? 'selected' : ''}>${t(lang, 'verify.all_minds')}</option>`;
-
-    return reply.type('text/html').send(shell(t(lang, 'verify.title'), `
-      <h1>${t(lang, 'verify.title')}</h1>
-      <div class="card muted" style="font-size:0.9em;margin-bottom:16px">
-        ${t(lang, 'verify.unverified_count', { count: String(unverified.length) })}${selectedMindId ? ` ${t(lang, 'verify.in_mind')} ${escapeHtml(mindMap.get(selectedMindId).name)}` : ` ${t(lang, 'verify.across_all_minds')}`}.
-        ${t(lang, 'verify.becomes_ground_truth')}
-      </div>
-      <form method="GET" action="/user/verify" style="margin-bottom:16px">
-        <select name="mind" style="width:auto" aria-label="${t(lang, 'nav.minds')}" onchange="this.form.submit()">
-          ${allMindsOption}
-          ${mindSelect}
-        </select>
-      </form>
-      ${unverified.length === 0 ? `
-        <div class="card ok">
-          <strong>${t(lang, 'verify.all_caught_up')}</strong>
-          <p class="muted" style="margin:6px 0 0 0">${t(lang, 'verify.all_caught_up_body')}</p>
-        </div>
-      ` : unverified.map((m: any) => {
-        const sourceBadge = `<span class="badge cat">${escapeHtml(m.source || 'agent')}</span>`;
-        const confBadge = m.confidence !== undefined
-          ? `<span class="badge cat" title="${t(lang, 'mem.confidence')}">${(m.confidence * 100).toFixed(0)}%</span>`
-          : '';
-        return `
-        <div class="card" style="margin-bottom:8px">
-          <div style="display:flex;justify-content:space-between;align-items:start;flex-wrap:wrap;gap:6px;margin-bottom:6px">
-            <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center">
-              <span class="badge cat">${m.category}</span>
-              <span class="badge ${m.priority}">${m.priority}</span>
-              ${m.key ? `<code style="font-size:0.8em">${escapeHtml(m.key)}</code>` : ''}
-              ${sourceBadge}
-              ${confBadge}
-              <span class="badge" style="background:#3a2f1f;color:var(--warn)">${t(lang, 'mem.unverified_text')}</span>
-              ${!selectedMindId ? `<span class="tag" style="background:#1a2536;color:var(--acc)">${escapeHtml(m.mind_name)}</span>` : ''}
-            </div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap">
-              <form method="POST" action="/user/memories/${m.id}/verify?mind=${m.mind_id}" style="display:inline">
-                <button type="submit" class="btn-sm" style="background:var(--acc2);color:#0a0c10;font-weight:600">✓ ${t(lang, 'mem.verify')}</button>
-              </form>
-              <form method="POST" action="/user/memories/${m.id}/delete?mind=${m.mind_id}" style="display:inline"
-                    data-confirm="${escapeHtml(t(lang, 'mem.delete_confirm'))}" onsubmit="return confirm(this.dataset.confirm)">
-                <button type="submit" class="danger btn-sm">${t(lang, 'common.delete')}</button>
-              </form>
-            </div>
-          </div>
-          <pre style="margin:4px 0;font-size:0.9em;white-space:pre-wrap">${escapeHtml(m.content)}</pre>
-          ${m.tags.length > 0 ? `<div>${m.tags.map((t: string) => `<span class="tag">${escapeHtml(t)}</span>`).join('')}</div>` : ''}
-          <div class="muted" style="font-size:0.78em;margin-top:4px">${t(lang, 'verify.stored_label')} ${new Date(m.created_at * 1000).toISOString().slice(0,19)} · ${t(lang, 'mem.updated_prefix')} ${new Date(m.updated_at * 1000).toISOString().slice(0,19)}</div>
-        </div>`;
-      }).join('')}
-
-      ${contradictions.length > 0 ? `
-        <h2 style="margin-top:32px;color:var(--err)">${t(lang, 'verify.contradictions_count', { count: String(contradictions.length) })}</h2>
-        <div class="card err" style="margin-bottom:12px">
-          <p style="margin:0;font-size:0.9em">
-            ${t(lang, 'verify.contradictions_intro')}
-          </p>
-        </div>
-        ${contradictions.map((c: any) => `
-          <div class="card" style="margin-bottom:12px;border-color:#4a1a1a">
-            <h3 style="margin:0 0 8px 0;color:var(--err)">${t(lang, 'verify.key_count_variants', { key: escapeHtml(c.key), count: String(c.count) })}</h3>
-            ${c.variants.map((v: any, i: number) => `
-              <div style="margin:6px 0;padding:8px;background:#141923;border-radius:4px">
-                <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px;font-size:0.8em" class="muted">
-                  <span>${t(lang, 'verify.variant_label', { n: String(i + 1) })} · ${t(lang, 'verify.source_colon')} ${escapeHtml(v.source)} · ${t(lang, 'verify.confidence_colon')} ${(v.confidence * 100).toFixed(0)}%${v.verified ? ` ${t(lang, 'verify.verified_suffix')}` : ''}</span>
-                  <span>${new Date(v.updated_at * 1000).toISOString().slice(0,19)}</span>
-                </div>
-                <pre style="margin:4px 0;font-size:0.85em;white-space:pre-wrap">${escapeHtml(v.content)}</pre>
-              </div>
-            `).join('')}
-          </div>
-        `).join('')}
-      ` : ''}
-    `, userId, lang));
-  });
+  // POST /memories/:id/verify — REMOVED 2026-07-01 (verify feature deleted)
+  // POST /memories/:id/unverify — REMOVED 2026-07-01 (verify feature deleted)
 
   // ===================================================================
   // Audit Log: GET /audit
@@ -944,7 +738,6 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
     // Action types for the filter dropdown
     const actionTypes = [
       'memory.stored', 'memory.updated', 'memory.deleted',
-      'memory.verified', 'memory.unverified',
       'memory.bulk_sync', 'memory.bulk_deleted',
     ];
 

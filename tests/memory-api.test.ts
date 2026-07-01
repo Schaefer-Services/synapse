@@ -14,11 +14,7 @@
  *   GET  /memory/search        → requireMind
  *   GET  /memory/stats         → requireMind
  *   GET  /memory/:id/related   → requireMind
- *   GET  /memory/unverified    → requireMind
- *   GET  /memory/contradictions→ requireMind
  *   GET  /memory/audit         → requireMindOrUser
- *   POST /memory/:id/verify    → requireUser
- *   POST /memory/:id/unverify  → requireUser
  *   POST /memory               → requireMind
  *   POST /memory/sync          → requireMind
  *   PUT  /memory/:id           → requireMind
@@ -68,59 +64,10 @@ async function setupUserAndMind(suffix: string) {
   return { app, token, mindKey: mind.mind_key, userId, mind };
 }
 
-// === verify/unverify (requireUser — JWT auth) ===
-describe('Memory API: verify/unverify (requireUser)', async () => {
-  let app: FastifyInstance;
-  let token: string;
-  let memoryId: string;
-
-  beforeAll(async () => {
-    const ctx = await setupUserAndMind('verify');
-    app = ctx.app;
-    token = ctx.token;
-    const stored = await storeMemory(ctx.mind.id, { category: 'fact', content: 'unverified fact' });
-    memoryId = stored.id;
-  });
-
-  afterAll(async () => { await app.close(); });
-
-  it('POST /memory/:id/verify marks memory as verified', async () => {
-    const res = await app.inject({
-      method: 'POST',
-      url: `/memory/${memoryId}/verify`,
-      headers: { authorization: `Bearer ${token}` },
-    });
-    expect(res.statusCode).toBe(200);
-    expect(res.json().status).toBe('verified');
-  });
-
-  it('POST /memory/:id/unverify removes verification', async () => {
-    const res = await app.inject({
-      method: 'POST',
-      url: `/memory/${memoryId}/unverify`,
-      headers: { authorization: `Bearer ${token}` },
-    });
-    expect(res.statusCode).toBe(200);
-    expect(res.json().status).toBe('unverified');
-  });
-
-  it('POST /memory/:id/verify returns 404 for non-existent memory', async () => {
-    const res = await app.inject({
-      method: 'POST',
-      url: '/memory/00000000-0000-0000-0000-000000000000/verify',
-      headers: { authorization: `Bearer ${token}` },
-    });
-    expect(res.statusCode).toBe(404);
-  });
-
-  it('POST /memory/:id/verify returns 401 without auth', async () => {
-    const res = await app.inject({
-      method: 'POST',
-      url: `/memory/${memoryId}/verify`,
-    });
-    expect(res.statusCode).toBe(401);
-  });
-});
+// === verify/unverify — REMOVED 2026-07-01 (verify feature deleted) ===
+// The following tests were removed because the verify/unverify endpoints
+// have been deleted from the codebase. See src/routes/memory.ts and
+// src/db/index.ts for the removal comments.
 
 // === update (PUT) — requireMind ===
 describe('Memory API: update (PUT, requireMind)', async () => {
@@ -212,8 +159,8 @@ describe('Memory API: delete (DELETE, requireMind)', async () => {
   });
 });
 
-// === unverified, contradictions, related (requireMind) ===
-describe('Memory API: unverified, contradictions, related (requireMind)', async () => {
+// === related (requireMind) — unverified/contradictions removed 2026-07-01 ===
+describe('Memory API: related (requireMind)', async () => {
   let app: FastifyInstance;
   let mindKey: string;
   let memoryId: string;
@@ -230,29 +177,6 @@ describe('Memory API: unverified, contradictions, related (requireMind)', async 
 
   afterAll(async () => { await app.close(); });
 
-  it('GET /memory/unverified returns unverified memories', async () => {
-    const res = await app.inject({
-      method: 'GET',
-      url: `/memory/unverified?key=${mindKey}`,
-    });
-    expect(res.statusCode).toBe(200);
-    const body = res.json();
-    expect(body.memories).toBeDefined();
-    expect(Array.isArray(body.memories)).toBe(true);
-    expect(body.memories.length).toBeGreaterThan(0);
-  });
-
-  it('GET /memory/contradictions returns array', async () => {
-    const res = await app.inject({
-      method: 'GET',
-      url: `/memory/contradictions?key=${mindKey}`,
-    });
-    expect(res.statusCode).toBe(200);
-    const body = res.json();
-    expect(body.contradictions).toBeDefined();
-    expect(Array.isArray(body.contradictions)).toBe(true);
-  });
-
   it('GET /memory/:id/related returns related memories by tag', async () => {
     const res = await app.inject({
       method: 'GET',
@@ -262,14 +186,6 @@ describe('Memory API: unverified, contradictions, related (requireMind)', async 
     const body = res.json();
     expect(body.memories).toBeDefined();
     expect(Array.isArray(body.memories)).toBe(true);
-  });
-
-  it('GET /memory/unverified returns 401 without mind key', async () => {
-    const res = await app.inject({
-      method: 'GET',
-      url: '/memory/unverified',
-    });
-    expect(res.statusCode).toBe(401);
   });
 });
 

@@ -1337,22 +1337,7 @@ describe('Compact routes', () => {
     expect(['no_action', 'completed']).toContain(res.json().status);
   });
 
-  it('verified memories are excluded from compaction', async () => {
-    // Verify one of the existing memories
-    const memories = await listMemories(mindId, { limit: 5 });
-    if (memories.length > 0 && !memories[0].verified_at) {
-      await (await import('../src/db/index.js')).verifyMemory(mindId, memories[0].id, (await makeAuthenticatedMind()).userId);
-    }
-    // Compact with valid min_cluster_size (schema: min=2, max=20)
-    const res = await app.inject({
-      method: 'POST',
-      url: '/memory/compact',
-      headers: { Authorization: `Bearer ${mindKey}` },
-      payload: { dry_run: true, min_cluster_size: 2, older_than: 1 },
-    });
-    // Should not crash
-    expect([200, 400]).toContain(res.statusCode);
-  });
+  // REMOVED 2026-07-01: verify-related test (verify feature deleted)
 });
 
 // =========================================================================

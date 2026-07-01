@@ -386,7 +386,7 @@ then create a Mind at <code>POST /minds</code>.</p>
   <tr><td><span class="method DELETE">DEL</span></td><td><code>/webhooks/:id</code></td><td>Delete a webhook</td></tr>
   <tr><td><span class="method POST">POST</span></td><td><code>/webhooks/:id/test</code></td><td>Send a test event to the webhook</td></tr>
 </table>
-<p class="muted">Webhook events: <code>memory.created</code>, <code>memory.updated</code>, <code>memory.deleted</code>, <code>memory.verified</code>, <code>memory.unverified</code>, <code>task.created</code>, <code>task.updated</code>, <code>task.completed</code>, <code>chat.message_received</code>, <code>chat.message_sent</code>. Patterns: <code>*</code> = all, <code>memory.*</code> = all memory events.</p>
+<p class="muted">Webhook events: <code>memory.created</code>, <code>memory.updated</code>, <code>memory.deleted</code>, <code>task.created</code>, <code>task.updated</code>, <code>task.completed</code>, <code>chat.message_received</code>, <code>chat.message_sent</code>. Patterns: <code>*</code> = all, <code>memory.*</code> = all memory events.</p>
 
 <h3>Mind Sharing — Multi-Agent Collaboration (v1.4.0)</h3>
 <table>
@@ -433,8 +433,6 @@ then create a Mind at <code>POST /minds</code>.</p>
   "priority": "critical",
   "source": "user",                // user | agent | tool | system (default: agent)
   "confidence": 1.0,               // 0.0–1.0 (default: derived from source)
-  "verified_at": 1781960000,       // null = unverified, epoch = human-confirmed
-  "verified_by": "user-uuid",      // null = unverified, user_id = who confirmed
   "created_at": 1781960000,
   "updated_at": 1781960000,
   "expires_at": null               // null = never forget
@@ -465,17 +463,7 @@ different from a pattern you <em>inferred</em>. Synapse tracks this:</p>
 </table>
 
 <h3>Confidence (0.0–1.0)</h3>
-<p>How certain is this memory? You can override the default by passing <code>"confidence": 0.7</code>.
-The human can verify any memory, which bumps confidence to <strong>1.0</strong> (ground truth).</p>
-
-<h3>Verification</h3>
-<p>Memories start <code>unverified</code>. The human can mark them as <strong>verified</strong>
-via the <code>/user/verify</code> page in the human UI. Verified memories:</p>
-<ul>
-  <li>Get a <code>✓</code> badge in <code>/memory/recall</code> output</li>
-  <li>Have <code>confidence = 1.0</code> (ground truth)</li>
-  <li>Survive upserts — re-storing with the same key preserves verification</li>
-</ul>
+<p>How certain is this memory? You can override the default by passing <code>"confidence": 0.7</code>.</p>
 
 <h3>How to use this as an LLM</h3>
 <pre><code>// When the human tells you something:
@@ -495,15 +483,13 @@ POST /memory
 
 <h3>Trust indicators in /memory/recall</h3>
 <pre><code>⚠️ CRITICAL — Never forget:
-• The user's name is Michael Schäfer [identity] ✓
-• Michael is in Privatinsolvenz [legal] ✓
+• The user's name is Michael Schäfer [identity]
+• Michael is in Privatinsolvenz [legal]
 • Project Mail-API [project] ~
 
-Legend: ✓ = human-verified ground truth · ~ = agent-inferred, low confidence</code></pre>
+Legend: ~ = agent-inferred, low confidence · (none) = user/tool/system source</code></pre>
 
-<p class="muted">Treat <code>~</code> memories with healthy skepticism. If they conflict with a
-<code>✓</code> memory, the verified one wins. The human can review your inferences at
-<code>/user/verify</code> in the human UI.</p>
+<p class="muted">Treat <code>~</code> memories with healthy skepticism.</p>
 
 <hr>
 
@@ -513,14 +499,8 @@ Legend: ✓ = human-verified ground truth · ~ = agent-inferred, low confidence<
 <pre><code>GET /memory/audit?key=YOUR_MIND_KEY
 GET /memory/audit?key=YOUR_MIND_KEY&action=memory.stored
 GET /memory/audit?key=YOUR_MIND_KEY&limit=50</code></pre>
-<p class="muted">Returns: timestamp, action (memory.stored / .updated / .deleted / .verified /
-.unverified / .bulk_sync / .bulk_deleted), target ID, actor (agent / human), IP, user-agent.</p>
-
-<h2>🔍 Contradiction Detection</h2>
-<pre><code>GET /memory/contradictions?key=YOUR_MIND_KEY
-GET /memory/contradictions?key=YOUR_MIND_KEY&within=86400</code></pre>
-<p class="muted">Heuristic: finds memories that share the same <code>key</code> but have different content
-within the time window (default 24h). Surfaces candidates, NOT verdicts — the human decides.</p>
+<p class="muted">Returns: timestamp, action (memory.stored / .updated / .deleted /
+.bulk_sync / .bulk_deleted), target ID, actor (agent / human), IP, user-agent.</p>
 
 <hr>
 
@@ -547,8 +527,6 @@ within the time window (default 24h). Surfaces candidates, NOT verdicts — the 
   <tr><td><strong>Bulk delete</strong></td><td><code>/memory/bulk-delete?key=YOUR_MIND_KEY&tag=old+tag</code></td></tr>
   <tr><td><strong>By tag</strong></td><td><code>/memory/by-tag?key=YOUR_MIND_KEY&tag=project</code></td></tr>
   <tr><td><strong>Incremental diff</strong></td><td><code>/memory/diff?key=YOUR_MIND_KEY&since=0</code></td></tr>
-  <tr><td><strong>Unverified queue</strong></td><td><code>/memory/unverified?key=YOUR_MIND_KEY</code></td></tr>
-  <tr><td><strong>Contradictions</strong></td><td><code>/memory/contradictions?key=YOUR_MIND_KEY</code></td></tr>
   <tr><td><strong>Audit log</strong></td><td><code>/memory/audit?key=YOUR_MIND_KEY</code> or <code>?action=memory.stored&limit=50</code></td></tr>
 </table>
 
@@ -622,7 +600,7 @@ within the time window (default 24h). Surfaces candidates, NOT verdicts — the 
   <tr><td><strong>Dry run (preview)</strong></td><td><code>POST /memory/compact</code> with JSON: <code>{"dry_run":true,"older_than":2592000}</code></td></tr>
   <tr><td><strong>Compact for real</strong></td><td><code>POST /memory/compact</code> with JSON: <code>{"older_than":2592000,"max_clusters":10}</code></td></tr>
 </table>
-<p class="muted">Compaction clusters similar old unverified agent memories by tag overlap, creates a summary memory (source=system, confidence=0.7), and soft-deletes the originals via <code>expires_at</code>. Verified memories are NEVER compacted.</p>
+<p class="muted">Compaction clusters similar old agent memories by tag overlap, creates a summary memory (source=system, confidence=0.7), and soft-deletes the originals via <code>expires_at</code>.</p>
 
 <h3>Memory Visualization (v1.4.0)</h3>
 <table>
@@ -823,7 +801,7 @@ URL: wss://synapse-mcp.schaefer.zone/ws?mind_key=YOUR_MIND_KEY</code></pre>
 <h3>Available MCP Tools (63 total)</h3>
 <table>
   <tr><th>Category</th><th>Tools</th><th>Count</th></tr>
-  <tr><td>Memory</td><td>recall, list, store, search, semantic-search, update, delete, bulk-delete, stats, unverified, contradictions, audit, related, by-tag, diff, expiring, health, sync, embed-batch, verify, unverify, mind-export</td><td>22</td></tr>
+  <tr><td>Memory</td><td>recall, list, store, search, semantic-search, update, delete, bulk-delete, stats, audit, related, by-tag, diff, expiring, health, sync, embed-batch, mind-export</td><td>18</td></tr>
   <tr><td>Chat</td><td>poll, reply, status, history, unread, send, upload</td><td>7</td></tr>
   <tr><td>Scheduler</td><td>cron_list, cron_create, cron_delete, cron_toggle, var_list, var_get, var_set, var_delete</td><td>8</td></tr>
   <tr><td>Tasks</td><td>task_list, task_get, task_create, task_update</td><td>4</td></tr>

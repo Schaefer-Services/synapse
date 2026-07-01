@@ -6,7 +6,7 @@
  *
  * DB functions (from ../../db/index.js):
  *   listAllMemories, getMemoryById, updateMemory, deleteMemory,
- *   verifyMemory, unverifyMemory, searchMemoriesGlobal, bulkDeleteMemories
+ *   searchMemoriesGlobal, bulkDeleteMemoriesByFilter
  *
  * Shared utilities (from ./shared.js):
  *   requireAdmin, adminShell, flashMessage, escapeHtml, formatDate, truncate
@@ -17,8 +17,6 @@ import {
   getMemoryById,
   updateMemory,
   deleteMemory,
-  verifyMemory,
-  unverifyMemory,
   searchMemoriesGlobal,
   bulkDeleteMemoriesByFilter,
   CATEGORIES,
@@ -205,11 +203,8 @@ export default async function adminMemoriesRoutes(app: FastifyInstance) {
 
     // ---- Build table ----
     const rowsHtml = memories.length === 0
-      ? `<tr><td colspan="7" style="text-align:center;padding:24px;color:var(--muted)">No memories found.</td></tr>`
+      ? `<tr><td colspan="6" style="text-align:center;padding:24px;color:var(--muted)">No memories found.</td></tr>`
       : memories.map((m: any) => {
-          const verifiedBadge = m.verified_at
-            ? '<span class="badge" style="background:#1a3a26;color:var(--acc2)">✓ verified</span>'
-            : '<span class="badge" style="background:#4a1a1a;color:var(--err)">unverified</span>';
           const priClass = ['critical', 'high', 'normal', 'low'].includes(m.priority) ? m.priority : 'normal';
           return `
             <tr>
@@ -220,7 +215,6 @@ export default async function adminMemoriesRoutes(app: FastifyInstance) {
               <td><span class="badge cat">${escapeHtml(m.category)}</span></td>
               <td title="${escapeHtml(m.mind_name || m.mind_id)}">${escapeHtml(truncate(m.mind_name || m.mind_id, 20))}</td>
               <td><span class="badge ${priClass}">${escapeHtml(m.priority)}</span></td>
-              <td>${verifiedBadge}</td>
               <td class="muted">${formatDate(m.created_at)}</td>
               <td>
                 <a class="btn secondary" href="/admin/panel/memories/${encodeURIComponent(m.id)}" style="font-size:0.8em">View</a>
@@ -244,8 +238,6 @@ export default async function adminMemoriesRoutes(app: FastifyInstance) {
         onsubmit="var checked=document.querySelectorAll('input[name=selected_ids]:checked');if(checked.length===0){var el=document.getElementById('bulk-msg');if(el){el.style.display='block';el.textContent='Select at least one memory.';}return false;}return confirm('Delete '+checked.length+' selected memories? This cannot be undone.');">
         <span class="muted" style="font-size:0.85em">With selected:</span>
         <button type="submit" class="danger" style="font-size:0.85em">🗑️ Delete Selected</button>
-        <button type="button" class="secondary" style="font-size:0.85em"
-          onclick="var ids=[...document.querySelectorAll('input[name=selected_ids]:checked')].map(c=>c.value);if(ids.length===0){var el=document.getElementById('bulk-msg');if(el){el.style.display='block';el.textContent='Select at least one memory.';}return;}var btn=this;btn.disabled=true;btn.textContent='Verifying...';fetch('/admin/panel/memories/bulk-verify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({memoryIds:ids})}).then(function(r){if(r.ok)location.reload();else{btn.disabled=false;btn.textContent='✓ Verify Selected';var el=document.getElementById('bulk-msg');if(el){el.style.display='block';el.textContent='Verify failed.';}}})">✓ Verify Selected</button>
         <span id="bulk-msg" class="err" style="display:none;font-size:0.85em;padding:2px 8px"></span>
         <script>
           // Select-all checkbox
@@ -267,7 +259,6 @@ export default async function adminMemoriesRoutes(app: FastifyInstance) {
           <th>Category</th>
           <th>Mind</th>
           <th>Priority</th>
-          <th>Verified</th>
           <th>Created</th>
           <th>Actions</th>
         </tr>
@@ -300,15 +291,11 @@ export default async function adminMemoriesRoutes(app: FastifyInstance) {
 
     const html = memories.map((m: any) => {
       const priClass = ['critical', 'high', 'normal', 'low'].includes(m.priority) ? m.priority : 'normal';
-      const verifiedBadge = m.verified_at
-        ? '<span class="badge" style="background:#1a3a26;color:var(--acc2)">✓</span>'
-        : '';
       return `
         <div class="card" style="margin-bottom:6px;padding:10px 14px">
           <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:4px">
             <span class="badge cat">${escapeHtml(m.category)}</span>
             <span class="badge ${priClass}">${escapeHtml(m.priority)}</span>
-            ${verifiedBadge}
             <span class="muted" style="font-size:0.8em">${formatDate(m.created_at)}</span>
           </div>
           <div style="font-size:0.9em"><a href="/admin/panel/memories/${encodeURIComponent(m.id)}">${escapeHtml(truncate(m.content, 120))}</a></div>
@@ -342,10 +329,6 @@ export default async function adminMemoriesRoutes(app: FastifyInstance) {
 
     const tagsStr = Array.isArray(memory.tags) ? memory.tags.join(', ') : '';
 
-    const verifiedBadge = memory.verified_at
-      ? `<span class="badge" style="background:#1a3a26;color:var(--acc2)">✓ Verified by ${escapeHtml(memory.verified_by || 'unknown')} on ${formatDate(memory.verified_at)}</span>`
-      : '<span class="badge" style="background:#4a1a1a;color:var(--err)">Unverified</span>';
-
     const priClass = ['critical', 'high', 'normal', 'low'].includes(memory.priority) ? memory.priority : 'normal';
 
     const body = `
@@ -361,7 +344,6 @@ export default async function adminMemoriesRoutes(app: FastifyInstance) {
           <tr><th>Source</th><td><span class="badge cat">${escapeHtml(memory.source || 'agent')}</span></td></tr>
           <tr><th>Confidence</th><td>${typeof memory.confidence === 'number' ? memory.confidence.toFixed(2) : '—'}</td></tr>
           <tr><th>Key</th><td>${memory.key ? `<code>${escapeHtml(memory.key)}</code>` : '<span class="muted">—</span>'}</td></tr>
-          <tr><th>Verified</th><td>${verifiedBadge}</td></tr>
           <tr><th>Created</th><td>${formatDate(memory.created_at)}</td></tr>
           <tr><th>Updated</th><td>${formatDate(memory.updated_at)}</td></tr>
           ${memory.expires_at ? `<tr><th>Expires</th><td>${formatDate(memory.expires_at)}</td></tr>` : ''}
@@ -411,10 +393,6 @@ export default async function adminMemoriesRoutes(app: FastifyInstance) {
 
       <h2>Actions</h2>
       <div class="card" style="display:flex;gap:8px;flex-wrap:wrap">
-        ${memory.verified_at
-          ? `<form method="POST" action="/admin/panel/memories/${encodeURIComponent(memory.id)}/unverify" style="display:inline"><button type="submit" class="secondary">🔓 Unverify</button></form>`
-          : `<form method="POST" action="/admin/panel/memories/${encodeURIComponent(memory.id)}/verify" style="display:inline"><button type="submit">✓ Verify</button></form>`
-        }
         <form method="POST" action="/admin/panel/memories/${encodeURIComponent(memory.id)}/delete" style="display:inline"
           onsubmit="return confirm('Permanently delete this memory? This cannot be undone.')">
           <button type="submit" class="danger">🗑️ Delete Memory</button>
@@ -474,45 +452,9 @@ export default async function adminMemoriesRoutes(app: FastifyInstance) {
   });
 
   // =======================================================================
-  // POST /admin/panel/memories/:id/verify — Verify a memory
+  // POST /admin/panel/memories/:id/verify — REMOVED 2026-07-01 (verify feature deleted)
+  // POST /admin/panel/memories/:id/unverify — REMOVED 2026-07-01 (verify feature deleted)
   // =======================================================================
-  app.post<{ Params: { id: string } }>('/admin/panel/memories/:id/verify', async (req, reply) => {
-    const adminOk = await requireAdmin(req, reply);
-    if (!adminOk) return;
-
-    const { id } = req.params;
-    const userId = (req as any).userId as string;
-
-    const existing = await getMemoryById(id);
-    if (!existing) {
-      return reply.code(404).type('text/html').send(
-        await adminShell('Not Found', '<div class="card err">Memory not found.</div><p><a class="btn" href="/admin/panel/memories">Back</a></p>', req)
-      );
-    }
-
-    await verifyMemory(existing.mind_id, id, userId);
-    return reply.redirect(`/admin/panel/memories/${encodeURIComponent(id)}`, 303);
-  });
-
-  // =======================================================================
-  // POST /admin/panel/memories/:id/unverify — Remove verification
-  // =======================================================================
-  app.post<{ Params: { id: string } }>('/admin/panel/memories/:id/unverify', async (req, reply) => {
-    const adminOk = await requireAdmin(req, reply);
-    if (!adminOk) return;
-
-    const { id } = req.params;
-
-    const existing = await getMemoryById(id);
-    if (!existing) {
-      return reply.code(404).type('text/html').send(
-        await adminShell('Not Found', '<div class="card err">Memory not found.</div><p><a class="btn" href="/admin/panel/memories">Back</a></p>', req)
-      );
-    }
-
-    await unverifyMemory(existing.mind_id, id);
-    return reply.redirect(`/admin/panel/memories/${encodeURIComponent(id)}`, 303);
-  });
 
   // =======================================================================
   // POST /admin/panel/memories/:id/delete — Delete a memory
@@ -585,29 +527,6 @@ export default async function adminMemoriesRoutes(app: FastifyInstance) {
   });
 
   // =======================================================================
-  // POST /admin/panel/memories/bulk-verify — Bulk verify (AJAX, JSON body)
+  // POST /admin/panel/memories/bulk-verify — REMOVED 2026-07-01 (verify feature deleted)
   // =======================================================================
-  app.post('/admin/panel/memories/bulk-verify', async (req: FastifyRequest, reply: FastifyReply) => {
-    const adminOk = await requireAdmin(req, reply);
-    if (!adminOk) return;
-
-    const body = req.body as any;
-    const ids: string[] = Array.isArray(body?.memoryIds) ? body.memoryIds : [];
-    const userId = (req as any).userId as string;
-
-    if (ids.length === 0) {
-      return reply.code(400).send({ error: 'missing_memory_ids', message: 'No memory IDs provided.' });
-    }
-
-    let verified = 0;
-    for (const mid of ids) {
-      const existing = await getMemoryById(mid);
-      if (existing && !existing.verified_at) {
-        await verifyMemory(existing.mind_id, mid, userId);
-        verified++;
-      }
-    }
-
-    return reply.send({ verified });
-  });
 }

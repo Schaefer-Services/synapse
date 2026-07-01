@@ -313,8 +313,6 @@ describe('Protected endpoints — reject without auth (401)', () => {
     { url: '/memory/stats', expectStatus: [401] },
     { url: '/memory/by-tag?tag=test', expectStatus: [401] },
     { url: '/memory/diff?since=0', expectStatus: [401] },
-    { url: '/memory/unverified', expectStatus: [401] },
-    { url: '/memory/contradictions', expectStatus: [401] },
     { url: '/memory/audit', expectStatus: [401] },
     { url: '/memory/health', expectStatus: [401] },
     { url: '/memory/expiring', expectStatus: [401] },

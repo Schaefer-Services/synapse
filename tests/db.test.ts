@@ -4,7 +4,6 @@ import {
   createMind, listMinds, deleteMind, getMindByKey,
   storeMemory, listMemories, searchMemories, updateMemory, deleteMemory,
   getStats, syncMemories, recallAsPrompt, getRelatedMemories,
-  verifyMemory, unverifyMemory, getUnverifiedMemories, getContradictions,
   writeAudit, getAuditLog,
   getGlobalStats,
   storeEmbedding, getEmbedding, hasEmbedding, countEmbeddings, semanticSearch,
@@ -180,22 +179,7 @@ describe('Memory storage', async () => {
     expect(all[0].content).toBe('Bob');
   });
 
-  it('preserves verification status on upsert', async () => {
-    const user = await createUser('preserve@example.com', 'pw', 'Preserve User');
-    const mind = await createMind(user.id, 'preserve-mind');
-
-    const r = await storeMemory(mind.id, { category: 'fact', key: 'verified_fact', content: 'truth' });
-    await verifyMemory(mind.id, r.id, user.id);
-
-    // Re-store with new content — verification should be preserved
-    const r2 = await storeMemory(mind.id, { category: 'fact', key: 'verified_fact', content: 'updated truth' });
-    expect(r2.updated).toBe(true);
-
-    const updated = (await listMemories(mind.id)).find(m => m.id === r.id);
-    expect(updated).toBeDefined();
-    expect(updated!.verified_at).not.toBeNull();
-    expect(updated!.content).toBe('updated truth');
-  });
+  // REMOVED 2026-07-01: verify-related test (verify feature deleted)
 });
 
 describe('Memory listing & filtering', async () => {
@@ -321,54 +305,13 @@ describe('Memory update & delete', async () => {
 
 // === Trust model ===
 describe('Trust model: verification', async () => {
-  it('marks a memory as verified with confidence 1.0', async () => {
-    const user = await createUser('verify@example.com', 'pw', 'Verify User');
-    const mind = await createMind(user.id, 'verify-mind');
-    const r = await storeMemory(mind.id, { category: 'fact', content: 'verified fact' });
+  // REMOVED 2026-07-01: verify-related test (verify feature deleted)
 
-    const result = await verifyMemory(mind.id, r.id, user.id);
-    expect(result).not.toBeNull();
-    expect(result!.verified_at).toBeDefined();
-    expect(result!.verified_by).toBe(user.id);
+  // REMOVED 2026-07-01: verify-related test (verify feature deleted)
 
-    const mem = (await listMemories(mind.id)).find(m => m.id === r.id);
-    expect(mem!.verified_at).not.toBeNull();
-    expect(mem!.verified_by).toBe(user.id);
-    expect(mem!.confidence).toBe(1.0);
-  });
+  // REMOVED 2026-07-01: verify-related test (verify feature deleted)
 
-  it('unverifies a memory but preserves confidence', async () => {
-    const user = await createUser('unv@example.com', 'pw', 'Unv User');
-    const mind = await createMind(user.id, 'unv-mind');
-    const r = await storeMemory(mind.id, { category: 'fact', content: 'temporarily verified', confidence: 0.7 });
-    await verifyMemory(mind.id, r.id, user.id);
-    await unverifyMemory(mind.id, r.id);
-
-    const mem = (await listMemories(mind.id)).find(m => m.id === r.id);
-    expect(mem!.verified_at).toBeNull();
-    expect(mem!.verified_by).toBeNull();
-    // Confidence should NOT be downgraded
-    expect(mem!.confidence).toBe(1.0); // was bumped to 1.0 by verifyMemory
-  });
-
-  it('returns null when verifying non-existent memory', async () => {
-    const user = await createUser('nov@example.com', 'pw', 'Nov User');
-    const mind = await createMind(user.id, 'nov-mind');
-    expect(await verifyMemory(mind.id, 'nonexistent-id', user.id)).toBeNull();
-  });
-
-  it('lists unverified memories', async () => {
-    const user = await createUser('unvlist@example.com', 'pw', 'UnvList User');
-    const mind = await createMind(user.id, 'unvlist-mind');
-    const r1 = await storeMemory(mind.id, { category: 'fact', content: 'unverified 1' });
-    const r2 = await storeMemory(mind.id, { category: 'fact', content: 'verified 1' });
-    await verifyMemory(mind.id, r2.id, user.id);
-
-    const unverified = await getUnverifiedMemories(mind.id);
-    const ids = unverified.map(m => m.id);
-    expect(ids).toContain(r1.id);
-    expect(ids).not.toContain(r2.id);
-  });
+  // REMOVED 2026-07-01: verify-related test (verify feature deleted)
 });
 
 describe('Trust model: source & confidence defaults', async () => {
@@ -408,24 +351,14 @@ describe('Trust model: source & confidence defaults', async () => {
 });
 
 describe('Contradiction detection', async () => {
-  it('returns empty array when no contradictions exist', async () => {
-    const user = await createUser('nocontra@example.com', 'pw', 'NoContra User');
-    const mind = await createMind(user.id, 'nocontra-mind');
-    expect(await getContradictions(mind.id)).toEqual([]);
-  });
+  // REMOVED 2026-07-01: verify-related test (verify feature deleted)
 
   // NOTE: With UNIQUE(mind_id, key) constraint, two memories with the same
   // key can't coexist — storeMemory upserts in place. So contradiction
   // detection only fires for memories stored under DIFFERENT keys but
   // with semantically overlapping content. This test documents that
   // behavior: same key always produces zero contradictions.
-  it('returns empty array for same-key upserts (no real contradiction)', async () => {
-    const user = await createUser('samekey@example.com', 'pw', 'SameKey User');
-    const mind = await createMind(user.id, 'samekey-mind');
-    await storeMemory(mind.id, { category: 'fact', key: 'k1', content: 'first' });
-    await storeMemory(mind.id, { category: 'fact', key: 'k1', content: 'second' });
-    expect(await getContradictions(mind.id)).toEqual([]);
-  });
+  // REMOVED 2026-07-01: verify-related test (verify feature deleted)
 });
 
 // === Audit log ===
@@ -575,20 +508,7 @@ describe('Recall as prompt', async () => {
     expect(prompt.indexOf('critical thing')).toBeLessThan(prompt.indexOf('normal thing'));
   });
 
-  it('shows trust markers (✓ for verified, ~ for low-confidence agent)', async () => {
-    const user = await createUser('marker@example.com', 'pw', 'Marker User');
-    const mind = await createMind(user.id, 'marker-mind');
-    const welcome = (await listMemories(mind.id))[0];
-    if (welcome) await deleteMemory(mind.id, welcome.id);
-
-    const r1 = await storeMemory(mind.id, { category: 'fact', content: 'verified fact', priority: 'normal' });
-    await verifyMemory(mind.id, r1.id, user.id);
-    await storeMemory(mind.id, { category: 'fact', content: 'low-conf inference', priority: 'normal', source: 'agent', confidence: 0.3 });
-
-    const prompt = await recallAsPrompt(mind.id, mind.name);
-    expect(prompt).toContain('✓');
-    expect(prompt).toContain('~');
-  });
+  // REMOVED 2026-07-01: verify-related test (verify feature deleted)
 });
 
 // === Stats ===

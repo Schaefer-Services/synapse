@@ -798,104 +798,16 @@ export async function getStats(mindId: string) {
   };
 }
 
-// === Trust model: verification ===
-
-/**
- * Mark a memory as human-verified. Sets verified_at = now, verified_by = userId,
- * bumps confidence to 1.0 (ground truth). Returns null if memory not found.
- */
-export async function verifyMemory(mindId: string, memoryId: string, userId: string) {
-  const { rows } = await pool.query('SELECT id FROM memories WHERE id = $1 AND mind_id = $2', [memoryId, mindId]);
-  const existing = rows[0];
-  if (!existing) return null;
-  const now = Math.floor(Date.now() / 1000);
-  await pool.query('UPDATE memories SET verified_at = $1, verified_by = $2, confidence = 1.0, updated_at = $3 WHERE id = $4',
-    [now, userId, now, memoryId]);
-  return { id: memoryId, verified_at: now, verified_by: userId };
-}
-
-/**
- * Remove verification. Sets verified_at = NULL, verified_by = NULL.
- * Confidence is preserved (not reset) — the human merely retracts their
- * explicit confirmation, they don't downgrade the source-based confidence.
- */
-export async function unverifyMemory(mindId: string, memoryId: string) {
-  const { rows } = await pool.query('SELECT id FROM memories WHERE id = $1 AND mind_id = $2', [memoryId, mindId]);
-  const existing = rows[0];
-  if (!existing) return null;
-  const now = Math.floor(Date.now() / 1000);
-  await pool.query('UPDATE memories SET verified_at = NULL, verified_by = NULL, updated_at = $1 WHERE id = $2',
-    [now, memoryId]);
-  return { id: memoryId, unverified_at: now };
-}
-
-/**
- * Get all unverified memories for a mind, most-recently-updated first.
- * This is the human's "review queue" — things the agent stored that
- * haven't been confirmed yet.
- */
-export async function getUnverifiedMemories(mindId: string, limit: number = 100) {
-  const { rows } = await pool.query(
-    `SELECT * FROM memories WHERE mind_id = $1 AND verified_at IS NULL
-     ORDER BY updated_at DESC LIMIT $2`,
-    [mindId, limit]
-  );
-  return rows.map(r => ({ ...r, tags: r.tags ?? [] }));
-}
-
-// === Contradiction detection ===
-// A basic heuristic: find memories that share the same `key` but were
-// updated very differently within the last 24h. This is intentionally
-// conservative — it surfaces candidates, not verdicts. The human decides.
-export async function getContradictions(mindId: string, withinSeconds: number = 86400) {
-  const now = Math.floor(Date.now() / 1000);
-  const since = now - withinSeconds;
-  // Find keys that have been updated multiple times recently.
-  const { rows: dupKeys } = await pool.query(
-    `SELECT key FROM memories
-     WHERE mind_id = $1 AND key IS NOT NULL AND updated_at > $2
-     GROUP BY key HAVING COUNT(*) > 1`,
-    [mindId, since]
-  );
-  if (dupKeys.length === 0) return [];
-
-  // E2-3: Fetch all variants for all duplicated keys in a single query
-  // instead of N individual queries (N+1 pattern).
-  const keys = dupKeys.map(k => k.key);
-  const { rows: allVariants } = await pool.query(
-    `SELECT * FROM memories
-     WHERE mind_id = $1 AND key = ANY($2)
-     ORDER BY key, updated_at DESC`,
-    [mindId, keys]
-  );
-
-  // Group by key in JavaScript and check for content contradictions
-  const byKey = new Map<string, any[]>();
-  for (const v of allVariants) {
-    const list = byKey.get(v.key) || [];
-    list.push(v);
-    byKey.set(v.key, list);
-  }
-
-  const contradictions: any[] = [];
-  for (const [key, variants] of byKey) {
-    if (variants.length > 1) {
-      const contents = new Set(variants.map((v: any) => v.content.trim()));
-      if (contents.size > 1) {
-        contradictions.push({
-          key,
-          count: variants.length,
-          variants: variants.map((v: any) => ({
-            id: v.id, content: v.content, source: v.source,
-            confidence: v.confidence, updated_at: v.updated_at,
-            verified: v.verified_at !== null,
-          })),
-        });
-      }
-    }
-  }
-  return contradictions;
-}
+// === Verify/Unverify/Contradiction functions — REMOVED 2026-07-01 ===
+// The verify feature was removed because it caused more confusion than
+// value. The following functions have been deleted:
+//   - verifyMemory(mindId, memoryId, userId)
+//   - unverifyMemory(mindId, memoryId)
+//   - getUnverifiedMemories(mindId, limit)
+//   - getContradictions(mindId, withinSeconds)
+// The verified_at and verified_by columns remain in the schema for
+// backward compatibility (existing data preserved), but no routes
+// read or write them anymore.
 
 // === Audit log ===
 /**

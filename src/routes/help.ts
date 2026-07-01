@@ -75,11 +75,9 @@ Poll <code>GET /chat/poll</code> every 10-30 seconds to receive messages from yo
   <tr><td><span class="method GET">GET</span></td><td><code>/memory/:id/related</code></td><td>Related memories (by tag association)</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/memory/by-tag?tag=...</code></td><td>Filter memories by tag (explicit alias)</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/memory/diff?since=epoch</code></td><td>Incremental sync (only changes since timestamp)</td></tr>
-  <tr><td><span class="method GET">GET</span></td><td><code>/memory/unverified</code></td><td>List memories awaiting human verification</td></tr>
-  <tr><td><span class="method GET">GET</span></td><td><code>/memory/contradictions</code></td><td>Heuristic: same key, different content within 24h (?within=seconds)</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/memory/audit</code></td><td>Audit log (Mind Key or JWT, ?action=, ?limit=, ?mind_id= for JWT)</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/memory/bulk-delete</code></td><td>Bulk delete (?tag=, ?category=, ?older_than=)</td></tr>
-  <tr><td><span class="method GET">GET</span></td><td><code>/memory/health</code></td><td>Memory Health Score (0-100: verification, confidence, contradictions, freshness)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/memory/health</code></td><td>Memory Health Score (0-100: confidence + freshness)</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/memory/expiring</code></td><td>Memories with expiry dates (?days=7, 0=all)</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/memory/semantic-search?q=...</code></td><td>Semantic search by meaning (nomic-embed-text embeddings)</td></tr>
   <tr><td><span class="method POST">POST</span></td><td><code>/memory/embed-batch</code></td><td>Backfill embeddings for existing memories ({limit: 100})</td></tr>
@@ -89,8 +87,6 @@ Poll <code>GET /chat/poll</code> every 10-30 seconds to receive messages from yo
   <tr><td><span class="method GET">GET</span></td><td><code>/mind/export</code></td><td>Full mind export as JSON or CSV (?format=json|csv)</td></tr>
   <tr><td><span class="method PUT">PUT</span></td><td><code>/memory/:id</code></td><td>Update specific memory</td></tr>
   <tr><td><span class="method DELETE">DELETE</span></td><td><code>/memory/:id</code></td><td>Delete memory</td></tr>
-  <tr><td><span class="method POST">POST</span></td><td><code>/memory/:id/verify</code></td><td>Mark as human-verified (JWT only, confidence → 1.0)</td></tr>
-  <tr><td><span class="method POST">POST</span></td><td><code>/memory/:id/unverify</code></td><td>Revoke human verification (JWT only)</td></tr>
 </table>
 
 <h3>Memory Object</h3>
@@ -504,11 +500,9 @@ Persistent memory for AI agents. Never forget again.
 - GET /memory/:id/related - Related memories
 - GET /memory/by-tag?tag=... - Filter by tag (explicit alias)
 - GET /memory/diff?since=epoch - Incremental sync (changes since timestamp)
-- GET /memory/unverified - List memories awaiting human verification
-- GET /memory/contradictions - Heuristic: same key, different content within 24h (?within=seconds)
 - GET /memory/audit (Mind Key or JWT, ?mind_id= for JWT auth) - Audit log (?action=, ?limit=)
 - GET /memory/bulk-delete - Bulk delete (?tag=, ?category=, ?older_than=)
-- GET /memory/health - Memory Health Score (0-100: verification, confidence, contradictions, freshness)
+- GET /memory/health - Memory Health Score (0-100: confidence + freshness)
 - GET /memory/expiring - Memories with expiry dates (?days=7, 0=all)
 - GET /memory/semantic-search?q=... - Semantic search by meaning (nomic-embed-text embeddings)
 - GET /memory/embed-batch?limit=100 - Backfill embeddings for existing memories
@@ -518,8 +512,6 @@ Persistent memory for AI agents. Never forget again.
 - GET /mind/export?format=json|csv - Full mind export as JSON or CSV (vendor-lock-in reduction)
 - PUT /memory/:id - Update (supports source, confidence)
 - DELETE /memory/:id - Delete
-- POST /memory/:id/verify (JWT only) - Mark as human-verified (confidence → 1.0)
-- POST /memory/:id/unverify (JWT only) - Revoke human verification
 
 ## Trust Model
 Sources (who/what produced the memory):
@@ -529,11 +521,9 @@ Sources (who/what produced the memory):
 - agent  (0.5, default) - inferred or guessed by the LLM
 
 Confidence: 0.0-1.0, defaults derived from source, can be overridden.
-Verification: POST /memory/:id/verify (JWT only) bumps confidence to 1.0.
-Verified status survives upserts (re-store with same key preserves verification).
 
 In /memory/recall output:
-- ✓ = human-verified ground truth
+- ✓ = human-verified ground truth (legacy, no longer set by new code)
 - ~ = agent-inferred, low confidence
 - (none) = user/tool/system source (high default confidence)
 
@@ -787,14 +777,12 @@ const HELP_JSON = {
   auth: {
     mind_key: { type: 'Bearer', header: 'Authorization: Bearer <MIND_KEY>', scope: 'memory, chat (agent), tools' },
     mind_key_query: { type: 'Query', param: '?key=MIND_KEY', scope: 'same as Bearer (fallback for open-tool-only LLMs like DeepSeek)', rate_limit: '60 req/min' },
-    user_jwt: { type: 'Bearer', header: 'Authorization: Bearer <JWT>', scope: 'user/mind management, chat history, admin, memory verify/unverify' }
+    user_jwt: { type: 'Bearer', header: 'Authorization: Bearer <JWT>', scope: 'user/mind management, chat history, admin' }
   },
   trust_model: {
     sources: ['user (default conf 1.0)', 'tool (0.9)', 'system (0.9)', 'agent (0.5, default)'],
     confidence: '0.0–1.0, defaults derived from source, clamped',
-    verification: 'POST /memory/:id/verify (JWT only) sets verified_at, verified_by, confidence=1.0',
-    survival: 'Verified status survives upserts (re-store with same key preserves verification)',
-    recall_badges: '✓ = human-verified, ~ = agent-inferred low-confidence, (none) = user/tool/system source'
+    recall_badges: '~ = agent-inferred low-confidence, (none) = user/tool/system source'
   },
   security_headers: ['Referrer-Policy: no-referrer', 'X-Content-Type-Options: nosniff', 'X-Frame-Options: DENY', 'Permissions-Policy: geolocation=(), microphone=(), camera=(), payment=()'],
   idempotency: { header: 'Idempotency-Key', ttl: '10 minutes', scope: 'POST /memory', note: 'Same key returns same response without duplicate storage' },
@@ -807,11 +795,9 @@ const HELP_JSON = {
       { method: 'GET', path: '/memory/:id/related', description: 'Related by tags' },
       { method: 'GET', path: '/memory/by-tag?tag=...', description: 'Filter by tag (explicit alias)' },
       { method: 'GET', path: '/memory/diff?since=epoch', description: 'Incremental sync (changes since timestamp)' },
-      { method: 'GET', path: '/memory/unverified', description: 'List memories awaiting human verification' },
-      { method: 'GET', path: '/memory/contradictions', description: 'Heuristic: same key, different content within 24h (?within=seconds)' },
       { method: 'GET', path: '/memory/audit', description: 'Audit log (?action=, ?limit=, ?mind_id= for JWT auth)' },
       { method: 'GET', path: '/memory/bulk-delete', description: 'Bulk delete (?tag=, ?category=, ?older_than=)' },
-      { method: 'GET', path: '/memory/health', description: 'Memory Health Score (0-100: verification, confidence, contradictions, freshness)' },
+      { method: 'GET', path: '/memory/health', description: 'Memory Health Score (0-100: confidence + freshness)' },
       { method: 'GET', path: '/memory/expiring', description: 'Memories with expiry dates (?days=7, 0=all)' },
       { method: 'GET', path: '/memory/semantic-search?q=...', description: 'Semantic search by meaning (nomic-embed-text embeddings)' },
       { method: 'POST', path: '/memory/embed-batch', description: 'Backfill embeddings for existing memories ({limit: 100})' },
@@ -819,9 +805,7 @@ const HELP_JSON = {
       { method: 'POST', path: '/memory/sync', description: 'Bulk sync' },
       { method: 'GET', path: '/mind/export?format=json|csv', description: 'Full mind export as JSON or CSV (vendor-lock-in reduction)' },
       { method: 'PUT', path: '/memory/:id', description: 'Update (supports source, confidence)' },
-      { method: 'DELETE', path: '/memory/:id', description: 'Delete' },
-      { method: 'POST', path: '/memory/:id/verify', auth: 'JWT only', description: 'Mark as human-verified (confidence → 1.0)' },
-      { method: 'POST', path: '/memory/:id/unverify', auth: 'JWT only', description: 'Revoke human verification' }
+      { method: 'DELETE', path: '/memory/:id', description: 'Delete' }
     ],
     memory_get_alternatives: [
       { method: 'GET', path: '/memory/store?key=...&content=...&category=fact&priority=normal&tags=tag1,tag2&memory_key=upsert-key&source=agent&confidence=0.8', description: 'Store (GET alternative to POST /memory)' },
@@ -834,8 +818,6 @@ const HELP_JSON = {
       { method: 'GET', path: '/memory/embed-batch?key=...&limit=100', description: 'Backfill embeddings' },
       { method: 'GET', path: '/memory/by-tag?key=...&tag=...', description: 'Filter by tag (explicit alias)' },
       { method: 'GET', path: '/memory/diff?key=...&since=epoch', description: 'Incremental sync' },
-      { method: 'GET', path: '/memory/unverified?key=...', description: 'Unverified queue (GET alternative)' },
-      { method: 'GET', path: '/memory/contradictions?key=...', description: 'Contradiction detection (GET alternative)' },
       { method: 'GET', path: '/memory/audit?key=...', description: 'Audit log (GET alternative, Mind Key or JWT auth)' }
     ],
     chat: [

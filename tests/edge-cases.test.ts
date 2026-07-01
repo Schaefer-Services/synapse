@@ -18,7 +18,7 @@ import {
   createUser, verifyUser,
   createMind, listMinds, deleteMind, getMindByKey,
   storeMemory, listMemories, searchMemories, updateMemory, deleteMemory,
-  getStats, getRelatedMemories, getContradictions,
+  getStats, getRelatedMemories,
   recallAsPrompt, getGlobalStats,
   CATEGORIES,
 } from '../src/db/index.js';
@@ -69,11 +69,7 @@ describe('Edge cases: Empty mind behavior', async () => {
     expect(results).toEqual([]);
   });
 
-  it('getContradictions returns empty array for a mind with no memories', async () => {
-    const { mind } = await makeUserAndMind('empty-contradictions');
-    const results = await getContradictions(mind.id);
-    expect(results).toEqual([]);
-  });
+  // REMOVED 2026-07-01: verify-related test (verify feature deleted)
 
   it('getGlobalStats returns valid numeric counts', async () => {
     // Note: other tests may have created data, so we just check structure

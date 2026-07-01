@@ -7,7 +7,6 @@
  *   GET  /user/logout              → Logout (clears cookie, redirects)
  *   GET  /user/dashboard           → Dashboard (auth required)
  *   GET  /user/memories            → Memories browser (auth required)
- *   GET  /user/verify              → Verification queue (auth required)
  *   GET  /user/audit               → Audit log (auth required)
  *   GET  /user/minds               → Minds list (auth required)
  *   GET  /user/settings            → Settings page (auth required)
@@ -257,7 +256,6 @@ describe('Auth guard: redirect to /user/login when not authenticated', () => {
   const protectedRoutes = [
     '/user/dashboard',
     '/user/memories',
-    '/user/verify',
     '/user/audit',
     '/user/minds',
     '/user/settings',
@@ -353,17 +351,7 @@ describe('Authenticated /user routes', () => {
     });
   });
 
-  describe('GET /user/verify', () => {
-    it('returns 200 with HTML when authenticated', async () => {
-      const res = await app.inject({
-        method: 'GET',
-        url: '/user/verify',
-        cookies: { memory_session: token },
-      });
-      expect(res.statusCode).toBe(200);
-      expect(res.headers['content-type']).toContain('text/html');
-    });
-  });
+  // GET /user/verify — REMOVED 2026-07-01 (verify feature deleted)
 
   describe('GET /user/audit', () => {
     it('returns 200 with HTML when authenticated', async () => {

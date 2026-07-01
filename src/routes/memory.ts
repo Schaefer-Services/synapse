@@ -5,8 +5,7 @@ import {
   storeMemory, listMemories, searchMemories,
   updateMemory, deleteMemory, getStats, syncMemories,
   recallAsPrompt, getRelatedMemories,
-  verifyMemory, unverifyMemory, getUnverifiedMemories,
-  getContradictions, writeAudit, getAuditLog,
+  writeAudit, getAuditLog,
   storeEmbedding, deleteEmbedding, hasEmbedding, countEmbeddings,
   semanticSearch,
   CATEGORIES, PRIORITIES, SOURCES, MAX_EXPORT_LIMIT,
@@ -270,51 +269,15 @@ export default async function (app: FastifyInstance) {
   });
 
   // ===================================================================
-  // Trust model endpoints (added 2026-01-15)
+  // Trust model endpoints — REMOVED 2026-07-01
+  // The verify/unverify/contradictions/unverified endpoints have been
+  // removed from the codebase. The verify feature was removed because
+  // it caused more confusion than value. Audit log remains.
   // ===================================================================
-
-  // GET /memory/unverified – List memories awaiting human verification.
-  // Useful for the LLM to know what it has stored that the human hasn't
-  // confirmed yet. Returns most-recently-updated first.
-  app.get('/memory/unverified', async (req, reply) => {
-    const ok = await requireMind(req, reply);
-    if (!ok) return;
-    const mind = req.mind!;
-    const query = req.query as any;
-    const limit = parseInt(query?.limit) || 100;
-    const memories = await getUnverifiedMemories(mind.id, limit);
-    return {
-      memories,
-      count: memories.length,
-      _meta: {
-        hint: '🧪 These memories have not been verified by your human. Treat inferred/agent-sourced ones with appropriate skepticism. The human can verify them at /verify in the human UI.',
-      },
-    };
-  });
-
-  // GET /memory/contradictions – Heuristic detection of potentially
-  // conflicting memories (same key, different content within 24h).
-  // Surfaces candidates, NOT verdicts. The human decides.
-  app.get('/memory/contradictions', async (req, reply) => {
-    const ok = await requireMind(req, reply);
-    if (!ok) return;
-    const mind = req.mind!;
-    const query = req.query as any;
-    const within = parseInt(query?.within) || 86400; // default 24h
-    const contradictions = await getContradictions(mind.id, within);
-    return {
-      contradictions,
-      count: contradictions.length,
-      within_seconds: within,
-      _meta: {
-        hint: '⚠️ Potential contradictions found. These are candidates, not verdicts — review and resolve manually.',
-      },
-    };
-  });
 
   // GET /memory/audit – Audit log for this mind.
   // Transparency: lets the LLM (and human via JWT) see what has been
-  // stored/updated/deleted/verified, by whom, and when.
+  // stored/updated/deleted, by whom, and when.
   app.get('/memory/audit', async (req, reply) => {
     // Accept either Mind Key or JWT (humans may want to view this too)
     const auth = await requireMindOrUser(req, reply);
@@ -347,69 +310,8 @@ export default async function (app: FastifyInstance) {
     };
   });
 
-  // POST /memory/:id/verify – Mark a memory as human-verified ground truth.
-  // JWT-only: only humans can verify. The LLM cannot verify its own claims
-  // (that would defeat the purpose). Sets confidence to 1.0.
-  app.post<{ Params: { id: string } }>('/memory/:id/verify', async (req, reply) => {
-    const ok = await requireUser(req, reply);
-    if (!ok) return;
-    const userId = req.userId!;
-    const memoryId = req.params.id;
-
-    // Find the memory across all of this user's minds.
-    const { rows: memRows } = await pool.query(
-      `SELECT m.* FROM memories m
-      JOIN minds mi ON m.mind_id = mi.id
-      WHERE m.id = $1 AND mi.user_id = $2`,
-      [memoryId, userId]
-    );
-    const memory = memRows[0] as any;
-    if (!memory) return reply.code(404).send({ error: 'not_found', message: 'Memory not found in any of your minds.' });
-
-    const result = await verifyMemory(memory.mind_id, memoryId, userId);
-    if (!result) return reply.code(404).send({ error: 'not_found' });
-
-    await writeAudit(memory.mind_id, {
-      action: 'memory.verified',
-      target_id: memoryId,
-      details: { verified_by: userId },
-      ...reqMeta(req),
-      actor: 'human',
-    });
-
-    return { status: 'verified', id: memoryId, verified_at: result.verified_at, _meta: { hint: '✓ Memory is now human-verified ground truth (confidence = 1.0).' } };
-  });
-
-  // POST /memory/:id/unverify – Revoke human verification.
-  // JWT-only: only humans can revoke. Preserves confidence (doesn't downgrade).
-  app.post<{ Params: { id: string } }>('/memory/:id/unverify', async (req, reply) => {
-    const ok = await requireUser(req, reply);
-    if (!ok) return;
-    const userId = req.userId!;
-    const memoryId = req.params.id;
-
-    const { rows: memRows } = await pool.query(
-      `SELECT m.* FROM memories m
-      JOIN minds mi ON m.mind_id = mi.id
-      WHERE m.id = $1 AND mi.user_id = $2`,
-      [memoryId, userId]
-    );
-    const memory = memRows[0] as any;
-    if (!memory) return reply.code(404).send({ error: 'not_found', message: 'Memory not found in any of your minds.' });
-
-    const result = await unverifyMemory(memory.mind_id, memoryId);
-    if (!result) return reply.code(404).send({ error: 'not_found' });
-
-    await writeAudit(memory.mind_id, {
-      action: 'memory.unverified',
-      target_id: memoryId,
-      details: { revoked_by: userId },
-      ...reqMeta(req),
-      actor: 'human',
-    });
-
-    return { status: 'unverified', id: memoryId, _meta: { hint: 'Verification revoked. Confidence preserved (not downgraded).' } };
-  });
+  // POST /memory/:id/verify — REMOVED 2026-07-01 (verify feature deleted)
+  // POST /memory/:id/unverify — REMOVED 2026-07-01 (verify feature deleted)
 
   // ===================================================================
   // POST /memory – store a new memory (or update if key exists)
@@ -851,9 +753,6 @@ export default async function (app: FastifyInstance) {
     `, [mindId, now, now + 7 * 86400]);
     const agg = aggRows[0] as any;
 
-    // Contradictions (same key, different content, updated in last 24h)
-    const contradictions = (await getContradictions(mindId, 86400)).length;
-
     // Query 2: Category + source distributions in one query
     const { rows: distRows } = await pool.query(`
       SELECT category, source, COUNT(*) AS count
@@ -870,10 +769,10 @@ export default async function (app: FastifyInstance) {
 
     // === Health Score Calculation (0-100) ===
     // Components (each contributes to the final score):
-    //   1. Verification rate (40 pts max) — how many memories are human-verified
-    //   2. Confidence average (20 pts max) — how trustworthy the memories are
-    //   3. Contradiction penalty (20 pts max, minus 5 per contradiction, min 0)
-    //   4. Freshness (20 pts max) — newer memories score higher
+    //   1. Confidence average (50 pts max) — how trustworthy the memories are
+    //   2. Freshness (50 pts max) — newer memories score higher
+    // (Verification rate + contradiction penalty removed 2026-07-01 with
+    //  the verify feature.)
     let score = 0;
     const total = parseInt(agg.total, 10);
     const verified = parseInt(agg.verified, 10);
@@ -881,23 +780,16 @@ export default async function (app: FastifyInstance) {
     const avgConfidence = agg.avg_confidence ? parseFloat(agg.avg_confidence) : 0;
     const oldestAgeDays = agg.oldest ? Math.floor((now - agg.oldest) / 86400) : 0;
 
-    // 1. Verification rate (40 pts): 100% verified = 40 pts, 0% = 0 pts
-    const verifyRate = total > 0 ? verified / total : 0;
-    score += verifyRate * 40;
+    // 1. Confidence average (50 pts): 1.0 = 50 pts, 0.0 = 0 pts
+    score += avgConfidence * 50;
 
-    // 2. Confidence average (20 pts): 1.0 = 20 pts, 0.0 = 0 pts
-    score += avgConfidence * 20;
-
-    // 3. Contradiction penalty (20 pts base, minus 5 per contradiction, min 0)
-    score += Math.max(0, 20 - contradictions * 5);
-
-    // 4. Freshness (20 pts): if oldest memory is < 7 days = 20 pts,
-    //    < 30 days = 15, < 90 days = 10, else 5. 0 memories = 0.
+    // 2. Freshness (50 pts): if oldest memory is < 7 days = 50 pts,
+    //    < 30 days = 40, < 90 days = 25, else 15. 0 memories = 0.
     if (total > 0) {
-      if (oldestAgeDays < 7) score += 20;
-      else if (oldestAgeDays < 30) score += 15;
-      else if (oldestAgeDays < 90) score += 10;
-      else score += 5;
+      if (oldestAgeDays < 7) score += 50;
+      else if (oldestAgeDays < 30) score += 40;
+      else if (oldestAgeDays < 90) score += 25;
+      else score += 15;
     }
 
     const healthScore = Math.round(score);
@@ -914,16 +806,14 @@ export default async function (app: FastifyInstance) {
       total,
       verified,
       unverified,
-      verification_rate: Math.round(verifyRate * 100),
       average_confidence: Math.round(avgConfidence * 100) / 100,
-      contradictions,
       expired: parseInt(agg.expired, 10),
       expiring_soon: parseInt(agg.expiring_soon, 10),
       oldest_memory_age_days: oldestAgeDays,
       categories,
       sources,
       _meta: {
-        hint: `🩺 Memory health: ${rating} (${healthScore}/100). Verified ${verified}/${total}, ${contradictions} contradictions, avg confidence ${Math.round(avgConfidence * 100)}%.`,
+        hint: `🩺 Memory health: ${rating} (${healthScore}/100). ${total} memories, avg confidence ${Math.round(avgConfidence * 100)}%.`,
         scale: '0-100 (80+ excellent, 60+ good, 40+ fair, 20+ poor, <20 critical)',
       },
     };
