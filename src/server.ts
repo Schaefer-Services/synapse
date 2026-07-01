@@ -63,12 +63,12 @@ const app = Fastify({
     level: process.env.LOG_LEVEL || 'info',
   },
   trustProxy: true,
-  bodyLimit: 10 * 1024 * 1024, // 10 MB (chat imports can be large)
+  bodyLimit: 50 * 1024 * 1024, // 50 MB global (chat imports with HTML can expand significantly via JSON escaping)
 });
 
 app.register(cookie, { secret: process.env.JWT_SECRET });
 app.register(formbody);
-app.register(multipart, { limits: { fileSize: 10 * 1024 * 1024 } });
+app.register(multipart, { limits: { fileSize: 50 * 1024 * 1024 } }); // 50 MB per file (chat exports can be large)
 
 // E5-1: Global response compression (gzip/brotli). Reduces transfer sizes
 // by 70-85% for HTML/JSON responses. Defense-in-depth alongside nginx gzip.
@@ -319,7 +319,7 @@ const VALID_ENDPOINTS = {
     chat_human: [
       { method: 'POST', path: '/chat/send', description: 'Human sends message (JWT, JSON: {content, reply_to_id?})' },
       { method: 'GET', path: '/chat/unread', description: 'Unread message count (JWT)' },
-      { method: 'POST', path: '/chat/upload', description: 'Upload file attachment (JWT, multipart: text + files, 10MB max per file)' },
+      { method: 'POST', path: '/chat/upload', description: 'Upload file attachment (JWT, multipart: text + files, 50MB max per file)' },
       { method: 'GET', path: '/chat/file/:id', description: 'Download a chat file attachment (JWT or Mind Key)' },
       { method: 'GET', path: '/chat/files/:messageId', description: 'List files for a message (JWT)' },
       { method: 'GET', path: '/chat', description: 'Chat web UI (JWT via cookie)' },
@@ -681,7 +681,7 @@ app.get('/openapi.json', async () => {
       '/chat/reply-with-file': { post: { summary: 'Reply to human with file attachment (Mind Key, multipart)', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['chat'], requestBody: { required: true, content: { 'multipart/form-data': { schema: { type: 'object', properties: { content: { type: 'string', maxLength: 10000 }, file: { type: 'string', format: 'binary' } } } } } }, responses: { '200': { description: 'Reply sent with file' }, '400': { description: 'No file attached' } } } },
       '/chat/send': { post: { summary: 'Human sends message (JWT)', security: [{ Bearer: [] }], tags: ['chat'], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['content'], properties: { content: { type: 'string', maxLength: 10000 }, reply_to_id: { type: 'integer', nullable: true } } } } } }, responses: { '200': { description: 'Message sent' } } } },
       '/chat/unread': { get: { summary: 'Unread message count (JWT)', security: [{ Bearer: [] }], tags: ['chat'], responses: { '200': { description: 'Unread count' } } } },
-      '/chat/upload': { post: { summary: 'Upload file attachment (JWT, multipart)', security: [{ Bearer: [] }], tags: ['chat'], requestBody: { required: true, content: { 'multipart/form-data': { schema: { type: 'object', properties: { text: { type: 'string' }, files: { type: 'array', items: { type: 'string', format: 'binary' } } } } } } }, responses: { '200': { description: 'Message with files created' }, '400': { description: 'No files' }, '413': { description: 'File too large (max 10MB per file)' } } } },
+      '/chat/upload': { post: { summary: 'Upload file attachment (JWT, multipart)', security: [{ Bearer: [] }], tags: ['chat'], requestBody: { required: true, content: { 'multipart/form-data': { schema: { type: 'object', properties: { text: { type: 'string' }, files: { type: 'array', items: { type: 'string', format: 'binary' } } } } } } }, responses: { '200': { description: 'Message with files created' }, '400': { description: 'No files' }, '413': { description: 'File too large (max 50MB per file)' } } } },
       '/chat/file/{id}': { get: { summary: 'Download a chat file attachment (JWT or Mind Key)', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['chat'], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }], responses: { '200': { description: 'File bytes (Content-Type from upload)' }, '404': { description: 'Not found' } } } },
       '/chat/files/{messageId}': { get: { summary: 'List files for a message (JWT)', security: [{ Bearer: [] }], tags: ['chat'], parameters: [{ name: 'messageId', in: 'path', required: true, schema: { type: 'integer' } }], responses: { '200': { description: 'Files for the message' } } } },
       '/chat': { get: { summary: 'Chat web UI (JWT via cookie)', security: [{ Bearer: [] }], tags: ['chat'], responses: { '200': { description: 'HTML chat UI' }, '302': { description: 'Redirect to /login if no session' } } } },

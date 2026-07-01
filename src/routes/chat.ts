@@ -919,7 +919,7 @@ export default async function (app: FastifyInstance) {
       const stat = await fs.promises.stat(f.filepath);
       if (stat.size > 10 * 1024 * 1024) {
         for (const ff of files) await fs.promises.unlink(ff.filepath).catch(() => {});
-        return reply.code(413).send({ error: 'file_too_large', max: '10MB', filename: f.filename });
+        return reply.code(413).send({ error: 'file_too_large', max: '50MB', filename: f.filename });
       }
       filesWithSize.push({ ...f, size: stat.size });
     }
