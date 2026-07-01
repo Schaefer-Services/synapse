@@ -5,7 +5,7 @@
  *   - dashboard.ts:    /admin/panel, /admin/panel/stats, /admin/panel/system, /admin/panel/impersonate/exit
  *   - users.ts:        /admin/panel/users, /admin/panel/users/create
  *   - minds.ts:        /admin/panel/minds, /admin/panel/minds/import
- *   - memories.ts:     /admin/panel/memories, /admin/panel/memories/search, /admin/panel/memories/bulk-delete, /admin/panel/memories/bulk-verify
+ *   - memories.ts:     /admin/panel/memories, /admin/panel/memories/search, /admin/panel/memories/bulk-delete
  *   - computers.ts:    /admin/panel/computers
  *   - audit-cron-webhooks.ts: /admin/panel/audit, /admin/panel/cron, /admin/panel/webhooks
  *   - tasks-scripts.ts: /admin/panel/tasks (+ :id/status, :id/delete), /admin/panel/scripts (+ :id, :id/edit, :id/update, :id/delete)
@@ -432,18 +432,7 @@ describe('Admin Panel: Memories management', () => {
     });
   });
 
-  describe('POST /admin/panel/memories/bulk-verify', () => {
-    it('rejects missing ids', async () => {
-      const res = await app.inject({
-        method: 'POST',
-        url: '/admin/panel/memories/bulk-verify',
-        cookies: { memory_session: adminToken },
-        headers: { origin: 'http://localhost', host: 'localhost' },
-        payload: {},
-      });
-      expect([400, 303, 200]).toContain(res.statusCode);
-    });
-  });
+  // POST /admin/panel/memories/bulk-verify — REMOVED 2026-07-01 (verify feature deleted)
 });
 
 // ============================================================================

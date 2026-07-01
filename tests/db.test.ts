@@ -304,15 +304,7 @@ describe('Memory update & delete', async () => {
 });
 
 // === Trust model ===
-describe('Trust model: verification', async () => {
-  // REMOVED 2026-07-01: verify-related test (verify feature deleted)
-
-  // REMOVED 2026-07-01: verify-related test (verify feature deleted)
-
-  // REMOVED 2026-07-01: verify-related test (verify feature deleted)
-
-  // REMOVED 2026-07-01: verify-related test (verify feature deleted)
-});
+// verify/unverify tests removed 2026-07-01 (verify feature deleted)
 
 describe('Trust model: source & confidence defaults', async () => {
   it('defaults source to "agent" when not provided', async () => {
@@ -350,16 +342,7 @@ describe('Trust model: source & confidence defaults', async () => {
   });
 });
 
-describe('Contradiction detection', async () => {
-  // REMOVED 2026-07-01: verify-related test (verify feature deleted)
-
-  // NOTE: With UNIQUE(mind_id, key) constraint, two memories with the same
-  // key can't coexist — storeMemory upserts in place. So contradiction
-  // detection only fires for memories stored under DIFFERENT keys but
-  // with semantically overlapping content. This test documents that
-  // behavior: same key always produces zero contradictions.
-  // REMOVED 2026-07-01: verify-related test (verify feature deleted)
-});
+// Contradiction detection tests removed 2026-07-01 (verify feature deleted)
 
 // === Audit log ===
 describe('Audit log', async () => {
