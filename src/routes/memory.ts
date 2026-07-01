@@ -7,7 +7,7 @@ import {
   recallAsPrompt, getRelatedMemories,
   writeAudit, getAuditLog,
   storeEmbedding, deleteEmbedding, hasEmbedding, countEmbeddings,
-  semanticSearch,
+  semanticSearch, getMindByKey,
   CATEGORIES, PRIORITIES, SOURCES, MAX_EXPORT_LIMIT,
 } from '../db/index.js';
 import { requireMind, requireUser, requireMindOrUser } from '../lib/auth.js';
@@ -207,6 +207,82 @@ export default async function (app: FastifyInstance) {
       // 503 Service Unavailable — distinguishes DB failures from real 500s.
       // LLM clients should retry with backoff, not treat this as a permanent
       // auth or application error.
+      return reply.code(503).type('text/plain').send(
+        `🧠 MEMORY RECALL TEMPORARILY UNAVAILABLE\n\n` +
+        `The database connection was interrupted (likely under load or during a restart).\n` +
+        `This is transient — please retry in 2-5 seconds.\n\n` +
+        `Error: ${err?.message || 'unknown'}\n`
+      );
+    }
+  });
+
+  // GET /memory/recall/:mind_key – Same as /memory/recall but with the Mind Key
+  // in the URL path instead of a query parameter or Authorization header.
+  //
+  // This endpoint exists specifically for LLM "open tool" integrations (like
+  // DeepSeek's open_url tool) that can only open a URL via GET but cannot set
+  // custom headers or append query parameters. With this route, the LLM can
+  // simply open:
+  //
+  //   https://synapse.schaefer.zone/memory/recall/MIND_KEY
+  //
+  // and receive the full recall as plain text — no ?key= needed, no header
+  // needed. The Mind Key is the URL path segment after /memory/recall/.
+  //
+  // Security: the Mind Key is treated as a secret. It is rate-limited the
+  // same way as ?key= auth (60 req/min per IP). The key appears in the URL
+  // path (and thus in access logs), but that's the same exposure as ?key=
+  // query-param auth. For higher security, use the Authorization header
+  // variant (GET /memory/recall with Bearer token).
+  //
+  // Registered BEFORE /memory/:id so that /memory/recall/KEY is not caught
+  // by the :id param route. Fastify matches routes in registration order
+  // for the same method, so this static path wins over the dynamic one.
+  app.get<{ Params: { mind_key: string } }>('/memory/recall/:mind_key', { compress: false }, async (req, reply) => {
+    const mindKey = req.params.mind_key;
+    if (!mindKey) {
+      return reply.code(400).type('text/plain').send(
+        'Error: Missing Mind Key in URL path. Usage: GET /memory/recall/YOUR_MIND_KEY\n'
+      );
+    }
+
+    // Rate limit: same as ?key= query-param auth (60 req/min per IP)
+    // We reuse the same qpRateLimit logic by calling requireMind with a
+    // synthesized request that has the key as a query param.
+    const ip = req.ip || 'unknown';
+    const { checkQpRateLimitDetailed, attachRateLimitHeaders } = await import('../lib/auth.js');
+    const rl = checkQpRateLimitDetailed(ip);
+    req.rateLimitInfo = rl;
+    if (!rl.allowed) {
+      reply.header('X-RateLimit-Limit', String(rl.limit));
+      reply.header('X-RateLimit-Remaining', '0');
+      reply.header('X-RateLimit-Reset', String(Math.ceil(rl.resetAt / 1000)));
+      reply.header('Retry-After', String(Math.ceil((rl.resetAt - Date.now()) / 1000)));
+      return reply.code(429).type('text/plain').send(
+        `🧠 RATE LIMITED\n\n` +
+        `Too many requests (60/min limit). Retry after ${Math.ceil((rl.resetAt - Date.now()) / 1000)}s.\n`
+      );
+    }
+
+    // Look up the mind by key
+    const mind = await getMindByKey(mindKey);
+    if (!mind) {
+      return reply.code(401).type('text/plain').send(
+        `🧠 INVALID MIND KEY\n\n` +
+        `The Mind Key in the URL path was not found.\n` +
+        `Check that you copied the full key (it's a long UUID-like string).\n`
+      );
+    }
+
+    // Attach rate-limit headers to the response (X-RateLimit-*)
+    attachRateLimitHeaders(req, reply);
+
+    try {
+      const prompt = await recallAsPrompt(mind.id, mind.name);
+      reply.header('X-Accel-Buffering', 'no');
+      reply.type('text/plain; charset=utf-8').send(prompt);
+    } catch (err: any) {
+      req.log.error({ err: err.message, mindId: mind.id, isDbError: !!err?.isDbError }, '/memory/recall/:mind_key: DB query failed');
       return reply.code(503).type('text/plain').send(
         `🧠 MEMORY RECALL TEMPORARILY UNAVAILABLE\n\n` +
         `The database connection was interrupted (likely under load or during a restart).\n` +

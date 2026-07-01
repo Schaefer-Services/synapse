@@ -57,7 +57,7 @@ function checkQpRateLimit(ip: string): boolean {
  * response headers. This makes the 60 req/min limit transparent to clients
  * (analysis point #6) instead of a hidden 429 surprise.
  */
-function checkQpRateLimitDetailed(ip: string): RateLimitInfo {
+export function checkQpRateLimitDetailed(ip: string): RateLimitInfo {
   // Disable in test mode to avoid flaky tests.
   // The qpRateLimit Map is module-level and accumulates across all test
   // files in a single-threaded vitest run. With a 60 req/min limit and

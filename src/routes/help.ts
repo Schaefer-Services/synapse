@@ -70,6 +70,7 @@ Poll <code>GET /chat/poll</code> every 10-30 seconds to receive messages from yo
   <tr><th>Method</th><th>Path</th><th>Description</th></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/memory</code></td><td>List memories (filter by category/tag)</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/memory/recall</code></td><td><strong>Get ALL memories</strong> (LLM prompt, sorted by priority, includes trust badges ✓/~)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/memory/recall/:mind_key</code></td><td>Same as /memory/recall but Mind Key in URL path (for open-tool LLMs)</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/memory/search?q=...</code></td><td>Full-text search</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/memory/stats</code></td><td>Statistics (counts by category/priority/source, verified/unverified)</td></tr>
   <tr><td><span class="method GET">GET</span></td><td><code>/memory/:id/related</code></td><td>Related memories (by tag association)</td></tr>
@@ -430,7 +431,11 @@ For example, <code>"key": "user_name"</code> will update the user's name instead
 <h2>Limited HTTP Tools (DeepSeek etc.)</h2>
 <p>If your tool can only open URLs (no custom headers, no POST/PUT/DELETE), use these alternatives:</p>
 
-<h3>Auth via URL parameter</h3>
+<h3>Auth via URL path (recall only — simplest)</h3>
+<p>For <code>/memory/recall</code> only, put the Mind Key directly in the URL path:</p>
+<pre><code>open https://synapse.schaefer.zone/memory/recall/YOUR_MIND_KEY</code></pre>
+
+<h3>Auth via URL parameter (all endpoints)</h3>
 <p>Instead of <code>Authorization: Bearer</code>, add <code>?key=YOUR_MIND_KEY</code> to any URL.</p>
 <pre><code>open https://synapse.schaefer.zone/memory/recall?key=YOUR_MIND_KEY</code></pre>
 
@@ -790,6 +795,7 @@ const HELP_JSON = {
     memory: [
       { method: 'GET', path: '/memory', description: 'List memories (filter by category/tag)' },
       { method: 'GET', path: '/memory/recall', description: 'Get ALL memories (LLM prompt, sorted by priority, includes trust badges ✓/~)' },
+      { method: 'GET', path: '/memory/recall/:mind_key', description: 'Same as /memory/recall but Mind Key in URL path (for open-tool LLMs that can only open URLs)' },
       { method: 'GET', path: '/memory/search?q=...', description: 'Full-text search' },
       { method: 'GET', path: '/memory/stats', description: 'Statistics (incl. verified/unverified counts, by source)' },
       { method: 'GET', path: '/memory/:id/related', description: 'Related by tags' },
@@ -808,6 +814,7 @@ const HELP_JSON = {
       { method: 'DELETE', path: '/memory/:id', description: 'Delete' }
     ],
     memory_get_alternatives: [
+      { method: 'GET', path: '/memory/recall/MIND_KEY', description: 'Recall all memories (Mind Key in URL path, no ?key= needed)' },
       { method: 'GET', path: '/memory/store?key=...&content=...&category=fact&priority=normal&tags=tag1,tag2&memory_key=upsert-key&source=agent&confidence=0.8', description: 'Store (GET alternative to POST /memory)' },
       { method: 'GET', path: '/memory/:id/update?key=...&content=...&source=...&confidence=...', description: 'Update (GET alternative to PUT /memory/:id)' },
       { method: 'GET', path: '/memory/:id/delete?key=...', description: 'Delete (GET alternative to DELETE /memory/:id)' },

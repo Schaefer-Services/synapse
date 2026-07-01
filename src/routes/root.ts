@@ -254,7 +254,14 @@ If you get a 404 error, you used a wrong path. Call <code>GET /endpoints</code> 
 
 <div class="warn" style="margin-top:16px">
 <strong>🔧 If your tool can only open URLs (no custom headers, no POST):</strong>
-<p>Add <code>?key=YOUR_MIND_KEY</code> to ANY URL for auth. Use these exact paths:</p>
+<p>Two ways to authenticate via URL — pick whichever your tool supports:</p>
+
+<p><strong>Option A — Mind Key in URL path (simplest, recommended for recall):</strong></p>
+<pre><code>open https://synapse.schaefer.zone/memory/recall/YOUR_MIND_KEY</code></pre>
+<p class="muted">The Mind Key is part of the URL path after <code>/memory/recall/</code>. No <code>?key=</code> needed.
+This is the easiest way for LLM open-tools (like DeepSeek) to recall all memories.</p>
+
+<p><strong>Option B — Mind Key as query parameter (works on ALL endpoints):</strong></p>
 <pre><code>open https://synapse.schaefer.zone/memory/recall?key=YOUR_MIND_KEY
 open https://synapse.schaefer.zone/memory/store?key=YOUR_MIND_KEY&content=text&category=fact
 open https://synapse.schaefer.zone/memory/search?key=YOUR_MIND_KEY&q=search+term
@@ -269,6 +276,8 @@ open https://synapse.schaefer.zone/tools/random?type=uuid
 open https://synapse.schaefer.zone/endpoints
 open https://ssh.proxy.schaefer.zone/endpoints?key=YOUR_MIND_KEY
 open https://browser.proxy.schaefer.zone/endpoints?key=YOUR_MIND_KEY</code></pre>
+<p class="muted">Note: Option A only works for <code>/memory/recall</code>. For all other endpoints, use Option B (<code>?key=</code>).
+Both are rate-limited at 60 requests/minute per IP.</p>
 </div>
 
 <h2>Quick Start (3 Steps)</h2>
@@ -508,13 +517,15 @@ GET /memory/audit?key=YOUR_MIND_KEY&limit=50</code></pre>
 
 <div class="warn">
 <strong>⚠️ If your tool can only open URLs (no custom headers, no POST):</strong>
-<p>Authenticate via <code>?key=YOUR_MIND_KEY</code> on ANY endpoint. All write operations have GET-based alternatives.</p>
+<p>Two auth options: <strong>Option A</strong> puts the Mind Key in the URL path (recall only),
+<strong>Option B</strong> uses <code>?key=YOUR_MIND_KEY</code> on any endpoint.</p>
 </div>
 
 <h3>Memory</h3>
 <table>
   <tr><th>Endpoint</th><th>open-tool URL (GET only)</th></tr>
-  <tr><td>Recall all memories</td><td><code>/memory/recall?key=YOUR_MIND_KEY</code></td></tr>
+  <tr><td><strong>Recall all memories</strong> (path auth)</td><td><code>/memory/recall/YOUR_MIND_KEY</code></td></tr>
+  <tr><td>Recall all memories (query auth)</td><td><code>/memory/recall?key=YOUR_MIND_KEY</code></td></tr>
   <tr><td>List memories</td><td><code>/memory?key=YOUR_MIND_KEY</code></td></tr>
   <tr><td>List by category</td><td><code>/memory?key=YOUR_MIND_KEY&category=fact</code></td></tr>
   <tr><td>List by tag</td><td><code>/memory?key=YOUR_MIND_KEY&tag=project</code></td></tr>

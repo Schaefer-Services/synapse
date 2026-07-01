@@ -287,6 +287,7 @@ const VALID_ENDPOINTS = {
     memory: [
       { method: 'GET', path: '/memory', description: 'List memories (filter: ?category=, ?tag=, ?limit=, ?offset=)' },
       { method: 'GET', path: '/memory/recall', description: 'Get ALL memories as LLM prompt text (DO THIS FIRST)' },
+      { method: 'GET', path: '/memory/recall/:mind_key', description: 'Same as /memory/recall but Mind Key in URL path (for open-tool LLMs that can only open URLs)' },
       { method: 'GET', path: '/memory/search', description: 'Search memories (?q=search+term)' },
       { method: 'GET', path: '/memory/stats', description: 'Memory statistics (incl. verified/unverified counts)' },
       { method: 'GET', path: '/memory/:id/related', description: 'Related memories by tags' },
@@ -644,6 +645,7 @@ app.get('/openapi.json', async () => {
         post: { summary: 'Store memory', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['memory'], requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/MemoryStore' } } } }, responses: { '200': { description: 'Memory stored' }, '400': { description: 'Validation error' } } },
       },
       '/memory/recall': { get: { summary: 'Get ALL memories as LLM prompt', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['memory'], responses: { '200': { description: 'Plain text memory prompt' } } } },
+      '/memory/recall/{mind_key}': { get: { summary: 'Get ALL memories as LLM prompt (Mind Key in URL path, for open-tool LLMs)', description: 'Same as GET /memory/recall but the Mind Key is in the URL path instead of a header or query param. Designed for LLM open-tool integrations (like DeepSeek) that can only open URLs via GET. Example: GET /memory/recall/00952e0e-xxxx', security: [], tags: ['memory'], parameters: [{ name: 'mind_key', in: 'path', required: true, schema: { type: 'string', description: 'Your Mind Key (UUID-like string)' } }], responses: { '200': { description: 'Plain text memory prompt' }, '401': { description: 'Invalid Mind Key' }, '429': { description: 'Rate limited (60 req/min per IP)' } } } },
       '/memory/search': { get: { summary: 'Search memories', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['memory'], parameters: [{ name: 'q', in: 'query', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Search results' } } } },
       '/memory/stats': { get: { summary: 'Memory statistics', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['memory'], responses: { '200': { description: 'Stats by category and priority' } } } },
       '/memory/by-tag': { get: { summary: 'Filter memories by tag', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['memory'], parameters: [{ name: 'tag', in: 'query', required: true, schema: { type: 'string' } }, { name: 'limit', in: 'query', schema: { type: 'integer' } }], responses: { '200': { description: 'Filtered memories' } } } },
