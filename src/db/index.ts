@@ -115,7 +115,7 @@ try {
   // re-running the full-table search_vector rebuild on every boot.
   // Previously this UPDATE touched every row with a search_vector on startup,
   // which blocked boot for seconds on large databases.
-  const _schemaVersion = 4; // bump when migration logic changes
+  const _schemaVersion = 5; // bump when migration logic changes
   let _currentVersion = 0;
   try {
     const _svResult = await pool.query(
@@ -161,6 +161,24 @@ try {
             updated_at DESC)
         `);
       } catch { /* index may already exist or expression unsupported */ }
+    }
+    // v5 (2026-07-07): Storage system — user_storage quota, memory_attachments,
+    // memory_links. Tables are created by schema-postgres.sql (idempotent),
+    // but we also set the 50GB quota for michael@schaefer.zone here.
+    if (_currentVersion < 5) {
+      try {
+        // Ensure user_storage rows exist for all current users (default 100MB)
+        await pool.query(`
+          INSERT INTO user_storage (user_id, quota_bytes)
+          SELECT id, 104857600 FROM users
+          WHERE id NOT IN (SELECT user_id FROM user_storage)
+        `);
+        // Set 50GB quota for michael@schaefer.zone
+        await pool.query(`
+          UPDATE user_storage SET quota_bytes = 53687091200
+          WHERE user_id = (SELECT id FROM users WHERE email = 'michael@schaefer.zone')
+        `);
+      } catch { /* table may not exist yet on fresh install — schema.sql creates it */ }
     }
     await pool.query(
       "INSERT INTO _meta (key, value) VALUES ('schema_version', $1) ON CONFLICT (key) DO UPDATE SET value = $1",
@@ -2017,6 +2035,234 @@ export async function listAllScripts(): Promise<any[]> {
     JOIN users u ON s.user_id = u.id
     ORDER BY s.id DESC
     LIMIT 5000
+  `);
+  return rows;
+}
+
+// =====================================================================
+// STORAGE: Quota, Attachments, Memory Links
+// =====================================================================
+
+// === Quota ===
+
+export async function getStorageInfo(userId: string) {
+  // Ensure user_storage row exists (auto-create with default 100MB)
+  await pool.query(`
+    INSERT INTO user_storage (user_id, quota_bytes)
+    VALUES ($1, 104857600)
+    ON CONFLICT (user_id) DO NOTHING
+  `, [userId]);
+  const { rows } = await pool.query('SELECT * FROM user_storage WHERE user_id = $1', [userId]);
+  return rows[0] || { user_id: userId, quota_bytes: 104857600, used_bytes: 0, file_count: 0 };
+}
+
+export async function setStorageQuota(userId: string, quotaBytes: number): Promise<boolean> {
+  const result = await pool.query(`
+    INSERT INTO user_storage (user_id, quota_bytes, used_bytes, file_count, updated_at)
+    VALUES ($1, $2, 0, 0, $3)
+    ON CONFLICT (user_id) DO UPDATE SET quota_bytes = $2, updated_at = $3
+  `, [userId, quotaBytes, Math.floor(Date.now() / 1000)]);
+  return (result.rowCount ?? 0) > 0;
+}
+
+export async function checkQuota(userId: string, additionalBytes: number): Promise<{ allowed: boolean; used: number; quota: number; remaining: number }> {
+  const info = await getStorageInfo(userId);
+  const used = parseInt(info.used_bytes || '0', 10);
+  const quota = parseInt(info.quota_bytes || '104857600', 10);
+  const remaining = quota - used;
+  return {
+    allowed: used + additionalBytes <= quota,
+    used,
+    quota,
+    remaining,
+  };
+}
+
+export async function updateStorageUsage(userId: string, deltaBytes: number, deltaFiles: number) {
+  await pool.query(`
+    INSERT INTO user_storage (user_id, quota_bytes, used_bytes, file_count, updated_at)
+    VALUES ($1, 104857600, GREATEST(0, $2), GREATEST(0, $3), $4)
+    ON CONFLICT (user_id) DO UPDATE SET
+      used_bytes = GREATEST(0, user_storage.used_bytes + $2),
+      file_count = GREATEST(0, user_storage.file_count + $3),
+      updated_at = $4
+  `, [userId, deltaBytes, deltaFiles, Math.floor(Date.now() / 1000)]);
+}
+
+export async function recalculateStorageUsage(userId: string) {
+  await pool.query(`
+    UPDATE user_storage SET
+      used_bytes = COALESCE((SELECT SUM(file_size) FROM memory_attachments WHERE user_id = $1), 0),
+      file_count = COALESCE((SELECT COUNT(*) FROM memory_attachments WHERE user_id = $1), 0),
+      updated_at = $2
+    WHERE user_id = $1
+  `, [userId, Math.floor(Date.now() / 1000)]);
+}
+
+// === Attachments ===
+
+export async function createAttachment(data: {
+  memoryId: string;
+  userId: string;
+  filename: string;
+  storedPath: string;
+  mimeType: string;
+  fileSize: number;
+  description?: string;
+  tags?: string[];
+}): Promise<any> {
+  const id = crypto.randomUUID();
+  const now = Math.floor(Date.now() / 1000);
+  const tags = JSON.stringify(data.tags || []);
+  const { rows } = await pool.query(`
+    INSERT INTO memory_attachments (id, memory_id, user_id, filename, stored_path, mime_type, file_size, description, tags, created_at)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10)
+    RETURNING *
+  `, [id, data.memoryId, data.userId, data.filename, data.storedPath, data.mimeType, data.fileSize, data.description || null, tags, now]);
+  // Update storage usage
+  await updateStorageUsage(data.userId, data.fileSize, 1);
+  return rows[0];
+}
+
+export async function getAttachment(attachmentId: string): Promise<any | null> {
+  const { rows } = await pool.query('SELECT * FROM memory_attachments WHERE id = $1', [attachmentId]);
+  return rows[0] || null;
+}
+
+export async function listAttachments(memoryId: string): Promise<any[]> {
+  const { rows } = await pool.query('SELECT * FROM memory_attachments WHERE memory_id = $1 ORDER BY created_at DESC', [memoryId]);
+  return rows;
+}
+
+export async function listUserAttachments(userId: string, opts?: { limit?: number; offset?: number; sortBy?: string }): Promise<any[]> {
+  const limit = Math.min(opts?.limit || 100, 500);
+  const offset = opts?.offset || 0;
+  let orderBy = 'created_at DESC';
+  if (opts?.sortBy === 'size') orderBy = 'file_size DESC';
+  else if (opts?.sortBy === 'name') orderBy = 'filename ASC';
+  else if (opts?.sortBy === 'type') orderBy = 'mime_type ASC, created_at DESC';
+  const { rows } = await pool.query(`SELECT * FROM memory_attachments WHERE user_id = $1 ORDER BY ${orderBy} LIMIT $2 OFFSET $3`, [userId, limit, offset]);
+  return rows;
+}
+
+export async function deleteAttachment(attachmentId: string, userId: string): Promise<{ deleted: boolean; storedPath?: string; fileSize?: number }> {
+  const { rows } = await pool.query('SELECT stored_path, file_size FROM memory_attachments WHERE id = $1 AND user_id = $2', [attachmentId, userId]);
+  if (!rows[0]) return { deleted: false };
+  const result = await pool.query('DELETE FROM memory_attachments WHERE id = $1 AND user_id = $2', [attachmentId, userId]);
+  if ((result.rowCount ?? 0) > 0) {
+    await updateStorageUsage(userId, -parseInt(rows[0].file_size || '0', 10), -1);
+    return { deleted: true, storedPath: rows[0].stored_path, fileSize: parseInt(rows[0].file_size || '0', 10) };
+  }
+  return { deleted: false };
+}
+
+export async function listAllAttachments(opts?: { limit?: number; offset?: number; sortBy?: string }): Promise<any[]> {
+  const limit = Math.min(opts?.limit || 200, 1000);
+  const offset = opts?.offset || 0;
+  let orderBy = 'a.created_at DESC';
+  if (opts?.sortBy === 'size') orderBy = 'a.file_size DESC';
+  else if (opts?.sortBy === 'name') orderBy = 'a.filename ASC';
+  else if (opts?.sortBy === 'type') orderBy = 'a.mime_type ASC, a.created_at DESC';
+  const { rows } = await pool.query(`
+    SELECT a.*, u.email AS user_email, m.content AS memory_preview
+    FROM memory_attachments a
+    JOIN users u ON a.user_id = u.id
+    LEFT JOIN memories m ON a.memory_id = m.id
+    ORDER BY ${orderBy}
+    LIMIT $1 OFFSET $2
+  `, [limit, offset]);
+  return rows;
+}
+
+export async function updateAttachment(attachmentId: string, userId: string, updates: { description?: string; tags?: string[] }): Promise<any | null> {
+  const sets: string[] = [];
+  const params: any[] = [attachmentId, userId];
+  let idx = 3;
+  if (updates.description !== undefined) {
+    sets.push(`description = $${idx++}`);
+    params.push(updates.description);
+  }
+  if (updates.tags !== undefined) {
+    sets.push(`tags = $${idx++}::jsonb`);
+    params.push(JSON.stringify(updates.tags));
+  }
+  if (sets.length === 0) return null;
+  const { rows } = await pool.query(`UPDATE memory_attachments SET ${sets.join(', ')} WHERE id = $1 AND user_id = $2 RETURNING *`, params);
+  return rows[0] || null;
+}
+
+// === Memory Links ===
+
+export async function createMemoryLink(sourceMemoryId: string, targetMemoryId: string, linkType: string, createdBy?: string): Promise<any> {
+  const id = crypto.randomUUID();
+  const now = Math.floor(Date.now() / 1000);
+  try {
+    const { rows } = await pool.query(`
+      INSERT INTO memory_links (id, source_memory, target_memory, link_type, created_by, created_at)
+      VALUES ($1, $2, $3, $4, $5, $6)
+      ON CONFLICT (source_memory, target_memory, link_type) DO NOTHING
+      RETURNING *
+    `, [id, sourceMemoryId, targetMemoryId, linkType, createdBy || 'agent', now]);
+    return rows[0] || null;
+  } catch { return null; }
+}
+
+export async function getMemoryLinks(memoryId: string): Promise<{ outgoing: any[]; incoming: any[] }> {
+  const [out, inc] = await Promise.all([
+    pool.query(`
+      SELECT l.*, m.content AS target_content, m.category AS target_category
+      FROM memory_links l
+      JOIN memories m ON l.target_memory = m.id
+      WHERE l.source_memory = $1
+      ORDER BY l.created_at DESC
+    `, [memoryId]),
+    pool.query(`
+      SELECT l.*, m.content AS source_content, m.category AS source_category
+      FROM memory_links l
+      JOIN memories m ON l.source_memory = m.id
+      WHERE l.target_memory = $1
+      ORDER BY l.created_at DESC
+    `, [memoryId]),
+  ]);
+  return { outgoing: out.rows, incoming: inc.rows };
+}
+
+export async function deleteMemoryLink(linkId: string): Promise<boolean> {
+  const result = await pool.query('DELETE FROM memory_links WHERE id = $1', [linkId]);
+  return (result.rowCount ?? 0) > 0;
+}
+
+// === Storage Stats (admin) ===
+
+export async function getGlobalStorageStats(): Promise<any> {
+  const { rows } = await pool.query(`
+    SELECT
+      COUNT(*) AS total_files,
+      COALESCE(SUM(file_size), 0) AS total_bytes,
+      COUNT(DISTINCT user_id) AS users_with_files,
+      COALESCE(AVG(file_size), 0) AS avg_file_size,
+      COALESCE(MAX(file_size), 0) AS max_file_size
+    FROM memory_attachments
+  `);
+  const { rows: quotaRows } = await pool.query(`
+    SELECT
+      COUNT(*) AS total_users,
+      COALESCE(SUM(quota_bytes), 0) AS total_quota,
+      COALESCE(SUM(used_bytes), 0) AS total_used
+    FROM user_storage
+  `);
+  return { ...rows[0], ...quotaRows[0] };
+}
+
+export async function listUserStorageStats(): Promise<any[]> {
+  const { rows } = await pool.query(`
+    SELECT s.*, u.email, u.display_name,
+      COALESCE(a.cnt, 0) AS actual_file_count,
+      COALESCE(a.sz, 0) AS actual_used_bytes
+    FROM user_storage s
+    JOIN users u ON s.user_id = u.id
+    LEFT JOIN (SELECT user_id, COUNT(*) AS cnt, COALESCE(SUM(file_size), 0) AS sz FROM memory_attachments GROUP BY user_id) a ON a.user_id = s.user_id
+    ORDER BY s.used_bytes DESC
   `);
   return rows;
 }

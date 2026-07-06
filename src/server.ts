@@ -46,6 +46,7 @@ import sharingRoute from './routes/sharing.js';
 import visualizationRoute from './routes/visualization.js';
 import adminRoute from './admin/routes.js';
 import adminPanelRoute from './admin/admin-routes.js';
+import filesRoute from './routes/files.js';
 import { loadAllDocs, getAllCategories, getAllArticles } from './lib/docs-loader.js';
 import docsRoute from './routes/docs.js';
 
@@ -246,6 +247,9 @@ await app.register(adminRoute);
 // Admin Panel (privileged operations: user management, mind export/import, impersonation)
 await app.register(adminPanelRoute);
 
+// Storage & Attachments (Mind Key OR JWT auth — file upload/download, quota, links)
+await app.register(filesRoute);
+
 // ===== Documentation System =====
 // Lädt alle Markdown-Artikel aus /docs/content/ beim Server-Start in den RAM.
 // Danach stehen HTML-, JSON- und Text-Ausgabeformate unter /docs/* bereit.
@@ -308,6 +312,20 @@ const VALID_ENDPOINTS = {
       { method: 'GET', path: '/memory/:id/update', description: 'Update memory via GET (?content=&category=&priority=&tags=&source=&confidence=)' },
       { method: 'DELETE', path: '/memory/:id', description: 'Delete memory' },
       { method: 'GET', path: '/memory/:id/delete', description: 'Delete memory via GET' },
+      { method: 'POST', path: '/memory/:id/attachments', description: 'Upload file attachment(s) to a memory (multipart: files[], description?, tags?)' },
+      { method: 'GET', path: '/memory/:id/attachments', description: 'List attachments for a memory' },
+      { method: 'GET', path: '/attachments/:id/download', description: 'Download an attachment file' },
+      { method: 'DELETE', path: '/attachments/:id', description: 'Delete an attachment' },
+      { method: 'PATCH', path: '/attachments/:id', description: 'Update attachment metadata (description, tags)' },
+      { method: 'GET', path: '/attachments', description: 'List all attachments for the current user (?sort=date|size|name|type)' },
+      { method: 'POST', path: '/memory/:id/links', description: 'Create a memory-to-memory link (body: target_memory_id, link_type)' },
+      { method: 'GET', path: '/memory/:id/links', description: 'Get all links for a memory (outgoing + incoming)' },
+      { method: 'DELETE', path: '/memory/links/:linkId', description: 'Delete a memory link' },
+      { method: 'GET', path: '/storage/info', description: 'Get current user storage quota and usage' },
+      { method: 'GET', path: '/storage/stats', description: 'Global storage statistics (admin only)' },
+      { method: 'POST', path: '/storage/quota/:userId', description: 'Set storage quota for a user (admin only)' },
+      { method: 'POST', path: '/storage/recalculate/:userId', description: 'Recalculate storage usage (admin only)' },
+      { method: 'GET', path: '/storage/admin/attachments', description: 'List ALL attachments across all users (admin only)' },
     ],
     chat: [
       { method: 'GET', path: '/chat/poll', description: 'Poll for human messages (?since=message_id, auto-marks read)' },

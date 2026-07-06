@@ -109,6 +109,7 @@ export function shell(
       <ul style="list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:2px;align-items:center">
         <li><a href="/user/dashboard">${t(l, 'nav.dashboard')}</a></li>
         <li><a href="/user/memories">${t(l, 'nav.memories')}</a></li>
+        <li><a href="/user/files" class="nav-hide-sm">📁 Files</a></li>
         <li><a href="/user/minds">${t(l, 'nav.minds')}</a></li>
         <li><a href="/user/tasks" class="nav-hide-sm">${t(l, 'nav.tasks')}</a></li>
         <li><a href="/user/audit" class="nav-hide-sm">${t(l, 'nav.audit')}</a></li>
@@ -1757,6 +1758,182 @@ python install.py --synapse ${proto}://${host} --code ${escapeHtml(installCode)}
     const userId = (req as any).userId;
     await deleteComputer(userId, req.params.id);
     return reply.redirect('/user/computers', 303);
+  });
+
+  // ===================================================================
+  // USER FILE MANAGER — /user/files
+  // ===================================================================
+  app.get('/user/files', async (req, reply) => {
+    const userId = (req as any).userId;
+    const lang = detectLang(req);
+
+    // Import storage functions dynamically
+    const { getStorageInfo, listUserAttachments } = await import('../db/index.js');
+    const info = await getStorageInfo(userId);
+    const query = req.query as any;
+    const sortBy = query?.sort || 'date';
+    const attachments = await listUserAttachments(userId, { limit: 500, sortBy });
+
+    const usedMB = (parseInt(info.used_bytes || '0') / 1024 / 1024).toFixed(1);
+    const quotaMB = (parseInt(info.quota_bytes || '104857600') / 1024 / 1024).toFixed(0);
+    const pct = Math.min(100, Math.round(parseInt(info.used_bytes || '0') / parseInt(info.quota_bytes || '104857600') * 100));
+
+    const sortOptions = [
+      { val: 'date', label: 'Date' },
+      { val: 'size', label: 'Size' },
+      { val: 'name', label: 'Name' },
+      { val: 'type', label: 'Type' },
+    ];
+
+    const fileRows = attachments.map((a: any) => {
+      const sizeStr = a.file_size > 1024*1024 ? `${(a.file_size/1024/1024).toFixed(1)} MB` : `${Math.round(a.file_size/1024)} KB`;
+      const date = new Date(parseInt(a.created_at) * 1000).toISOString().slice(0, 19);
+      const icon = a.mime_type.startsWith('image/') ? '🖼️' : a.mime_type.startsWith('video/') ? '🎬' : a.mime_type.startsWith('text/') ? '📄' : a.mime_type.includes('pdf') ? '📕' : a.mime_type.includes('zip') ? '🗜️' : '📎';
+      return `<tr>
+        <td>${icon} ${escapeHtml(a.filename)}</td>
+        <td>${escapeHtml(a.mime_type)}</td>
+        <td style="text-align:right">${sizeStr}</td>
+        <td class="muted">${date}</td>
+        <td>${a.description ? escapeHtml(a.description.substring(0, 50)) : '<span class="muted">—</span>'}</td>
+        <td>
+          <a class="btn secondary btn-sm" href="/attachments/${a.id}/download">Download</a>
+          <form method="POST" action="/user/files/${a.id}/delete" style="display:inline" onsubmit="return confirm('Delete this file?')">
+            <button type="submit" class="danger btn-sm">Delete</button>
+          </form>
+        </td>
+      </tr>`;
+    }).join('');
+
+    return reply.type('text/html').send(shell('My Files', `
+      <h1>📁 My Files</h1>
+      <div class="card" style="margin-bottom:16px">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+          <strong>Storage Usage</strong>
+          <span class="muted">${usedMB} MB / ${quotaMB} MB (${pct}%)</span>
+        </div>
+        <div style="background:#1a1f2a;border-radius:4px;height:20px;overflow:hidden">
+          <div style="background:${pct > 90 ? 'var(--err)' : pct > 70 ? 'var(--warn)' : 'var(--acc2)'};height:100%;width:${pct}%"></div>
+        </div>
+        <p class="muted" style="margin:8px 0 0 0;font-size:0.85em">${info.file_count || 0} files · ${(parseInt(info.quota_bytes) - parseInt(info.used_bytes || '0')) / 1024 / 1024} MB free</p>
+      </div>
+
+      <div style="display:flex;gap:10px;margin-bottom:16px;align-items:center">
+        <label>Sort by:</label>
+        <select onchange="window.location.href='/user/files?sort='+this.value" style="width:auto">
+          ${sortOptions.map(s => `<option value="${s.val}" ${sortBy === s.val ? 'selected' : ''}>${s.label}</option>`).join('')}
+        </select>
+      </div>
+
+      ${fileRows ? `<div class="table-wrap"><table>
+        <tr><th>Filename</th><th>Type</th><th>Size</th><th>Created</th><th>Description</th><th>Actions</th></tr>
+        ${fileRows}
+      </table></div>` : '<div class="card muted">No files uploaded yet. Attach files to memories via the API or memory browser.</div>'}
+
+      <p style="margin-top:16px"><a class="btn secondary" href="/user/dashboard">← Back to Dashboard</a></p>
+    `, userId, lang));
+  });
+
+  // POST /user/files/:id/delete — Delete file from user panel
+  app.post<{ Params: { id: string } }>('/user/files/:id/delete', async (req, reply) => {
+    const userId = (req as any).userId;
+    const { deleteAttachment } = await import('../db/index.js');
+    const result = await deleteAttachment(req.params.id, userId);
+    if (result.deleted) {
+      // Delete from disk
+      if (result.storedPath) {
+        try { await (await import('node:fs/promises')).unlink(`/app/data/attachments/${result.storedPath}`); } catch {}
+      }
+    }
+    return reply.redirect('/user/files', 303);
+  });
+
+  // ===================================================================
+  // ADMIN FILE MANAGER — /user/admin/files
+  // ===================================================================
+  app.get('/user/admin/files', async (req, reply) => {
+    const userId = (req as any).userId;
+    const lang = detectLang(req);
+
+    const { rows: userRows } = await pool.query('SELECT is_admin FROM users WHERE id = $1', [userId]);
+    if (!userRows[0] || userRows[0].is_admin !== 1) return reply.code(403).send('Forbidden');
+
+    const { listAllAttachments, getGlobalStorageStats, listUserStorageStats } = await import('../db/index.js');
+    const query = req.query as any;
+    const sortBy = query?.sort || 'date';
+    const attachments = await listAllAttachments({ limit: 500, sortBy });
+    const globalStats = await getGlobalStorageStats();
+    const userStats = await listUserStorageStats();
+
+    const totalGB = (parseInt(globalStats.total_bytes || '0') / 1024 / 1024 / 1024).toFixed(2);
+    const totalQuotaGB = (parseInt(globalStats.total_quota || '0') / 1024 / 1024 / 1024).toFixed(2);
+
+    const sortOptions = [
+      { val: 'date', label: 'Newest first' },
+      { val: 'size', label: 'Largest first' },
+      { val: 'name', label: 'Name (A-Z)' },
+      { val: 'type', label: 'File type' },
+    ];
+
+    const fileRows = attachments.map((a: any) => {
+      const sizeStr = a.file_size > 1024*1024 ? `${(a.file_size/1024/1024).toFixed(1)} MB` : `${Math.round(a.file_size/1024)} KB`;
+      const date = new Date(parseInt(a.created_at) * 1000).toISOString().slice(0, 19);
+      const icon = a.mime_type?.startsWith('image/') ? '🖼️' : a.mime_type?.includes('pdf') ? '📕' : a.mime_type?.includes('zip') ? '🗜️' : '📎';
+      return `<tr>
+        <td>${icon} ${escapeHtml(a.filename)}</td>
+        <td>${escapeHtml(a.user_email || '?')}</td>
+        <td>${escapeHtml(a.mime_type || '?')}</td>
+        <td style="text-align:right">${sizeStr}</td>
+        <td class="muted">${date}</td>
+        <td class="muted">${a.memory_preview ? escapeHtml(a.memory_preview.substring(0, 60)) : '—'}</td>
+      </tr>`;
+    }).join('');
+
+    const userRowsHtml = userStats.map((u: any) => {
+      const usedMB = (parseInt(u.actual_used_bytes || u.used_bytes || '0') / 1024 / 1024).toFixed(1);
+      const quotaMB = (parseInt(u.quota_bytes || '104857600') / 1024 / 1024).toFixed(0);
+      const pct = Math.min(100, Math.round(parseInt(u.actual_used_bytes || u.used_bytes || '0') / parseInt(u.quota_bytes || '104857600') * 100));
+      return `<tr>
+        <td>${escapeHtml(u.email)}</td>
+        <td style="text-align:right">${usedMB} / ${quotaMB} MB</td>
+        <td style="text-align:right">${u.actual_file_count || u.file_count || 0}</td>
+        <td style="width:200px"><div style="background:#1a1f2a;border-radius:4px;height:12px;overflow:hidden"><div style="background:${pct > 90 ? 'var(--err)' : pct > 70 ? 'var(--warn)' : 'var(--acc2)'};height:100%;width:${pct}%"></div></div></td>
+      </tr>`;
+    }).join('');
+
+    return reply.type('text/html').send(shell('Admin — File Storage', `
+      <h1>📁 File Storage — Admin Overview</h1>
+
+      <div class="grid2" style="margin-bottom:16px">
+        <div class="card" style="text-align:center;padding:16px">
+          <div style="font-size:2em;font-weight:800;color:var(--acc2)">${totalGB} GB</div>
+          <div class="muted">Total used</div>
+        </div>
+        <div class="card" style="text-align:center;padding:16px">
+          <div style="font-size:2em;font-weight:800;color:var(--acc)">${globalStats.total_files || 0}</div>
+          <div class="muted">Total files</div>
+        </div>
+      </div>
+
+      <h2>Per-User Storage</h2>
+      <div class="table-wrap"><table>
+        <tr><th>User</th><th>Used / Quota</th><th>Files</th><th>Usage</th></tr>
+        ${userRowsHtml}
+      </table></div>
+
+      <h2 style="margin-top:24px">All Files</h2>
+      <div style="margin-bottom:12px">
+        <label>Sort: </label>
+        <select onchange="window.location.href='/user/admin/files?sort='+this.value" style="width:auto">
+          ${sortOptions.map(s => `<option value="${s.val}" ${sortBy === s.val ? 'selected' : ''}>${s.label}</option>`).join('')}
+        </select>
+      </div>
+      ${fileRows ? `<div class="table-wrap"><table>
+        <tr><th>Filename</th><th>User</th><th>Type</th><th>Size</th><th>Created</th><th>Memory</th></tr>
+        ${fileRows}
+      </table></div>` : '<div class="card muted">No files uploaded yet.</div>'}
+
+      <p style="margin-top:16px"><a class="btn secondary" href="/admin/panel">← Back to Admin Panel</a></p>
+    `, userId, lang));
   });
 
 };

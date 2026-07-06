@@ -38,7 +38,7 @@ RUN echo "BUILD_STAMP=${BUILD_STAMP}" > /app/build-stamp.txt
 RUN npm run build
 # Now that the build is done, remove devDependencies to slim the image
 RUN npm prune --production
-RUN mkdir -p /app/data
+RUN mkdir -p /app/data /app/data/attachments
 
 COPY entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh

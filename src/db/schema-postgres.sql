@@ -321,3 +321,47 @@ CREATE TABLE IF NOT EXISTS computer_commands (
 );
 CREATE INDEX IF NOT EXISTS idx_commands_computer ON computer_commands(computer_id, status, created_at);
 CREATE INDEX IF NOT EXISTS idx_commands_user     ON computer_commands(user_id, created_at);
+
+-- ===== Storage Quota (per user) =====================================
+-- Variable quota system. Default 100MB, configurable per user.
+-- Supports future paid plans (e.g. 50GB for Pro users).
+CREATE TABLE IF NOT EXISTS user_storage (
+  user_id       TEXT    PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  quota_bytes   BIGINT  NOT NULL DEFAULT 104857600,  -- 100MB default
+  used_bytes    BIGINT  NOT NULL DEFAULT 0,
+  file_count    INTEGER NOT NULL DEFAULT 0,
+  updated_at    BIGINT  NOT NULL DEFAULT (EXTRACT(EPOCH FROM NOW())::bigint)
+);
+
+-- ===== Memory Attachments (files linked to memories) =================
+-- Files are stored on disk (NFS-mounted /app/data/attachments/).
+-- Metadata is in PostgreSQL. Files are owned by the user who owns the mind.
+CREATE TABLE IF NOT EXISTS memory_attachments (
+  id            TEXT    PRIMARY KEY,
+  memory_id     TEXT    NOT NULL REFERENCES memories(id) ON DELETE CASCADE,
+  user_id       TEXT    NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  filename      TEXT    NOT NULL,                    -- original filename
+  stored_path   TEXT    NOT NULL,                    -- relative path under /app/data/attachments/
+  mime_type     TEXT    NOT NULL DEFAULT 'application/octet-stream',
+  file_size     BIGINT  NOT NULL,                    -- in bytes
+  description   TEXT,                                -- optional user-provided description
+  tags          JSONB   NOT NULL DEFAULT '[]'::jsonb, -- optional tags for the file
+  created_at    BIGINT  NOT NULL DEFAULT (EXTRACT(EPOCH FROM NOW())::bigint)
+);
+CREATE INDEX IF NOT EXISTS idx_attachments_memory ON memory_attachments(memory_id);
+CREATE INDEX IF NOT EXISTS idx_attachments_user   ON memory_attachments(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_attachments_size   ON memory_attachments(file_size DESC);
+
+-- ===== Memory Links (memory-to-memory relationships) =================
+-- Bidirectional links between memories (e.g. "related to", "contradicts", "supersedes").
+CREATE TABLE IF NOT EXISTS memory_links (
+  id            TEXT    PRIMARY KEY,
+  source_memory TEXT    NOT NULL REFERENCES memories(id) ON DELETE CASCADE,
+  target_memory TEXT    NOT NULL REFERENCES memories(id) ON DELETE CASCADE,
+  link_type     TEXT    NOT NULL DEFAULT 'related',  -- related | contradicts | supersedes | references | extends
+  created_by    TEXT,                                -- 'human' | 'agent' | 'system'
+  created_at    BIGINT  NOT NULL DEFAULT (EXTRACT(EPOCH FROM NOW())::bigint),
+  UNIQUE(source_memory, target_memory, link_type)
+);
+CREATE INDEX IF NOT EXISTS idx_links_source ON memory_links(source_memory);
+CREATE INDEX IF NOT EXISTS idx_links_target ON memory_links(target_memory);
