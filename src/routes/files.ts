@@ -85,15 +85,23 @@ export default async function (app: FastifyInstance) {
 
     const results: any[] = [];
     for await (const file of files) {
-      if (file.fileSize > MAX_FILE_SIZE) {
+      // Skip non-file parts (form fields like description, tags)
+      if (file.type !== 'file' && !file.filename) continue;
+
+      // Read the buffer FIRST so we know the actual file size
+      // (MultipartFile in @fastify/multipart v9 has no fileSize property)
+      const buffer = await file.toBuffer();
+      const fileSize = buffer.length;
+
+      if (fileSize > MAX_FILE_SIZE) {
         results.push({ filename: file.filename, error: 'file_too_large', max_size: MAX_FILE_SIZE });
         continue;
       }
 
-      // Check quota
-      const quota = await checkQuota(auth.userId, file.fileSize);
+      // Check quota with the actual size
+      const quota = await checkQuota(auth.userId, fileSize);
       if (!quota.allowed) {
-        results.push({ filename: file.filename, error: 'quota_exceeded', quota_remaining: quota.remaining });
+        results.push({ filename: file.filename, error: 'quota_exceeded', quota_remaining: quota.remaining, file_size: fileSize });
         continue;
       }
 
@@ -102,8 +110,6 @@ export default async function (app: FastifyInstance) {
       const storedPath = join(auth.userId, attachmentId);
       const fullPath = join(ATTACHMENTS_DIR, storedPath);
       await mkdir(dirname(fullPath), { recursive: true });
-
-      const buffer = await file.toBuffer();
       await writeFile(fullPath, buffer);
 
       // Save metadata
@@ -113,7 +119,7 @@ export default async function (app: FastifyInstance) {
         filename: file.filename,
         storedPath,
         mimeType: file.mimetype || 'application/octet-stream',
-        fileSize: file.fileSize,
+        fileSize,
         description: description || undefined,
         tags,
       });
@@ -121,10 +127,15 @@ export default async function (app: FastifyInstance) {
       results.push({
         id: attachment.id,
         filename: file.filename,
-        size: file.fileSize,
+        size: fileSize,
         mime_type: file.mimetype,
         status: 'uploaded',
       });
+    }
+
+    // If no file parts were uploaded at all, return a clear error
+    if (results.length === 0) {
+      return reply.code(400).send({ error: 'no_files', message: 'No files uploaded. Use multipart/form-data with field name "files".' });
     }
 
     return reply.code(201).send({ uploaded: results.filter(r => r.status === 'uploaded').length, results });
