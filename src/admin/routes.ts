@@ -1797,7 +1797,8 @@ python install.py --synapse ${proto}://${host} --code ${escapeHtml(installCode)}
         <td>${a.description ? escapeHtml(a.description.substring(0, 50)) : '<span class="muted">—</span>'}</td>
         <td>
           <a class="btn secondary btn-sm" href="/attachments/${a.id}/download">Download</a>
-          <form method="POST" action="/user/files/${a.id}/delete" style="display:inline" onsubmit="return confirm('Delete this file?')">
+          <form method="POST" action="/user/files/${a.id}/delete" style="display:inline"
+                data-confirm="Delete this file?">
             <button type="submit" class="danger btn-sm">Delete</button>
           </form>
         </td>
