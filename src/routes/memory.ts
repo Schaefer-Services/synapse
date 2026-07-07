@@ -180,33 +180,33 @@ export default async function (app: FastifyInstance) {
   // error would propagate as a 500 and confuse LLM clients into thinking
   // their Mind Key was wrong. Now: 503 + clear retry hint.
   //
-  // STREAMING FIX 2026-07-01: `compress: false` + `X-Accel-Buffering: no`.
-  // Problem: with ?key= auth, large text/plain responses (870KB for 1000
-  // memories) intermittently took 30+ seconds to stream, causing open-tool
-  // clients (DeepSeek) to see an "empty page" on timeout. Root cause:
-  // Fastify's @fastify/compress plugin buffers the entire response to
-  // compute Content-Length for gzip, but when combined with the onSend
-  // hook that sets X-RateLimit-* headers on ?key= requests, nginx's
-  // proxy_buffering interacts badly and stalls the stream.
-  // Fix: disable compression for this route and tell nginx (via
-  // X-Accel-Buffering: no) to stream the response immediately without
-  // buffering. The response is already text/plain UTF-8 which compresses
-  // well, but the 1-2x transfer size increase is worth the reliability.
-  app.get('/memory/recall', { compress: false }, async (req, reply) => {
+  // TIMEOUT FIX 2026-07-07: Re-enabled gzip compression.
+  // The previous `compress: false` (from 2026-07-01 streaming fix) caused
+  // 870KB responses to transfer UNCOMPRESSED — 2-4s on fast connections,
+  // 30s+ on slow ones (LLM APIs, mobile). Most LLM clients have a 30s
+  // timeout and would see "empty page" instead of the response.
+  // The original streaming issue (onSend hook + @fastify/compress race)
+  // was resolved on 2026-06-29 when the onSend hook was made async.
+  // gzip reduces the 870KB response to ~100KB (8-10x smaller), cutting
+  // transfer time proportionally.
+  //
+  // Query params (optional):
+  //   ?limit=N    — max memories to return (default 1000, max 1000)
+  //   ?max_chars=N — max chars per memory (default 4000)
+  // Useful for LLMs with small context windows that can't handle the full dump.
+  app.get('/memory/recall', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
     const mind = req.mind!;
+    const query = req.query as any;
+    const limit = Math.min(Math.max(parseInt(query?.limit) || 1000, 1), 1000);
+    const maxChars = Math.min(Math.max(parseInt(query?.max_chars) || 4000, 100), 10000);
     try {
-      const prompt = await recallAsPrompt(mind.id, mind.name);
-      // X-Accel-Buffering: no tells nginx to stream the response directly
-      // without buffering. This prevents the 30s-stall issue on ?key= requests.
+      const prompt = await recallAsPrompt(mind.id, mind.name, { limit, maxChars });
       reply.header('X-Accel-Buffering', 'no');
       reply.type('text/plain; charset=utf-8').send(prompt);
     } catch (err: any) {
       req.log.error({ err: err.message, mindId: mind.id, isDbError: !!err?.isDbError }, '/memory/recall: DB query failed');
-      // 503 Service Unavailable — distinguishes DB failures from real 500s.
-      // LLM clients should retry with backoff, not treat this as a permanent
-      // auth or application error.
       return reply.code(503).type('text/plain').send(
         `🧠 MEMORY RECALL TEMPORARILY UNAVAILABLE\n\n` +
         `The database connection was interrupted (likely under load or during a restart).\n` +
@@ -238,7 +238,7 @@ export default async function (app: FastifyInstance) {
   // Registered BEFORE /memory/:id so that /memory/recall/KEY is not caught
   // by the :id param route. Fastify matches routes in registration order
   // for the same method, so this static path wins over the dynamic one.
-  app.get<{ Params: { mind_key: string } }>('/memory/recall/:mind_key', { compress: false }, async (req, reply) => {
+  app.get<{ Params: { mind_key: string } }>('/memory/recall/:mind_key', async (req, reply) => {
     const mindKey = req.params.mind_key;
     if (!mindKey) {
       return reply.code(400).type('text/plain').send(
@@ -277,8 +277,13 @@ export default async function (app: FastifyInstance) {
     // Attach rate-limit headers to the response (X-RateLimit-*)
     attachRateLimitHeaders(req, reply);
 
+    // Optional query params for response size control (same as /memory/recall)
+    const query = req.query as any;
+    const limit = Math.min(Math.max(parseInt(query?.limit) || 1000, 1), 1000);
+    const maxChars = Math.min(Math.max(parseInt(query?.max_chars) || 4000, 100), 10000);
+
     try {
-      const prompt = await recallAsPrompt(mind.id, mind.name);
+      const prompt = await recallAsPrompt(mind.id, mind.name, { limit, maxChars });
       reply.header('X-Accel-Buffering', 'no');
       reply.type('text/plain; charset=utf-8').send(prompt);
     } catch (err: any) {

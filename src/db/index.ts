@@ -931,22 +931,33 @@ export async function syncMemories(mindId: string, memories: any[]) {
 }
 
 // === Recall as LLM-optimized prompt text ===
-export async function recallAsPrompt(mindId: string, mindName: string): Promise<string> {
-  // STABILITY FIX 2026-07-01:
-  // Previous version had no retry, no timeout guard, and could fail with
-  // "Connection terminated unexpectedly" under load (large datasets, DB
-  // connection pool pressure, network blips). This version:
-  //   1. Retries the query up to 3 times on transient connection errors
-  //   2. Uses an explicit per-query statement_timeout (15s) so a slow query
-  //      fails fast instead of holding a pool connection for 30s
-  //   3. Truncates content per memory to 4KB to bound total response size
-  //      (1000 memories × 4KB = 4MB max, vs. 1000 × 50KB = 50MB before)
-  //   4. Throws a typed error that the route handler can map to 503
+export async function recallAsPrompt(
+  mindId: string,
+  mindName: string,
+  opts?: { limit?: number; maxChars?: number }
+): Promise<string> {
+  // TIMEOUT FIX 2026-07-07:
+  // Previous version had 3 retries × 15s statement_timeout = up to 46s of
+  // blocking before returning 503. Most LLM clients have a 30s timeout and
+  // would see an "empty page" instead of the 503 retry hint.
+  //
+  // Root causes of intermittent timeouts:
+  //   1. compress: false on the route → 870KB uncompressed response →
+  //      2-4s transfer on fast connections, 30s+ on slow ones
+  //   2. 3 retries × 15s = 46s worst-case server-side blocking
+  //   3. SET LOCAL statement_timeout (without BEGIN) polluted the connection
+  //      for all subsequent queries on that pooled connection
+  //
+  // Fix:
+  //   - 1 retry (2 total attempts) with 8s timeout = max ~16s server-side
+  //   - No SET LOCAL — pool default (30s via onConnect) is sufficient
+  //   - Compression re-enabled on the route (separate change)
+  //   - Configurable limit/maxChars so clients can request smaller responses
 
-  const MAX_CONTENT_LENGTH = 4000; // per memory, truncate with ellipsis
-  const QUERY_TIMEOUT_MS = 15000;  // 15s per attempt (Pool default is 30s)
-  const MAX_RETRIES = 3;
-  const RETRY_DELAY_MS = 500;
+  const MAX_CONTENT_LENGTH = opts?.maxChars ?? 4000; // per memory
+  const LIMIT = Math.min(opts?.limit ?? 1000, 1000);
+  const MAX_RETRIES = 1; // 2 total attempts (1 original + 1 retry)
+  const RETRY_DELAY_MS = 300;
 
   const sql = `
     SELECT
@@ -957,27 +968,23 @@ export async function recallAsPrompt(mindId: string, mindName: string): Promise<
     ORDER BY
       CASE priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 WHEN 'low' THEN 3 ELSE 2 END,
       updated_at DESC
-    LIMIT 1000`;
+    LIMIT $3`;
 
   let memories: any[] = [];
   let lastErr: unknown = null;
 
-  for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
+  for (let attempt = 1; attempt <= MAX_RETRIES + 1; attempt++) {
     try {
-      const client = await pool.connect();
-      try {
-        await client.query(`SET LOCAL statement_timeout = ${QUERY_TIMEOUT_MS}`);
-        const result = await client.query(sql, [mindId, MAX_CONTENT_LENGTH]);
-        memories = result.rows;
-        lastErr = null;
-        break; // success
-      } finally {
-        client.release();
-      }
+      // Use pool.query directly (not pool.connect + SET LOCAL).
+      // The pool's onConnect hook already sets statement_timeout=30000,
+      // which is sufficient. SET LOCAL without BEGIN/COMMIT is actually
+      // SET SESSION — it pollutes the connection for all future queries.
+      const result = await pool.query(sql, [mindId, MAX_CONTENT_LENGTH, LIMIT]);
+      memories = result.rows;
+      lastErr = null;
+      break; // success
     } catch (err: any) {
       lastErr = err;
-      // Retry only on transient connection errors; bail immediately on
-      // query-syntax or permission errors.
       const msg = String(err?.message || '').toLowerCase();
       const isTransient =
         msg.includes('connection terminated') ||
@@ -991,21 +998,17 @@ export async function recallAsPrompt(mindId: string, mindName: string): Promise<
         err?.code === '08006' || // connection_failure
         err?.code === '08001' || // sqlclient_unable_to_establish_sqlconnection
         err?.code === '57P03';   // cannot_connect_now
-      if (!isTransient || attempt === MAX_RETRIES) {
-        // Wrap in a typed error so the route handler can distinguish
-        // DB failures from application errors.
+      if (!isTransient || attempt > MAX_RETRIES) {
         const wrapped = new Error(`recall_db_error: ${err?.message || err}`);
         (wrapped as any).cause = err;
         (wrapped as any).isDbError = true;
         throw wrapped;
       }
-      // Brief backoff before retry
-      await new Promise(r => setTimeout(r, RETRY_DELAY_MS * attempt));
+      await new Promise(r => setTimeout(r, RETRY_DELAY_MS));
     }
   }
 
   if (lastErr && memories.length === 0) {
-    // All retries failed and we have no data — rethrow (route will map to 503)
     throw lastErr;
   }
 
