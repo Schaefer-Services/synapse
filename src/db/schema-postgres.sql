@@ -352,6 +352,28 @@ CREATE INDEX IF NOT EXISTS idx_attachments_memory ON memory_attachments(memory_i
 CREATE INDEX IF NOT EXISTS idx_attachments_user   ON memory_attachments(user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_attachments_size   ON memory_attachments(file_size DESC);
 
+-- Trigger: keep user_storage in sync when attachments are deleted.
+-- This catches BOTH direct DELETEs (via API) AND cascade DELETEs (when a
+-- memory or user is deleted). Without this, user_storage.used_bytes drifts
+-- whenever a memory is deleted and its attachments cascade.
+CREATE OR REPLACE FUNCTION sync_user_storage_on_attachment_delete()
+RETURNS TRIGGER AS $$
+BEGIN
+  UPDATE user_storage
+  SET used_bytes  = GREATEST(0, used_bytes - OLD.file_size),
+      file_count  = GREATEST(0, file_count - 1),
+      updated_at  = EXTRACT(EPOCH FROM NOW())::bigint
+  WHERE user_id = OLD.user_id;
+  RETURN OLD;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trg_sync_storage_on_delete ON memory_attachments;
+CREATE TRIGGER trg_sync_storage_on_delete
+  BEFORE DELETE ON memory_attachments
+  FOR EACH ROW
+  EXECUTE FUNCTION sync_user_storage_on_attachment_delete();
+
 -- ===== Memory Links (memory-to-memory relationships) =================
 -- Bidirectional links between memories (e.g. "related to", "contradicts", "supersedes").
 CREATE TABLE IF NOT EXISTS memory_links (
