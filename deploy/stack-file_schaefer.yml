@@ -1,0 +1,511 @@
+################################################################################
+# Synapse Stack - all schaefer-services APIs
+################################################################################
+# docker stack deploy --prune --compose-file /root/docker-stack-files/stack-file_schaefer.yml schaefer
+################################################################################
+# Update policy: start-first, parallelism 2, 30s delay
+#   → new containers start BEFORE old ones are stopped (zero-downtime)
+#   → if healthcheck fails on new containers, old ones stay running
+# Healthchecks: use node's built-in fetch (no curl/wget in slim images)
+#   → validates the service actually responds, not just that the process is alive
+################################################################################
+services:
+  memory-api:
+    image: registry.gitlab.com/schaefer-services/synapse:latest
+#    image: registry.gitlab.com/schaefer-services/synapse:009a4055
+    environment:
+      NODE_ENV: production
+      PORT: 12800
+      HOST: 0.0.0.0
+      JWT_SECRET: bb780cea4a810c8b28cc3e110e4088c67e7f054571b99edc0bdcb7a2725bd3f4
+      DATABASE_URL: postgresql://synapse:yiXa%2184T%26iO1uOuEaPn%23zh%25ALmJtTN@postgres:5432/synapse
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: synapse
+      PGPASSWORD: "yiXa!84T&iO1uOuEaPn#zh%ALmJtTN"
+      PGDATABASE: synapse
+      POSTGRES_WAIT_TIMEOUT: "60"
+      LOG_LEVEL: info
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-465}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-Synapse <noreply@schaefer.zone>}
+      # Phase 2: Semantic search via local Ollama (nomic-embed-text, 768 dims)
+      # DNS name "ollama" resolves within the schaefer stack (service name without prefix)
+      OLLAMA_URL: http://ollama:11434
+      EMBED_MODEL: nomic-embed-text
+      EMBED_DIMS: "768"
+    ports:
+      - target: 12800
+        published: 12800
+        protocol: tcp
+        mode: ingress
+    volumes:
+      - "/mnt/storage/docker-volumes/memory-api:/app/data:rw"
+    # 2026-07-09: 30s stop grace period so in-flight requests (e.g. /memory/sync
+    # taking 15s) can complete before SIGKILL during deploys. Default was 10s —
+    # too short, caused 502/504 windows during docker stack deploy.
+    stop_grace_period: 30s
+    healthcheck:
+      # 2026-06-29: Original node-fetch healthcheck works correctly with the
+      # rolled-back image 009a4055. The latest image (built 2026-06-29 00:13)
+      # had an event-loop blocking bug that prevented /health from completing.
+      # Once the bug is fixed in synapse repo, we can switch back to :latest.
+      test: ["CMD-SHELL", "node -e \"fetch('http://localhost:'+process.env.PORT+'/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))\""]
+      interval: 30s
+      timeout: 15s
+      retries: 5
+      start_period: 60s
+    deploy:
+      mode: replicated
+      replicas: 1
+      placement:
+        constraints:
+          - node.hostname == vps1.schaefer.zone
+      restart_policy:
+        # any: restart on any exit (including SIGTERM/SIGKILL from OOM)
+        # More robust than on-failure for transient pg issues
+        condition: any
+        delay: 10s
+        max_attempts: 5
+        window: 300s
+      update_config:
+        parallelism: 1
+        delay: 30s
+        order: start-first  # 2026-07-09: zero-downtime deploys (was stop-first, caused 502 windows)
+        failure_action: rollback
+        monitor: 15s
+        max_failure_ratio: 0
+    networks:
+      - synapse-net
+
+  mail-api:
+    image: registry.gitlab.com/schaefer-services/mail-api:latest
+    env_file:
+      - /root/memory-api/mail-api.env
+    ports:
+      - target: 12700
+        published: 12700
+        protocol: tcp
+        mode: ingress
+    volumes:
+      - "/mnt/storage/docker-volumes/mail-api:/app/data:rw"
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://localhost:12700/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))\""]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+    deploy:
+      mode: replicated
+      replicas: 1
+      placement:
+        constraints:
+          - node.hostname != rpi4-1
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 10
+        window: 120s
+      update_config:
+        parallelism: 1
+        delay: 30s
+        order: start-first
+        failure_action: rollback
+        monitor: 15s
+        max_failure_ratio: 0
+    networks:
+      - synapse-net
+
+  ssh-proxy:
+    image: registry.gitlab.com/schaefer-services/ssh-proxy-api:latest
+    environment:
+      PORT: 12900
+      # SSH_TARGETS_FILE: where pre-registered SSH target credentials are stored.
+      # Mounted as a volume so targets persist across container restarts.
+      SSH_TARGETS_FILE: /app/data/ssh_targets.json
+    ports:
+      - target: 12900
+        published: 12900
+        protocol: tcp
+        mode: ingress
+    volumes:
+      - "/mnt/storage/docker-volumes/ssh-proxy:/app/data:rw"
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://localhost:'+process.env.PORT+'/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))\""]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+    deploy:
+      mode: replicated
+      replicas: 1
+      placement:
+        constraints:
+          - node.hostname != rpi4-1
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 10
+        window: 120s
+      update_config:
+        parallelism: 1
+        delay: 30s
+        order: start-first
+        failure_action: rollback
+        monitor: 15s
+        max_failure_ratio: 0
+    networks:
+      - synapse-net
+
+
+  browser-proxy:
+    image: registry.gitlab.com/schaefer-services/browser-proxy-api:latest
+    environment:
+      PORT: "13000"
+      # Browserless endpoint (replaces chromium / chrome-cdp-vnc)
+      CDP_HOST: http://browserless:3000
+      BROWSERLESS_TOKEN: "e9dd2512fac1ae6a345eef679796c0c92c247fd64fcdb95353de8af1bb609364"
+      # Redis auth cache (60s TTL per tenant)
+      REDIS_URL: redis://redis:6379
+      AUTH_CACHE_TTL_SECONDS: "60"
+      # Tab lifecycle: close tabs unused for 24h
+      TAB_TTL_MS: "86400000"
+      TAB_GC_INTERVAL_MS: "300000"
+      # Resource limits
+      MAX_TABS_PER_TENANT: "10"
+      MAX_TABS_GLOBAL: "100"
+      LOG_LEVEL: info
+    ports:
+      - target: 13000
+        published: 13000
+        protocol: tcp
+        mode: ingress
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://localhost:'+process.env.PORT+'/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))\""]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+    deploy:
+      mode: replicated
+      replicas: 1
+      placement:
+        constraints:
+          - node.hostname != rpi4-1
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 10
+        window: 120s
+      update_config:
+        parallelism: 1
+        delay: 30s
+        order: start-first
+        failure_action: rollback
+        monitor: 15s
+        max_failure_ratio: 0
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256m
+        reservations:
+          memory: 64m
+    networks:
+      - synapse-net
+
+
+  # ====================================================================
+  # Browserless — replaces chromium service (v2.0.0)
+  # ====================================================================
+  # Managed Chrome pool with built-in session queueing, auto-restart on
+  # Chrome crash, and /debug dashboard. Replaces the raw chromedp/headless-shell
+  # + chrome-cdp-vnc setup. Same CDP HTTP/WS protocol — browser-proxy code
+  # unchanged except for token injection on every CDP call.
+  #
+  # Token: BROWSERLESS_TOKEN, shared between browserless and browser-proxy.
+  # Generate once with: openssl rand -hex 32
+  # ====================================================================
+  browserless:
+    image: ghcr.io/browserless/chromium:latest
+    environment:
+      TOKEN: "${BROWSERLESS_TOKEN}"
+      MAX_CONCURRENT_SESSIONS: "10"
+      CONNECTION_TIMEOUT: "300000"
+      MAX_QUEUE_LENGTH: "20"
+      TIMEOUT: "300000"
+      DASHBOARD: "true"
+    deploy:
+      mode: replicated
+      replicas: 1
+      placement:
+        constraints:
+          - node.hostname != rpi4-1
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 10
+        window: 120s
+      update_config:
+        parallelism: 1
+        delay: 30s
+        order: start-first
+        failure_action: rollback
+        monitor: 15s
+        max_failure_ratio: 0
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: 4g
+        reservations:
+          memory: 1g
+    healthcheck:
+      # Browserless exposes /json/version (CDP standard) — same as raw Chrome.
+      # Use bash + wget (available in browserless image).
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/json/version >/dev/null 2>&1 || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    networks:
+      - synapse-net
+
+  # ====================================================================
+  # Redis — auth cache layer for browser-proxy (v2.0.0)
+  # ====================================================================
+  # 60s TTL per tenant — prevents hammering Synapse /memory/stats on every
+  # browser-proxy request. Purely a cache: lost on restart is fine.
+  # Memory capped at 32MB with LRU eviction.
+  # ====================================================================
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--maxmemory", "32mb", "--maxmemory-policy", "allkeys-lru"]
+    deploy:
+      mode: replicated
+      replicas: 1
+      placement:
+        constraints:
+          - node.hostname != rpi4-1
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 10
+        window: 120s
+      update_config:
+        parallelism: 1
+        delay: 30s
+        order: start-first
+        failure_action: rollback
+        monitor: 15s
+        max_failure_ratio: 0
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: 64m
+        reservations:
+          memory: 16m
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 30s
+    networks:
+      - synapse-net
+
+
+  system-architect:
+    image: registry.gitlab.com/schaefer-services/system-architect:latest
+    environment:
+      - NODE_ENV=production
+      - PORT=13001
+      - HOST=0.0.0.0
+      - DB_PATH=/app/data/architect.db
+      - SYNAPSE_BASE=https://synapse.schaefer.zone
+      - JWT_SECRET=bb780cea4a810c8b28cc3e110e4088c67e7f054571b99edc0bdcb7a2725bd3f4
+      - LOG_LEVEL=info
+    ports:
+      - target: 13001
+        published: 13001
+        protocol: tcp
+        mode: ingress
+    volumes:
+      - /mnt/storage/docker-volumes/system-architect:/app/data
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://localhost:'+process.env.PORT+'/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))\""]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+    deploy:
+      placement:
+        constraints:
+          - "node.hostname != rpi4-1"
+      mode: replicated
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 10
+        window: 120s
+      update_config:
+        parallelism: 1
+        delay: 30s
+        order: start-first
+        failure_action: rollback
+        monitor: 15s
+        max_failure_ratio: 0
+    networks:
+      - synapse-net
+
+  # ====================================================================
+  # Ollama — local embedding model server for Synapse semantic search
+  # ====================================================================
+  # Runs nomic-embed-text (274MB) for generating vector embeddings used by
+  # /memory/semantic-search. CPU-only — no GPU needed. Pinned to vps1
+  # because rpi4-1/vps3 have the broken overlay network state.
+  # Models are stored in /mnt/storage/docker-volumes/ollama (NFS-backed).
+  # No published port — only reachable from inside the synapse-net overlay
+  # via http://ollama:11434 (Docker DNS, service name without prefix).
+  # To pull the embedding model after first deploy:
+  #   docker exec $(docker ps -q -f name=schaefer_ollama) ollama pull nomic-embed-text
+  ollama:
+    image: ollama/ollama:latest
+    environment:
+      OLLAMA_HOST: 0.0.0.0:11434
+      OLLAMA_NUM_PARALLEL: "2"
+      OLLAMA_KEEP_ALIVE: "24h"
+    volumes:
+      - "/mnt/storage/docker-volumes/ollama:/root/.ollama:rw"
+    healthcheck:
+      # Ollama has its own binary. Use 'ollama list' — returns 0 if server is up.
+      test: ["CMD-SHELL", "ollama list >/dev/null 2>&1 || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    deploy:
+      mode: replicated
+      replicas: 1
+      placement:
+        constraints:
+          - node.hostname != rpi4-1
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 10
+        window: 120s
+      update_config:
+        parallelism: 1
+        delay: 30s
+        order: start-first
+        failure_action: rollback
+        monitor: 15s
+        max_failure_ratio: 0
+    networks:
+      - synapse-net
+
+  # ====================================================================
+  # synapse-mcp — MCP Server for Synapse (Model Context Protocol)
+  # ====================================================================
+  # Multi-tenant MCP server that exposes all Synapse API features as
+  # MCP tools. Used by Claude Desktop, Cline, Cursor, Continue, and
+  # any MCP-compatible client.
+  #
+  # Default transport: HTTP/SSE (multi-tenant, one container serves all users)
+  # Each request authenticated via Authorization: Bearer <MIND_KEY>.
+  # See: https://gitlab.com/schaefer-services/synapse-mcp
+  synapse-mcp:
+    image: registry.gitlab.com/schaefer-services/synapse-mcp:latest
+    environment:
+      NODE_ENV: production
+      MCP_TRANSPORT: http
+      SYNAPSE_URL: http://memory-api:12800
+      PORT: "13100"
+      LOG_LEVEL: info
+      ALLOWED_ORIGINS: "*"
+      # Browser-Proxy + SSH-Proxy integration (v1.2.0+)
+      # The MCP server proxies these URLs to LLM agents via MCP tools.
+      BROWSER_PROXY_URL: http://browser-proxy:13000
+      SSH_PROXY_URL: http://ssh-proxy:12900
+    ports:
+      - target: 13100
+        published: 13100
+        protocol: tcp
+        mode: ingress
+    healthcheck:
+      # Checks both the MCP server itself AND the upstream Synapse API.
+      # Uses node's built-in fetch (no curl/wget needed — slim image).
+      test: ["CMD-SHELL", "node -e \"fetch('http://localhost:'+(process.env.PORT||13100)+'/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))\""]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+    deploy:
+      mode: replicated
+      replicas: 1
+      placement:
+        constraints:
+          - node.hostname != rpi4-1
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 10
+        window: 120s
+      update_config:
+        parallelism: 1
+        delay: 30s
+        order: start-first
+        failure_action: rollback
+        monitor: 15s
+        max_failure_ratio: 0
+    networks:
+      - synapse-net
+
+
+  # ====================================================================
+  # PostgreSQL — Synapse database (replaces SQLite)
+  # ====================================================================
+  # NFS-mounted data directory with PostgreSQL-safe mount options:
+  #   hard, actimeo=0, sync — see /etc/fstab on vps1/vps3
+  # Uses stop-first update order (DB must never have two instances)
+  # Pinned to != rpi4-1 (ARM, can't run amd64 postgres image)
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: synapse
+      POSTGRES_USER: synapse
+      POSTGRES_PASSWORD: "yiXa$Z!84T&iO1uOuEaPn#zh%ALmJtTN"
+    volumes:
+      - "/var/lib/docker/volumes/postgres-data/_data:/var/lib/postgresql/data:rw"
+    deploy:
+      mode: replicated
+      replicas: 1
+      placement:
+        constraints:
+          - node.hostname != rpi4-1
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 10
+        window: 120s
+      update_config:
+        parallelism: 1
+        delay: 30s
+        order: stop-first
+        failure_action: rollback
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U synapse -d synapse"]
+      interval: 10s
+      retries: 5
+      start_period: 120s
+      timeout: 10s
+    networks:
+      - synapse-net
+
+
+networks:
+  synapse-net:
+    driver: overlay
+    attachable: true
