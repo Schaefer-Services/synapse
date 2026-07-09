@@ -100,7 +100,7 @@ test:nodejs:
   rules:
   - if: $CI_COMMIT_BRANCH == "never"
   - if: $CI_COMMIT_TAG == "never"
-  allow_failure: true
+
   script:
   - echo "Disabled — test:node covers this"
 
