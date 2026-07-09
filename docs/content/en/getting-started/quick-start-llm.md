@@ -12,7 +12,7 @@ llm_context: |
   Auth: Authorization: Bearer YOUR_MIND_KEY (header) OR ?key=YOUR_MIND_KEY (query)
   ALWAYS call /memory/recall at the start of every session.
   Wichtigste Befehle: GET /memory/recall, POST /memory, GET /memory/search?q=...
-  Categories: identity, preference, fact, project, skill, mistake, context, note
+  Categories: identity, preference, fact, project, skill, mistake, context, note, credentials
   Priorities: low, normal, high, critical
   FTS5 search: multiple words = AND, "phrases" in quotes, prefix* for prefix search
 ---
@@ -78,7 +78,7 @@ Content-Type: application/json
 }
 ```
 
-**Categories:** `identity`, `preference`, `fact`, `project`, `skill`, `mistake`, `context`, `note`
+**Categories:** `identity`, `preference`, `fact`, `project`, `skill`, `mistake`, `context`, `note`, `credentials`
 
 **Priorities:** `low`, `normal`, `high`, `critical`
 

@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { detectLang, LANGUAGES } from '../lib/i18n.js';
+import { VERSION } from '../lib/version.js';
 
 function buildHelpHtml(lang: string, dir: string): string { return `<!doctype html>
 <html lang="${lang}" dir="${dir}">
@@ -488,7 +489,7 @@ The <code>?key=</code> parameter works on all Mind-Key–authenticated endpoints
 </html>`; }
 
 const HELP_TEXT = `# Synapse Memory API - Help
-Version: 1.5.2
+Version: ${VERSION}
 
 Persistent memory for AI agents. Never forget again.
 
@@ -655,7 +656,7 @@ Note: In /memory/store, use memory_key (not key) for upsert key, since key is re
 Query-param auth is rate-limited (60 req/min).
 
 ## Memory Categories
-identity, preference, fact, project, skill, mistake, context, note
+identity, preference, fact, project, skill, mistake, context, note, credentials
 
 ## Priority Levels
 critical, high, normal, low
@@ -776,7 +777,7 @@ Base URLs: https://browser.proxy.schaefer.zone or https://synapse.schaefer.zone/
 
 const HELP_JSON = {
   service: 'Synapse Memory API',
-  version: '1.5.2',
+  version: VERSION,
   description: 'Persistent memory for AI agents. Never forget again.',
   base_url: 'https://synapse.schaefer.zone',
   auth: {

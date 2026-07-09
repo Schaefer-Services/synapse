@@ -68,7 +68,7 @@ Synapse는 표준 HTTP 상태 코드와 일관된 오류 응답 형식을 사용
 {
   "statusCode": 400,
   "error": "Bad Request",
-  "message": "category must be one of: identity, preference, fact, project, skill, mistake, context, note"
+  "message": "category must be one of: identity, preference, fact, project, skill, mistake, context, note, credentials"
 }
 ```
 

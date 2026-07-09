@@ -568,7 +568,7 @@ export async function getMindByKey(mindKey: string) {
 }
 
 // === Memory operations ===
-const VALID_CATEGORIES = ['identity', 'preference', 'fact', 'project', 'skill', 'mistake', 'context', 'note'];
+const VALID_CATEGORIES = ['identity', 'preference', 'fact', 'project', 'skill', 'mistake', 'context', 'note', 'credentials'];
 const VALID_PRIORITIES = ['critical', 'high', 'normal', 'low'];
 const VALID_SOURCES = ['user', 'agent', 'tool', 'system'];
 
@@ -1018,7 +1018,7 @@ export async function recallAsPrompt(
   }
 
   if (memories.length === 0) {
-    return `🧠 YOUR MEMORY IS EMPTY\n\nYou have no stored memories yet.\nUse POST /memory to store what you learn.\nCategories: identity, preference, fact, project, skill, mistake, context, note\nPriorities: critical, high, normal, low\nSources: user, agent, tool, system (default: agent)\n`;
+    return `🧠 YOUR MEMORY IS EMPTY\n\nYou have no stored memories yet.\nUse POST /memory to store what you learn.\nCategories: identity, preference, fact, project, skill, mistake, context, note, credentials\nPriorities: critical, high, normal, low\nSources: user, agent, tool, system (default: agent)\n`;
   }
 
   const priorityLabels: Record<string, string> = {

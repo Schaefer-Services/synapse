@@ -48,6 +48,7 @@ import adminRoute from './admin/routes.js';
 import adminPanelRoute from './admin/admin-routes.js';
 import filesRoute from './routes/files.js';
 import { loadAllDocs, getAllCategories, getAllArticles } from './lib/docs-loader.js';
+import { VERSION } from './lib/version.js';
 import docsRoute from './routes/docs.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -201,7 +202,7 @@ app.get('/stats', async () => {
     memories: stats.memories,
     languages_supported: 20,
     uptime_seconds: Math.floor((Date.now() - PROCESS_START_TIME) / 1000),
-    version: process.env.npm_package_version || '1.5.2',
+    version: VERSION,
     timestamp: new Date().toISOString(),
   };
 });
@@ -260,7 +261,7 @@ await app.register(docsRoute);
 // Machine-readable list of ALL valid endpoints for LLMs that guess paths
 const VALID_ENDPOINTS = {
   service: 'Synapse Memory API',
-  version: '1.5.2',
+  version: VERSION,
   base_url: 'https://synapse.schaefer.zone',
   auth_method: 'Authorization: Bearer YOUR_MIND_KEY OR ?key=YOUR_MIND_KEY',
   warning: 'ONLY the endpoints listed below exist. All other paths return 404. Do NOT guess or invent paths.',
@@ -503,7 +504,7 @@ app.get('/openapi.json', async () => {
     openapi: '3.0.3',
     info: {
       title: 'Synapse Memory API',
-      version: '1.5.2',
+      version: VERSION,
       description: 'Persistent memory for AI agents. Never forget again. Provides memory storage, chat, scheduled tasks, variables, and more.',
       contact: { name: 'Synapse API Support' },
     },
@@ -520,7 +521,7 @@ app.get('/openapi.json', async () => {
           type: 'object',
           properties: {
             id: { type: 'string', format: 'uuid' },
-            category: { type: 'string', enum: ['identity', 'preference', 'fact', 'project', 'skill', 'mistake', 'context', 'note'] },
+            category: { type: 'string', enum: ['identity', 'preference', 'fact', 'project', 'skill', 'mistake', 'context', 'note', 'credentials'] },
             key: { type: 'string', nullable: true, description: 'Optional unique key for upsert' },
             content: { type: 'string', maxLength: 50000 },
             tags: { type: 'array', items: { type: 'string' }, maxItems: 20 },
@@ -538,7 +539,7 @@ app.get('/openapi.json', async () => {
           type: 'object',
           required: ['category', 'content'],
           properties: {
-            category: { type: 'string', enum: ['identity', 'preference', 'fact', 'project', 'skill', 'mistake', 'context', 'note'] },
+            category: { type: 'string', enum: ['identity', 'preference', 'fact', 'project', 'skill', 'mistake', 'context', 'note', 'credentials'] },
             key: { type: 'string', maxLength: 200 },
             content: { type: 'string', minLength: 1, maxLength: 50000 },
             tags: { type: 'array', items: { type: 'string', maxLength: 100 }, maxItems: 20 },
@@ -753,7 +754,7 @@ app.get('/openapi.json', async () => {
       '/webhooks/{id}': { get: { summary: 'Get a single webhook', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['webhooks'], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Webhook details' }, '404': { description: 'Not found' } } }, put: { summary: 'Update webhook (url, events, secret, enabled)', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['webhooks'], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], requestBody: { content: { 'application/json': { schema: { type: 'object', properties: { url: { type: 'string', format: 'uri' }, events: { type: 'string' }, secret: { type: 'string', nullable: true }, enabled: { type: 'boolean' } } } } } }, responses: { '200': { description: 'Webhook updated' }, '404': { description: 'Not found' } } }, delete: { summary: 'Delete a webhook', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['webhooks'], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Webhook deleted' }, '404': { description: 'Not found' } } } },
       '/webhooks/{id}/test': { post: { summary: 'Send a test event to the webhook', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['webhooks'], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Test sent' }, '404': { description: 'Not found' } } } },
       // === Memory Compact (v1.4.0) ===
-      '/memory/compact': { post: { summary: 'Auto-summarize similar memories (cluster by tags, soft-delete originals)', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['memory'], requestBody: { content: { 'application/json': { schema: { type: 'object', properties: { older_than: { type: 'integer', default: 2592000, description: 'Only compact memories older than N seconds (default 30 days)' }, category: { type: 'string', enum: ['identity', 'preference', 'fact', 'project', 'skill', 'mistake', 'context', 'note'] }, dry_run: { type: 'boolean', default: false, description: 'Preview without making changes' }, max_clusters: { type: 'integer', default: 10, minimum: 1, maximum: 50 }, min_cluster_size: { type: 'integer', default: 3, minimum: 2, maximum: 20 } } } } } }, responses: { '200': { description: 'Compaction results' } } } },
+      '/memory/compact': { post: { summary: 'Auto-summarize similar memories (cluster by tags, soft-delete originals)', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['memory'], requestBody: { content: { 'application/json': { schema: { type: 'object', properties: { older_than: { type: 'integer', default: 2592000, description: 'Only compact memories older than N seconds (default 30 days)' }, category: { type: 'string', enum: ['identity', 'preference', 'fact', 'project', 'skill', 'mistake', 'context', 'note', 'credentials'] }, dry_run: { type: 'boolean', default: false, description: 'Preview without making changes' }, max_clusters: { type: 'integer', default: 10, minimum: 1, maximum: 50 }, min_cluster_size: { type: 'integer', default: 3, minimum: 2, maximum: 20 } } } } } }, responses: { '200': { description: 'Compaction results' } } } },
       // === Memory Visualization (v1.4.0) ===
       '/memory/graph': { get: { summary: 'Graph data for memory visualization (nodes=memories, edges=shared tags)', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['memory'], parameters: [{ name: 'max_nodes', in: 'query', schema: { type: 'integer', default: 200, maximum: 1000 } }, { name: 'category', in: 'query', schema: { type: 'string' } }, { name: 'tag', in: 'query', schema: { type: 'string' } }, { name: 'min_confidence', in: 'query', schema: { type: 'number', default: 0 } }, { name: 'include_edges', in: 'query', schema: { type: 'boolean', default: true } }, { name: 'min_shared_tags', in: 'query', schema: { type: 'integer', default: 1, minimum: 1, maximum: 10 } }], responses: { '200': { description: 'Graph data with nodes, edges, and stats' } } } },
       '/memory/tags': { get: { summary: 'All tags with frequency counts', security: [{ Bearer: [] }, { QueryKey: [] }], tags: ['memory'], responses: { '200': { description: 'Tag frequency list' } } } },

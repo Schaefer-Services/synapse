@@ -21,7 +21,7 @@ const GraphSchema = z.object({
   // Only include memories from these categories
   category: z.enum([
     'identity', 'preference', 'fact', 'project',
-    'skill', 'mistake', 'context', 'note',
+    'skill', 'mistake', 'context', 'note', 'credentials',
   ]).optional(),
   // Only include memories with this tag
   tag: z.string().optional(),

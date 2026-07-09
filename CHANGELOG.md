@@ -4,6 +4,27 @@ All notable changes to the Synapse project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
+## [1.7.0] - 2026-07-09
+
+### Added — Neue Kategorie "credentials" + dynamische Version
+
+- **Added** neue Memory-Kategorie `credentials` für Zugangsdaten (SSH-Keys, API-Tokens, Passwörter, DB-Connection-Strings, Zertifikate). Die Kategorie wurde zu `VALID_CATEGORIES` in `src/db/index.ts` hinzugefügt und erscheint automatisch in allen Admin-UI-Dropdowns, OpenAPI-Specs, Zod-Validierungs-Schemas und Doku-Artikeln.
+- **Added** `src/lib/version.ts` — Single Source of Truth für die Synapse-Version. Liest die Version dynamisch aus `package.json` (via `process.env.npm_package_version` oder Dateisystem), mit Fallback auf `1.7.0`. Wird in `/endpoints`, `/openapi.json`, `/help`, `/help?format=json`, `/health` und `/status` verwendet.
+- **Added** Auto-Kategorisierung für Credentials im Import-Route (`src/routes/import.ts`). Beim Import von Chat-Exports werden Inhalte mit SSH-Keys, API-Tokens, Passwörtern, DB-Connection-Strings usw. automatisch als `credentials` mit `priority: critical` und Tags `credential`, `sensitive` kategorisiert — noch vor allen anderen Kategorie-Regeln.
+- **Added** `mem.credentials` Übersetzungsschlüssel in allen 20 Sprachen (en, de, zh, hi, es, fr, ar, pt, ru, ja, it, ko, nl, pl, tr, sv, vi, th, id, uk) in `src/lib/i18n.ts`.
+
+### Fixed — Hardcoded Version 1.5.2
+
+- **Fixed** die Version `1.5.2` war an 5 Stellen im Code hardcoded (`src/server.ts` Zeilen 204, 263, 506; `src/routes/help.ts` Zeilen 491, 779), obwohl `package.json` bereits `1.6.3` sagte. Das führte dazu, dass die Live-OpenAPI und `/endpoints`-Antwort fälschlicherweise `1.5.2` meldeten. Alle 5 Stellen wurden durch `VERSION` aus `src/lib/version.ts` ersetzt.
+
+### Changed
+
+- **Changed** `VALID_CATEGORIES` in `src/db/index.ts` — um `credentials` erweitert.
+- **Changed** OpenAPI-Spec in `src/server.ts` — 3 `enum`-Arrays um `credentials` erweitert.
+- **Changed** Zod-Schemas in `src/routes/visualization.ts` und `src/routes/compact.ts` — um `credentials` erweitert.
+- **Changed** 60 Doku-Dateien (20 Sprachen × 3 Artikel) in `docs/content/` — Kategorie-Listen um `credentials` ergänzt.
+- **Changed** `src/routes/help.ts` und `src/db/index.ts` — Kategorie-Listen in Text-Ausgaben um `credentials` ergänzt.
+
 ## [Unreleased]
 
 ### Fixed — B7 Power-User User-Journey Review Iteration 2 (2026-06-30)

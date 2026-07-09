@@ -1,6 +1,6 @@
 {
   "name": "llm-memory-api",
-  "version": "1.6.3",
+  "version": "1.7.0",
   "description": "Persistent memory API for LLMs - never forget again",
   "type": "module",
   "main": "dist/server.js",

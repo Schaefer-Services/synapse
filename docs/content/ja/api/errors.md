@@ -67,7 +67,7 @@ Synapse は標準的な HTTP ステータスコードと一貫したエラーレ
 {
   "statusCode": 400,
   "error": "Bad Request",
-  "message": "category must be one of: identity, preference, fact, project, skill, mistake, context, note"
+  "message": "category must be one of: identity, preference, fact, project, skill, mistake, context, note, credentials"
 }
 ```
 

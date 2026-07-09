@@ -277,7 +277,13 @@ function categorizeContent(content: string): { category: string; tags: string[];
   let priority = 'normal';
   const tags: string[] = ['imported'];
 
-  if (lower.match(/todo|to.do|aufgabe|muss|soll|nächst|next.step|task|action.item/)) { category = 'project'; tags.push('todo'); priority = 'high'; }
+  // Credentials detection — highest priority, before any other category
+  if (lower.match(/-----BEGIN (OPENSSH|RSA|EC|DSA|PGP) PRIVATE KEY-----|ssh-rsa |ssh-ed25519 |ssh-dss |ecdsa-sha2|glpat-|ghp_|gho_|ghu_|ghs_|ghr_|xox[bp]-|AKIA[0-9A-Z]{16}|sk-[a-zA-Z0-9]{20,}|BEGIN PGP PRIVATE KEY BLOCK|passphrase|passwor[dt]:|authorization: bearer|postgresql:\/\/[^@]+@|mysql:\/\/[^@]+@|mongodb(?:\+srv)?:\/\/[^@]+@|api[_-]?key[:=] ?[a-zA-Z0-9_-]{20,}|access[_-]?key[:= ]|secret[_-]?key[:= ]|token[:=] ?[a-zA-Z0-9_.-]{20,}/)) {
+    category = 'credentials';
+    tags.push('credential', 'sensitive');
+    priority = 'critical';
+  }
+  else if (lower.match(/todo|to.do|aufgabe|muss|soll|nächst|next.step|task|action.item/)) { category = 'project'; tags.push('todo'); priority = 'high'; }
   else if (lower.match(/fehler|bug|kaputt|funktionierte nicht|broken|error|crash|fail/)) { category = 'mistake'; tags.push('bug'); }
   else if (lower.match(/ich bin|ich heiße|my name|i am|i'm|identität|identity/)) { category = 'identity'; priority = 'critical'; }
   else if (lower.match(/mag nicht|bevorzugt|will nicht|soll immer|prefer|don't.like|always|never/)) { category = 'preference'; priority = 'high'; }

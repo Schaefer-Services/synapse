@@ -11,7 +11,7 @@ llm_context: |
   Auth: Mind Key (Authorization: Bearer mk_xxx OR ?key=mk_xxx)
   ALWAYS call GET /memory/recall at session start.
   POST /memory with same category+key updates the existing memory.
-  Categories: identity, preference, fact, project, skill, mistake, context, note
+  Categories: identity, preference, fact, project, skill, mistake, context, note, credentials
   Priorities: low, normal, high, critical
   Search: GET /memory/search?q=... (FTS5 syntax: AND, OR, "phrases", prefix*)
   Semantic: GET /memory/semantic-search?q=... (slower, conceptual)
