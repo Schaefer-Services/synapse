@@ -588,7 +588,8 @@ describe('Constants', () => {
     expect(CATEGORIES).toContain('identity');
     expect(CATEGORIES).toContain('fact');
     expect(CATEGORIES).toContain('note');
-    expect(CATEGORIES.length).toBe(8);
+    expect(CATEGORIES).toContain('credentials');
+    expect(CATEGORIES.length).toBe(9);
   });
 
   it('exports valid priorities', () => {
