@@ -2625,11 +2625,13 @@ export async function getProjectStats(userId: string): Promise<any> {
   // Count memories + tasks linked per project (top 10 by link count)
   const { rows: topProjects } = await pool.query(`
     SELECT p.id, p.name, p.slug, p.status,
-      (SELECT COUNT(*) FROM memory_projects WHERE project_id = p.id) AS memory_count,
-      (SELECT COUNT(*) FROM task_projects WHERE project_id = p.id) AS task_count
+      COALESCE(mp.cnt, 0) AS memory_count,
+      COALESCE(tp.cnt, 0) AS task_count
     FROM projects p
+    LEFT JOIN (SELECT project_id, COUNT(*) AS cnt FROM memory_projects GROUP BY project_id) mp ON mp.project_id = p.id
+    LEFT JOIN (SELECT project_id, COUNT(*) AS cnt FROM task_projects GROUP BY project_id) tp ON tp.project_id = p.id
     WHERE p.user_id = $1
-    ORDER BY (memory_count + task_count) DESC
+    ORDER BY (COALESCE(mp.cnt, 0) + COALESCE(tp.cnt, 0)) DESC
     LIMIT 10
   `, [userId]);
   stats.topProjects = topProjects;
