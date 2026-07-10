@@ -47,6 +47,7 @@ import visualizationRoute from './routes/visualization.js';
 import adminRoute from './admin/routes.js';
 import adminPanelRoute from './admin/admin-routes.js';
 import filesRoute from './routes/files.js';
+import projectsRoute from './routes/projects.js';
 import { loadAllDocs, getAllCategories, getAllArticles } from './lib/docs-loader.js';
 import { VERSION } from './lib/version.js';
 import docsRoute from './routes/docs.js';
@@ -250,6 +251,9 @@ await app.register(adminPanelRoute);
 
 // Storage & Attachments (Mind Key OR JWT auth — file upload/download, quota, links)
 await app.register(filesRoute);
+
+// Projects (Mind Key OR JWT auth — project CRUD, memory/task linking, auto-link)
+await app.register(projectsRoute);
 
 // ===== Documentation System =====
 // Lädt alle Markdown-Artikel aus /docs/content/ beim Server-Start in den RAM.

@@ -110,6 +110,7 @@ export function shell(
         <li><a href="/user/dashboard">${t(l, 'nav.dashboard')}</a></li>
         <li><a href="/user/memories">${t(l, 'nav.memories')}</a></li>
         <li><a href="/user/files" class="nav-hide-sm">📁 Files</a></li>
+        <li><a href="/user/projects" class="nav-hide-sm">📁 Projects</a></li>
         <li><a href="/user/minds">${t(l, 'nav.minds')}</a></li>
         <li><a href="/user/tasks" class="nav-hide-sm">${t(l, 'nav.tasks')}</a></li>
         <li><a href="/user/audit" class="nav-hide-sm">${t(l, 'nav.audit')}</a></li>
@@ -1935,6 +1936,369 @@ python install.py --synapse ${proto}://${host} --code ${escapeHtml(installCode)}
 
       <p style="margin-top:16px"><a class="btn secondary" href="/admin/panel">← Back to Admin Panel</a></p>
     `, userId, lang));
+  });
+
+  // ===================================================================
+  // USER PROJECT MANAGER — /user/projects
+  // ===================================================================
+  app.get('/user/projects', async (req, reply) => {
+    const userId = (req as any).userId;
+    const lang = detectLang(req);
+    const query = req.query as any;
+    const statusFilter = query?.status || '';
+    const priorityFilter = query?.priority || '';
+
+    const { listProjects, getProjectStats } = await import('../db/index.js');
+    const projects = await listProjects(userId, {
+      status: statusFilter || undefined,
+      priority: priorityFilter || undefined,
+      includeArchived: true,
+      limit: 500,
+    });
+    const stats = await getProjectStats(userId);
+
+    const STATUS_COLORS: Record<string, string> = {
+      idea: '#8b94a3', planning: '#7c9cff', in_progress: '#4ade80',
+      paused: '#fbbf24', completed: '#10b981', archived: '#6b7280', deprecated: '#f87171',
+    };
+    const STATUS_LABELS: Record<string, string> = {
+      idea: '💡 Idea', planning: '📋 Planning', in_progress: '🔄 In Progress',
+      paused: '⏸ Paused', completed: '✅ Completed', archived: '📦 Archived', deprecated: '⚠ Deprecated',
+    };
+    const PRIORITY_COLORS: Record<string, string> = {
+      critical: '#f87171', high: '#fbbf24', normal: '#7c9cff', low: '#8b94a3',
+    };
+
+    const projectRows = projects.map((p: any) => {
+      const statusColor = STATUS_COLORS[p.status] || '#8b94a3';
+      const statusLabel = STATUS_LABELS[p.status] || p.status;
+      const prioColor = PRIORITY_COLORS[p.priority] || '#7c9cff';
+      const updated = new Date(parseInt(p.updated_at) * 1000).toISOString().slice(0, 10);
+      const tags = (p.tags || []).slice(0, 4).map((t: string) => `<span class="tag">${escapeHtml(t)}</span>`).join(' ');
+      const repoLink = p.repository_url ? `<a href="${escapeHtml(p.repository_url)}" target="_blank" rel="noopener">repo</a>` : '<span class="muted">—</span>';
+      return `<tr>
+        <td><a href="/user/projects/${p.id}" style="font-weight:600">${escapeHtml(p.name)}</a></td>
+        <td><span style="color:${statusColor}">${statusLabel}</span></td>
+        <td><span style="color:${prioColor}">${escapeHtml(p.priority)}</span></td>
+        <td>${tags || '<span class="muted">—</span>'}</td>
+        <td class="muted">${repoLink}</td>
+        <td class="muted">${updated}</td>
+      </tr>`;
+    }).join('');
+
+    const statusOptions = Object.entries(STATUS_LABELS).map(([val, label]) =>
+      `<option value="${val}" ${statusFilter === val ? 'selected' : ''}>${label}</option>`
+    ).join('');
+
+    return reply.type('text/html').send(shell('My Projects', `
+      <h1>📁 My Projects</h1>
+
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:20px">
+        <div class="card"><div class="muted" style="font-size:0.8em">Total</div><div style="font-size:1.8em;font-weight:700">${stats.total}</div></div>
+        <div class="card"><div class="muted" style="font-size:0.8em">In Progress</div><div style="font-size:1.8em;font-weight:700;color:#4ade80">${stats.byStatus.in_progress || 0}</div></div>
+        <div class="card"><div class="muted" style="font-size:0.8em">Ideas</div><div style="font-size:1.8em;font-weight:700;color:#8b94a3">${stats.byStatus.idea || 0}</div></div>
+        <div class="card"><div class="muted" style="font-size:0.8em">Completed</div><div style="font-size:1.8em;font-weight:700;color:#10b981">${stats.byStatus.completed || 0}</div></div>
+        <div class="card"><div class="muted" style="font-size:0.8em">Paused</div><div style="font-size:1.8em;font-weight:700;color:#fbbf24">${stats.byStatus.paused || 0}</div></div>
+      </div>
+
+      <div style="display:flex;gap:12px;margin-bottom:16px;align-items:center;flex-wrap:wrap">
+        <a class="btn" href="/user/projects/new">+ New Project</a>
+        <form method="GET" action="/user/projects" style="display:flex;gap:8px;align-items:center">
+          <label>Status:</label>
+          <select name="status" onchange="this.form.submit()" style="width:auto">
+            <option value="">All</option>
+            ${statusOptions}
+          </select>
+          <label>Priority:</label>
+          <select name="priority" onchange="this.form.submit()" style="width:auto">
+            <option value="">All</option>
+            <option value="critical" ${priorityFilter === 'critical' ? 'selected' : ''}>Critical</option>
+            <option value="high" ${priorityFilter === 'high' ? 'selected' : ''}>High</option>
+            <option value="normal" ${priorityFilter === 'normal' ? 'selected' : ''}>Normal</option>
+            <option value="low" ${priorityFilter === 'low' ? 'selected' : ''}>Low</option>
+          </select>
+        </form>
+      </div>
+
+      ${projectRows ? `<div class="table-wrap"><table>
+        <tr><th>Name</th><th>Status</th><th>Priority</th><th>Tags</th><th>Repo</th><th>Updated</th></tr>
+        ${projectRows}
+      </table></div>` : '<div class="card muted">No projects yet. Click "+ New Project" to create one.</div>'}
+
+      <p style="margin-top:16px"><a class="btn secondary" href="/user/dashboard">← Back to Dashboard</a></p>
+    `, userId, lang));
+  });
+
+  // GET /user/projects/new — New project form
+  app.get('/user/projects/new', async (req, reply) => {
+    const userId = (req as any).userId;
+    const lang = detectLang(req);
+    return reply.type('text/html').send(shell('New Project', `
+      <h1>+ New Project</h1>
+      <form method="POST" action="/user/projects/new" style="max-width:600px">
+        <div style="margin-bottom:12px">
+          <label><b>Name *</b></label>
+          <input type="text" name="name" required style="width:100%;padding:8px;margin-top:4px" placeholder="e.g. Synapse Ecosystem">
+        </div>
+        <div style="margin-bottom:12px">
+          <label><b>Slug</b> <span class="muted">(optional, auto-generated from name)</span></label>
+          <input type="text" name="slug" style="width:100%;padding:8px;margin-top:4px" placeholder="synapse-ecosystem">
+        </div>
+        <div style="margin-bottom:12px">
+          <label><b>Description</b></label>
+          <textarea name="description" rows="4" style="width:100%;padding:8px;margin-top:4px" placeholder="What is this project about?"></textarea>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px">
+          <div>
+            <label><b>Status</b></label>
+            <select name="status" style="width:100%;padding:8px;margin-top:4px">
+              <option value="idea">💡 Idea</option>
+              <option value="planning">📋 Planning</option>
+              <option value="in_progress">🔄 In Progress</option>
+              <option value="paused">⏸ Paused</option>
+              <option value="completed">✅ Completed</option>
+              <option value="archived">📦 Archived</option>
+              <option value="deprecated">⚠ Deprecated</option>
+            </select>
+          </div>
+          <div>
+            <label><b>Priority</b></label>
+            <select name="priority" style="width:100%;padding:8px;margin-top:4px">
+              <option value="low">Low</option>
+              <option value="normal" selected>Normal</option>
+              <option value="high">High</option>
+              <option value="critical">Critical</option>
+            </select>
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px">
+          <div>
+            <label><b>Repository URL</b></label>
+            <input type="url" name="repository_url" style="width:100%;padding:8px;margin-top:4px" placeholder="https://gitlab.com/...">
+          </div>
+          <div>
+            <label><b>Homepage URL</b></label>
+            <input type="url" name="homepage_url" style="width:100%;padding:8px;margin-top:4px" placeholder="https://...">
+          </div>
+        </div>
+        <div style="margin-bottom:12px">
+          <label><b>Tags</b> <span class="muted">(comma-separated, used for auto-linking memories)</span></label>
+          <input type="text" name="tags" style="width:100%;padding:8px;margin-top:4px" placeholder="synapse, mcp, llm">
+        </div>
+        <button type="submit" class="btn">Create Project</button>
+        <a class="btn secondary" href="/user/projects">Cancel</a>
+      </form>
+    `, userId, lang));
+  });
+
+  // POST /user/projects/new — Create project from form
+  app.post('/user/projects/new', async (req, reply) => {
+    const userId = (req as any).userId;
+    const body = req.body as any;
+    const { createProject } = await import('../db/index.js');
+    const tags = (body?.tags || '').split(',').map((t: string) => t.trim()).filter(Boolean);
+    try {
+      const project = await createProject(userId, {
+        name: body.name,
+        slug: body.slug || undefined,
+        description: body.description || undefined,
+        status: body.status || 'idea',
+        priority: body.priority || 'normal',
+        repository_url: body.repository_url || undefined,
+        homepage_url: body.homepage_url || undefined,
+        tags,
+      });
+      return reply.redirect(`/user/projects/${project.id}`, 303);
+    } catch (err: any) {
+      return reply.code(400).type('text/html').send(`Error creating project: ${escapeHtml(err?.message || 'unknown')}`);
+    }
+  });
+
+  // GET /user/projects/:id — Project detail with linked memories + tasks
+  app.get<{ Params: { id: string } }>('/user/projects/:id', async (req, reply) => {
+    const userId = (req as any).userId;
+    const lang = detectLang(req);
+    const { getProject, listProjectMemories, listProjectTasks } = await import('../db/index.js');
+    const project = await getProject(userId, req.params.id);
+    if (!project) return reply.code(404).type('text/html').send('Project not found');
+
+    const memories = await listProjectMemories(req.params.id, { limit: 100 });
+    const tasks = await listProjectTasks(req.params.id, { limit: 100 });
+
+    const STATUS_LABELS: Record<string, string> = {
+      idea: '💡 Idea', planning: '📋 Planning', in_progress: '🔄 In Progress',
+      paused: '⏸ Paused', completed: '✅ Completed', archived: '📦 Archived', deprecated: '⚠ Deprecated',
+    };
+
+    const memoryRows = memories.map((m: any) => {
+      const date = new Date(parseInt(m.created_at) * 1000).toISOString().slice(0, 10);
+      return `<tr>
+        <td><span class="muted">[${escapeHtml(m.category)}]</span> ${escapeHtml((m.content || '').substring(0, 80))}${m.content && m.content.length > 80 ? '…' : ''}</td>
+        <td class="muted">${escapeHtml(m.key || '')}</td>
+        <td class="muted">${date}</td>
+        <td>
+          <form method="POST" action="/user/projects/${project.id}/memories/${m.id}/unlink" style="display:inline" data-confirm="Unlink this memory?">
+            <button type="submit" class="danger btn-sm">Unlink</button>
+          </form>
+        </td>
+      </tr>`;
+    }).join('');
+
+    const taskRows = tasks.map((t: any) => {
+      const statusIcon = t.status === 'done' ? '✅' : t.status === 'in_progress' ? '🔄' : '⏳';
+      return `<tr>
+        <td>${statusIcon} ${escapeHtml(t.title)}</td>
+        <td class="muted">${escapeHtml(t.priority)}</td>
+        <td class="muted">${escapeHtml(t.status)}</td>
+        <td>
+          <form method="POST" action="/user/projects/${project.id}/tasks/${t.id}/unlink" style="display:inline" data-confirm="Unlink this task?">
+            <button type="submit" class="danger btn-sm">Unlink</button>
+          </form>
+        </td>
+      </tr>`;
+    }).join('');
+
+    return reply.type('text/html').send(shell(`Project: ${project.name}`, `
+      <h1>${escapeHtml(project.name)}</h1>
+      <p class="muted" style="margin-top:-8px">slug: <code>${escapeHtml(project.slug)}</code> · status: ${STATUS_LABELS[project.status] || project.status} · priority: ${escapeHtml(project.priority)}</p>
+
+      ${project.description ? `<div class="card" style="margin-bottom:16px"><h3 style="margin-top:0">Description</h3>${escapeHtml(project.description)}</div>` : ''}
+
+      <div style="display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap">
+        ${project.repository_url ? `<a class="btn secondary" href="${escapeHtml(project.repository_url)}" target="_blank" rel="noopener">Repository →</a>` : ''}
+        ${project.homepage_url ? `<a class="btn secondary" href="${escapeHtml(project.homepage_url)}" target="_blank" rel="noopener">Homepage →</a>` : ''}
+        <a class="btn secondary" href="/user/projects/${project.id}/edit">Edit</a>
+        <form method="POST" action="/user/projects/${project.id}/delete" style="display:inline" data-confirm="Delete this project? Linked memories and tasks are NOT deleted, only the project.">
+          <button type="submit" class="danger">Delete</button>
+        </form>
+        <form method="POST" action="/user/projects/${project.id}/auto-link" style="display:inline" data-confirm="Auto-link memories by tag? This will link all memories that share at least one tag with this project.">
+          <button type="submit" class="btn">⚡ Auto-link by Tag</button>
+        </form>
+      </div>
+
+      ${(project.tags || []).length > 0 ? `<div style="margin-bottom:16px"><strong>Tags:</strong> ${(project.tags || []).map((t: string) => `<span class="tag">${escapeHtml(t)}</span>`).join(' ')}</div>` : ''}
+
+      <h2>📋 Linked Tasks (${tasks.length})</h2>
+      ${taskRows ? `<div class="table-wrap"><table>
+        <tr><th>Task</th><th>Priority</th><th>Status</th><th>Actions</th></tr>
+        ${taskRows}
+      </table></div>` : '<div class="card muted">No tasks linked. Use POST /projects/' + project.id + '/tasks to link one.</div>'}
+
+      <h2>🧠 Linked Memories (${memories.length})</h2>
+      ${memoryRows ? `<div class="table-wrap"><table>
+        <tr><th>Content</th><th>Key</th><th>Created</th><th>Actions</th></tr>
+        ${memoryRows}
+      </table></div>` : '<div class="card muted">No memories linked. Use POST /projects/' + project.id + '/memories to link one, or click "Auto-link by Tag" above.</div>'}
+
+      <p style="margin-top:16px"><a class="btn secondary" href="/user/projects">← Back to Projects</a></p>
+    `, userId, lang));
+  });
+
+  // GET /user/projects/:id/edit — Edit project form
+  app.get<{ Params: { id: string } }>('/user/projects/:id/edit', async (req, reply) => {
+    const userId = (req as any).userId;
+    const lang = detectLang(req);
+    const { getProject } = await import('../db/index.js');
+    const project = await getProject(userId, req.params.id);
+    if (!project) return reply.code(404).type('text/html').send('Project not found');
+
+    return reply.type('text/html').send(shell(`Edit: ${project.name}`, `
+      <h1>Edit Project</h1>
+      <form method="POST" action="/user/projects/${project.id}/edit" style="max-width:600px">
+        <div style="margin-bottom:12px">
+          <label><b>Name *</b></label>
+          <input type="text" name="name" value="${escapeHtml(project.name)}" required style="width:100%;padding:8px;margin-top:4px">
+        </div>
+        <div style="margin-bottom:12px">
+          <label><b>Description</b></label>
+          <textarea name="description" rows="4" style="width:100%;padding:8px;margin-top:4px">${escapeHtml(project.description || '')}</textarea>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px">
+          <div>
+            <label><b>Status</b></label>
+            <select name="status" style="width:100%;padding:8px;margin-top:4px">
+              ${['idea', 'planning', 'in_progress', 'paused', 'completed', 'archived', 'deprecated'].map(s =>
+                `<option value="${s}" ${project.status === s ? 'selected' : ''}>${s}</option>`
+              ).join('')}
+            </select>
+          </div>
+          <div>
+            <label><b>Priority</b></label>
+            <select name="priority" style="width:100%;padding:8px;margin-top:4px">
+              ${['low', 'normal', 'high', 'critical'].map(p =>
+                `<option value="${p}" ${project.priority === p ? 'selected' : ''}>${p}</option>`
+              ).join('')}
+            </select>
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px">
+          <div>
+            <label><b>Repository URL</b></label>
+            <input type="url" name="repository_url" value="${escapeHtml(project.repository_url || '')}" style="width:100%;padding:8px;margin-top:4px">
+          </div>
+          <div>
+            <label><b>Homepage URL</b></label>
+            <input type="url" name="homepage_url" value="${escapeHtml(project.homepage_url || '')}" style="width:100%;padding:8px;margin-top:4px">
+          </div>
+        </div>
+        <div style="margin-bottom:12px">
+          <label><b>Tags</b> <span class="muted">(comma-separated)</span></label>
+          <input type="text" name="tags" value="${escapeHtml((project.tags || []).join(', '))}" style="width:100%;padding:8px;margin-top:4px">
+        </div>
+        <button type="submit" class="btn">Save Changes</button>
+        <a class="btn secondary" href="/user/projects/${project.id}">Cancel</a>
+      </form>
+    `, userId, lang));
+  });
+
+  // POST /user/projects/:id/edit — Update project from form
+  app.post<{ Params: { id: string } }>('/user/projects/:id/edit', async (req, reply) => {
+    const userId = (req as any).userId;
+    const body = req.body as any;
+    const { updateProject } = await import('../db/index.js');
+    const tags = (body?.tags || '').split(',').map((t: string) => t.trim()).filter(Boolean);
+    await updateProject(userId, req.params.id, {
+      name: body.name,
+      description: body.description || null,
+      status: body.status,
+      priority: body.priority,
+      repository_url: body.repository_url || null,
+      homepage_url: body.homepage_url || null,
+      tags,
+    });
+    return reply.redirect(`/user/projects/${req.params.id}`, 303);
+  });
+
+  // POST /user/projects/:id/delete — Delete project
+  app.post<{ Params: { id: string } }>('/user/projects/:id/delete', async (req, reply) => {
+    const userId = (req as any).userId;
+    const { deleteProject } = await import('../db/index.js');
+    await deleteProject(userId, req.params.id);
+    return reply.redirect('/user/projects', 303);
+  });
+
+  // POST /user/projects/:id/auto-link — Auto-link memories by tag
+  app.post<{ Params: { id: string } }>('/user/projects/:id/auto-link', async (req, reply) => {
+    const userId = (req as any).userId;
+    const { autoLinkMemoriesByTag } = await import('../db/index.js');
+    const result = await autoLinkMemoriesByTag(userId, req.params.id);
+    return reply.redirect(`/user/projects/${req.params.id}?auto_linked=${result.matched}`, 303);
+  });
+
+  // POST /user/projects/:id/memories/:memoryId/unlink — Unlink memory from project
+  app.post<{ Params: { id: string; memoryId: string } }>('/user/projects/:id/memories/:memoryId/unlink', async (req, reply) => {
+    const userId = (req as any).userId;
+    const { unlinkMemoryFromProject } = await import('../db/index.js');
+    await unlinkMemoryFromProject(req.params.memoryId, req.params.id);
+    return reply.redirect(`/user/projects/${req.params.id}`, 303);
+  });
+
+  // POST /user/projects/:id/tasks/:taskId/unlink — Unlink task from project
+  app.post<{ Params: { id: string; taskId: string } }>('/user/projects/:id/tasks/:taskId/unlink', async (req, reply) => {
+    const userId = (req as any).userId;
+    const { unlinkTaskFromProject } = await import('../db/index.js');
+    await unlinkTaskFromProject(req.params.taskId, req.params.id);
+    return reply.redirect(`/user/projects/${req.params.id}`, 303);
   });
 
 };

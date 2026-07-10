@@ -2310,6 +2310,333 @@ export async function listUserStorageStats(): Promise<any[]> {
   return rows;
 }
 
+// =====================================================================
+// PROJECTS — CRUD, linking memories/tasks, stats, auto-link
+// =====================================================================
+
+const VALID_PROJECT_STATUSES = ['idea', 'planning', 'in_progress', 'paused', 'completed', 'archived', 'deprecated'];
+const VALID_PROJECT_PRIORITIES = ['low', 'normal', 'high', 'critical'];
+
+/** Convert a free-form name into a URL-safe slug. */
+function slugify(s: string): string {
+  return s.toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .substring(0, 80) || 'project';
+}
+
+export async function createProject(userId: string, data: {
+  name: string;
+  slug?: string;
+  description?: string;
+  status?: string;
+  priority?: string;
+  repository_url?: string;
+  homepage_url?: string;
+  tags?: string[];
+  metadata?: Record<string, any>;
+}): Promise<any> {
+  const id = crypto.randomUUID();
+  const now = Math.floor(Date.now() / 1000);
+  const slug = data.slug ? slugify(data.slug) : slugify(data.name);
+  const status = VALID_PROJECT_STATUSES.includes(data.status || '') ? data.status! : 'idea';
+  const priority = VALID_PROJECT_PRIORITIES.includes(data.priority || '') ? data.priority! : 'normal';
+  const tags = JSON.stringify(data.tags || []);
+  const metadata = JSON.stringify(data.metadata || {});
+  const startedAt = status === 'in_progress' || status === 'completed' ? now : null;
+
+  // Ensure slug uniqueness within user — append -2, -3, ... if taken
+  let finalSlug = slug;
+  for (let attempt = 1; attempt <= 50; attempt++) {
+    const { rows: existing } = await pool.query(
+      'SELECT id FROM projects WHERE user_id = $1 AND slug = $2', [userId, finalSlug]
+    );
+    if (existing.length === 0) break;
+    finalSlug = `${slug}-${attempt + 1}`;
+  }
+
+  const { rows } = await pool.query(`
+    INSERT INTO projects (id, user_id, name, slug, description, status, priority, repository_url, homepage_url, tags, metadata, started_at, created_at, updated_at)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11::jsonb, $12, $13, $13)
+    RETURNING *
+  `, [id, userId, data.name, finalSlug, data.description || null, status, priority,
+      data.repository_url || null, data.homepage_url || null, tags, metadata, startedAt, now]);
+  return rows[0];
+}
+
+export async function getProject(userId: string, projectId: string): Promise<any | null> {
+  const { rows } = await pool.query('SELECT * FROM projects WHERE id = $1 AND user_id = $2', [projectId, userId]);
+  return rows[0] || null;
+}
+
+export async function listProjects(userId: string, opts?: {
+  status?: string;
+  priority?: string;
+  tag?: string;
+  includeArchived?: boolean;
+  limit?: number;
+  offset?: number;
+}): Promise<any[]> {
+  const limit = Math.min(opts?.limit || 100, 500);
+  const offset = opts?.offset || 0;
+  const params: any[] = [userId];
+  let where = 'user_id = $1';
+  let paramIdx = 2;
+
+  if (opts?.status) {
+    where += ` AND status = $${paramIdx++}`;
+    params.push(opts.status);
+  } else if (!opts?.includeArchived) {
+    where += ` AND status != 'archived'`;
+  }
+  if (opts?.priority) {
+    where += ` AND priority = $${paramIdx++}`;
+    params.push(opts.priority);
+  }
+  if (opts?.tag) {
+    where += ` AND tags @> $${paramIdx}::jsonb`;
+    params.push(JSON.stringify([opts.tag]));
+    paramIdx++;
+  }
+
+  params.push(limit, offset);
+  const { rows } = await pool.query(
+    `SELECT * FROM projects WHERE ${where} ORDER BY
+       CASE priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 WHEN 'low' THEN 3 ELSE 2 END,
+       updated_at DESC
+     LIMIT $${paramIdx++} OFFSET $${paramIdx++}`,
+    params
+  );
+  return rows;
+}
+
+export async function updateProject(userId: string, projectId: string, data: {
+  name?: string;
+  description?: string;
+  status?: string;
+  priority?: string;
+  repository_url?: string | null;
+  homepage_url?: string | null;
+  tags?: string[];
+  metadata?: Record<string, any>;
+}): Promise<any | null> {
+  const { rows: existing } = await pool.query('SELECT * FROM projects WHERE id = $1 AND user_id = $2', [projectId, userId]);
+  if (!existing[0]) return null;
+  const now = Math.floor(Date.now() / 1000);
+  const e = existing[0];
+
+  // Build SET clause with proper parameter numbering
+  const params: any[] = [];
+  let idx = 1;
+  const setClauses: string[] = [`updated_at = $${idx++}`];
+  params.push(now);
+
+  if (data.name !== undefined) { setClauses.push(`name = $${idx++}`); params.push(data.name); }
+  if (data.description !== undefined) { setClauses.push(`description = $${idx++}`); params.push(data.description || null); }
+  if (data.status !== undefined && VALID_PROJECT_STATUSES.includes(data.status)) {
+    setClauses.push(`status = $${idx++}`); params.push(data.status);
+    // Track lifecycle timestamps
+    if (data.status === 'in_progress' && !e.started_at) {
+      setClauses.push(`started_at = $${idx++}`); params.push(now);
+    }
+    if (data.status === 'completed') {
+      setClauses.push(`completed_at = $${idx++}`); params.push(now);
+    }
+    if (data.status === 'archived' && !e.archived_at) {
+      setClauses.push(`archived_at = $${idx++}`); params.push(now);
+    }
+  }
+  if (data.priority !== undefined && VALID_PROJECT_PRIORITIES.includes(data.priority)) {
+    setClauses.push(`priority = $${idx++}`); params.push(data.priority);
+  }
+  if (data.repository_url !== undefined) { setClauses.push(`repository_url = $${idx++}`); params.push(data.repository_url || null); }
+  if (data.homepage_url !== undefined) { setClauses.push(`homepage_url = $${idx++}`); params.push(data.homepage_url || null); }
+  if (data.tags !== undefined) { setClauses.push(`tags = $${idx++}::jsonb`); params.push(JSON.stringify(data.tags)); }
+  if (data.metadata !== undefined) { setClauses.push(`metadata = $${idx++}::jsonb`); params.push(JSON.stringify(data.metadata)); }
+
+  params.push(projectId, userId);
+  const { rows } = await pool.query(
+    `UPDATE projects SET ${setClauses.join(', ')} WHERE id = $${idx++} AND user_id = $${idx++} RETURNING *`,
+    params
+  );
+  return rows[0] || null;
+}
+
+export async function deleteProject(userId: string, projectId: string): Promise<boolean> {
+  // Hard delete — cascade removes memory_projects + task_projects links
+  // (memories and tasks themselves are NOT deleted, only the link)
+  const result = await pool.query('DELETE FROM projects WHERE id = $1 AND user_id = $2', [projectId, userId]);
+  return (result.rowCount ?? 0) > 0;
+}
+
+// === Memory ↔ Project linking ===
+
+export async function linkMemoryToProject(memoryId: string, projectId: string, userId: string, linkedBy?: string): Promise<boolean> {
+  // Verify project belongs to user
+  const { rows: pcheck } = await pool.query('SELECT id FROM projects WHERE id = $1 AND user_id = $2', [projectId, userId]);
+  if (!pcheck[0]) return false;
+  try {
+    await pool.query(
+      'INSERT INTO memory_projects (memory_id, project_id, linked_by) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
+      [memoryId, projectId, linkedBy || 'agent']
+    );
+    return true;
+  } catch { return false; }
+}
+
+export async function unlinkMemoryFromProject(memoryId: string, projectId: string): Promise<boolean> {
+  const result = await pool.query('DELETE FROM memory_projects WHERE memory_id = $1 AND project_id = $2', [memoryId, projectId]);
+  return (result.rowCount ?? 0) > 0;
+}
+
+export async function listProjectMemories(projectId: string, opts?: { limit?: number; offset?: number; category?: string }): Promise<any[]> {
+  const limit = Math.min(opts?.limit || 200, 500);
+  const offset = opts?.offset || 0;
+  const params: any[] = [projectId];
+  let where = 'mp.project_id = $1';
+  let idx = 2;
+  if (opts?.category) {
+    where += ` AND m.category = $${idx++}`;
+    params.push(opts.category);
+  }
+  params.push(limit, offset);
+  const { rows } = await pool.query(`
+    SELECT m.*, mp.linked_by, mp.created_at as linked_at
+    FROM memory_projects mp
+    JOIN memories m ON mp.memory_id = m.id
+    WHERE ${where}
+    ORDER BY mp.created_at DESC
+    LIMIT $${idx++} OFFSET $${idx++}
+  `, params);
+  return rows;
+}
+
+export async function listMemoryProjects(memoryId: string): Promise<any[]> {
+  const { rows } = await pool.query(`
+    SELECT p.* FROM memory_projects mp
+    JOIN projects p ON mp.project_id = p.id
+    WHERE mp.memory_id = $1
+    ORDER BY p.name
+  `, [memoryId]);
+  return rows;
+}
+
+// === Task ↔ Project linking ===
+
+export async function linkTaskToProject(taskId: string, projectId: string, userId: string, linkedBy?: string): Promise<boolean> {
+  const { rows: pcheck } = await pool.query('SELECT id FROM projects WHERE id = $1 AND user_id = $2', [projectId, userId]);
+  if (!pcheck[0]) return false;
+  try {
+    await pool.query(
+      'INSERT INTO task_projects (task_id, project_id, linked_by) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
+      [taskId, projectId, linkedBy || 'agent']
+    );
+    return true;
+  } catch { return false; }
+}
+
+export async function unlinkTaskFromProject(taskId: string, projectId: string): Promise<boolean> {
+  const result = await pool.query('DELETE FROM task_projects WHERE task_id = $1 AND project_id = $2', [taskId, projectId]);
+  return (result.rowCount ?? 0) > 0;
+}
+
+export async function listProjectTasks(projectId: string, opts?: { status?: string; limit?: number }): Promise<any[]> {
+  const limit = Math.min(opts?.limit || 200, 500);
+  const params: any[] = [projectId];
+  let where = 'tp.project_id = $1';
+  let idx = 2;
+  if (opts?.status) {
+    where += ` AND t.status = $${idx++}`;
+    params.push(opts.status);
+  }
+  params.push(limit);
+  const { rows } = await pool.query(`
+    SELECT t.*, tp.linked_by, tp.created_at as linked_at
+    FROM task_projects tp
+    JOIN agent_tasks t ON tp.task_id = t.id
+    WHERE ${where}
+    ORDER BY
+      CASE t.priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 WHEN 'low' THEN 3 ELSE 2 END,
+      t.created_at DESC
+    LIMIT $${idx++}
+  `, params);
+  return rows;
+}
+
+// === Auto-link: match memories to projects by tag overlap ===
+
+export async function autoLinkMemoriesByTag(userId: string, projectId: string): Promise<{ matched: number; total: number }> {
+  const { rows: proj } = await pool.query('SELECT tags FROM projects WHERE id = $1 AND user_id = $2', [projectId, userId]);
+  if (!proj[0] || !proj[0].tags || proj[0].tags.length === 0) return { matched: 0, total: 0 };
+
+  // Find all memories of this user's minds that share at least one tag with the project
+  // Use JSONB containment: memory.tags @> project.tags[0] OR ...
+  const { rows: minds } = await pool.query('SELECT id FROM minds WHERE user_id = $1', [userId]);
+  if (minds.length === 0) return { matched: 0, total: 0 };
+  const mindIds = minds.map(m => m.id);
+
+  // Build a query that matches any tag overlap
+  const tagConditions = proj[0].tags.map((_: any, i: number) => `m.tags @> $${2 + i}::jsonb`);
+  const params: any[] = [mindIds, ...proj[0].tags.map((t: string) => JSON.stringify([t]))];
+
+  const { rows: matches } = await pool.query(`
+    SELECT m.id FROM memories m
+    WHERE m.mind_id = ANY($1::text[])
+      AND (${tagConditions.join(' OR ')})
+  `, params);
+
+  let linked = 0;
+  for (const m of matches) {
+    try {
+      await pool.query(
+        'INSERT INTO memory_projects (memory_id, project_id, linked_by) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
+        [m.id, projectId, 'auto-link']
+      );
+      linked++;
+    } catch { /* ignore conflicts */ }
+  }
+  return { matched: linked, total: matches.length };
+}
+
+// === Project stats ===
+
+export async function getProjectStats(userId: string): Promise<any> {
+  const { rows } = await pool.query(`
+    SELECT
+      status,
+      priority,
+      COUNT(*) AS count
+    FROM projects
+    WHERE user_id = $1
+    GROUP BY status, priority
+  `, [userId]);
+
+  const stats: any = {
+    total: 0,
+    byStatus: {} as Record<string, number>,
+    byPriority: {} as Record<string, number>,
+  };
+  for (const r of rows) {
+    stats.total += parseInt(r.count);
+    stats.byStatus[r.status] = (stats.byStatus[r.status] || 0) + parseInt(r.count);
+    stats.byPriority[r.priority] = (stats.byPriority[r.priority] || 0) + parseInt(r.count);
+  }
+
+  // Count memories + tasks linked per project (top 10 by link count)
+  const { rows: topProjects } = await pool.query(`
+    SELECT p.id, p.name, p.slug, p.status,
+      (SELECT COUNT(*) FROM memory_projects WHERE project_id = p.id) AS memory_count,
+      (SELECT COUNT(*) FROM task_projects WHERE project_id = p.id) AS task_count
+    FROM projects p
+    WHERE p.user_id = $1
+    ORDER BY (memory_count + task_count) DESC
+    LIMIT 10
+  `, [userId]);
+  stats.topProjects = topProjects;
+
+  return stats;
+}
+
 // Export the pool so route files (which previously imported `db`) can be
 // migrated incrementally. Prefer the exported functions above for new code.
 export { pool };

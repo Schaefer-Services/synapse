@@ -387,3 +387,58 @@ CREATE TABLE IF NOT EXISTS memory_links (
 );
 CREATE INDEX IF NOT EXISTS idx_links_source ON memory_links(source_memory);
 CREATE INDEX IF NOT EXISTS idx_links_target ON memory_links(target_memory);
+
+-- ===== Projects =======================================================
+-- Top-level project entities that group memories + tasks + attachments.
+-- Users can have many projects, each with its own status, priority, repo URL.
+-- Memories and tasks are linked to projects via join tables (many-to-many).
+CREATE TABLE IF NOT EXISTS projects (
+  id             TEXT    PRIMARY KEY,
+  user_id        TEXT    NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name           TEXT    NOT NULL,
+  slug           TEXT    NOT NULL,                    -- URL-safe identifier (auto-generated from name if not provided)
+  description    TEXT,
+  status         TEXT    NOT NULL DEFAULT 'idea',     -- idea | planning | in_progress | paused | completed | archived | deprecated
+  priority       TEXT    NOT NULL DEFAULT 'normal',   -- low | normal | high | critical
+  repository_url TEXT,                                -- e.g. https://gitlab.com/schaefer-services/synapse
+  homepage_url   TEXT,                                -- e.g. https://synapse.schaefer.zone
+  tags           JSONB   NOT NULL DEFAULT '[]'::jsonb, -- free-form tags for filtering
+  metadata       JSONB   NOT NULL DEFAULT '{}'::jsonb, -- extensible key-value store (e.g. {language: "TypeScript", stars: 42})
+  started_at     BIGINT,                              -- when work began (status -> in_progress)
+  completed_at   BIGINT,                              -- when project was finished (status -> completed)
+  archived_at    BIGINT,                              -- soft-delete timestamp (status -> archived)
+  created_at     BIGINT  NOT NULL DEFAULT (EXTRACT(EPOCH FROM NOW())::bigint),
+  updated_at     BIGINT  NOT NULL DEFAULT (EXTRACT(EPOCH FROM NOW())::bigint),
+  UNIQUE(user_id, slug)
+);
+CREATE INDEX IF NOT EXISTS idx_projects_user_status ON projects(user_id, status);
+CREATE INDEX IF NOT EXISTS idx_projects_user_updated ON projects(user_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_projects_tags ON projects USING gin(tags jsonb_path_ops);
+
+-- ===== Memory ↔ Project links (many-to-many) ==========================
+-- A memory can belong to multiple projects (e.g. a Synapse memory that
+-- also touches the hostyourservice project). A project has many memories.
+CREATE TABLE IF NOT EXISTS memory_projects (
+  memory_id     TEXT    NOT NULL REFERENCES memories(id) ON DELETE CASCADE,
+  project_id    TEXT    NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  linked_by     TEXT,                                 -- 'human' | 'agent' | 'system' | 'auto-link'
+  created_at    BIGINT  NOT NULL DEFAULT (EXTRACT(EPOCH FROM NOW())::bigint),
+  PRIMARY KEY (memory_id, project_id)
+);
+CREATE INDEX IF NOT EXISTS idx_memproj_memory ON memory_projects(memory_id);
+CREATE INDEX IF NOT EXISTS idx_memproj_project ON memory_projects(project_id, created_at DESC);
+
+-- ===== Task ↔ Project links (many-to-many) ============================
+-- Tasks (agent_tasks) can optionally be linked to a project. We use a join
+-- table instead of a project_id column on agent_tasks to keep the task
+-- table stable (existing tasks don't need migration) and to allow a task
+-- to belong to multiple projects (rare but useful for cross-cutting work).
+CREATE TABLE IF NOT EXISTS task_projects (
+  task_id        TEXT    NOT NULL REFERENCES agent_tasks(id) ON DELETE CASCADE,
+  project_id     TEXT    NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  linked_by      TEXT,
+  created_at     BIGINT  NOT NULL DEFAULT (EXTRACT(EPOCH FROM NOW())::bigint),
+  PRIMARY KEY (task_id, project_id)
+);
+CREATE INDEX IF NOT EXISTS idx_taskproj_task ON task_projects(task_id);
+CREATE INDEX IF NOT EXISTS idx_taskproj_project ON task_projects(project_id, created_at DESC);
