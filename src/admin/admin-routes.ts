@@ -32,6 +32,7 @@ import adminComputersRoutes from './panel/computers.js';
 import adminAuditCronWebhooksRoutes from './panel/audit-cron-webhooks.js';
 import adminTasksScriptsRoutes from './panel/tasks-scripts.js';
 import adminImportExportRoutes from './panel/import-export.js';
+import adminProjectsRoutes from './panel/projects.js';
 
 const SESSION_COOKIE = 'memory_session';
 
@@ -109,6 +110,7 @@ const adminPanelPlugin: FastifyPluginAsync = async (app) => {
 
   // Bulk import/export
   app.register(adminImportExportRoutes);
+  app.register(adminProjectsRoutes);
 };
 
 export default adminPanelPlugin;

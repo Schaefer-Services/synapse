@@ -545,6 +545,24 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
     }
     const stats = await getStats(mind.id);
 
+    // Fetch linked projects for all displayed memories (single query, then group by memory_id)
+    const memoryIds = memories.map(m => m.id);
+    let projectsByMemory: Record<string, any[]> = {};
+    if (memoryIds.length > 0) {
+      const { pool } = await import('../db/index.js');
+      const { rows: projLinks } = await pool.query(`
+        SELECT mp.memory_id, p.id AS project_id, p.name, p.slug, p.status
+        FROM memory_projects mp
+        JOIN projects p ON mp.project_id = p.id
+        WHERE mp.memory_id = ANY($1::text[])
+        ORDER BY p.name
+      `, [memoryIds]);
+      for (const link of projLinks) {
+        if (!projectsByMemory[link.memory_id]) projectsByMemory[link.memory_id] = [];
+        projectsByMemory[link.memory_id].push(link);
+      }
+    }
+
     const mindSelect = (await Promise.all(minds.map(async (m: any) => {
       const s = m.id === mindId ? stats : await getStats(m.id);
       return `<option value="${m.id}" ${m.id === mindId ? 'selected' : ''}>${escapeHtml(m.name)} (${s.total})</option>`;
@@ -591,6 +609,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
           </div>
           <pre style="margin:8px 0 4px 0;font-size:0.9em;white-space:pre-wrap">${escapeHtml(m.content)}</pre>
           ${m.tags.length > 0 ? `<div>${m.tags.map((t: string) => `<span class="tag">${escapeHtml(t)}</span>`).join('')}</div>` : ''}
+          ${(projectsByMemory[m.id] || []).length > 0 ? `<div style="margin-top:4px"><span class="muted" style="font-size:0.8em">📁 Projects:</span> ${(projectsByMemory[m.id] || []).map((p: any) => `<a href="/user/projects/${p.project_id}" class="tag" style="text-decoration:none;background:#1a2235;color:#7c9cff">${escapeHtml(p.name)}</a>`).join(' ')}</div>` : ''}
           <div class="muted" style="font-size:0.78em;margin-top:4px">${t(lang, 'mem.updated_prefix')} ${new Date(m.updated_at * 1000).toISOString().slice(0,19)}</div>
         </div>`;
       }).join('')}
@@ -1947,6 +1966,7 @@ python install.py --synapse ${proto}://${host} --code ${escapeHtml(installCode)}
     const query = req.query as any;
     const statusFilter = query?.status || '';
     const priorityFilter = query?.priority || '';
+    const view = query?.view || 'list'; // 'list' or 'timeline'
 
     const { listProjects, getProjectStats } = await import('../db/index.js');
     const projects = await listProjects(userId, {
@@ -2003,7 +2023,7 @@ python install.py --synapse ${proto}://${host} --code ${escapeHtml(installCode)}
 
       <div style="display:flex;gap:12px;margin-bottom:16px;align-items:center;flex-wrap:wrap">
         <a class="btn" href="/user/projects/new">+ New Project</a>
-        <form method="GET" action="/user/projects" style="display:flex;gap:8px;align-items:center">
+        <form method="GET" action="/user/projects" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
           <label>Status:</label>
           <select name="status" onchange="this.form.submit()" style="width:auto">
             <option value="">All</option>
@@ -2017,13 +2037,46 @@ python install.py --synapse ${proto}://${host} --code ${escapeHtml(installCode)}
             <option value="normal" ${priorityFilter === 'normal' ? 'selected' : ''}>Normal</option>
             <option value="low" ${priorityFilter === 'low' ? 'selected' : ''}>Low</option>
           </select>
+          <input type="hidden" name="view" value="${view}">
         </form>
+        <div style="margin-left:auto;display:flex;gap:4px">
+          <a class="btn ${view === 'list' ? '' : 'secondary'}" href="/user/projects?view=list&status=${statusFilter}&priority=${priorityFilter}">📋 List</a>
+          <a class="btn ${view === 'timeline' ? '' : 'secondary'}" href="/user/projects?view=timeline&status=${statusFilter}&priority=${priorityFilter}">📅 Timeline</a>
+        </div>
       </div>
 
-      ${projectRows ? `<div class="table-wrap"><table>
+      ${view === 'timeline' ? (() => {
+        // Timeline view — group projects by status, show as horizontal bars
+        const statusOrder = ['in_progress', 'idea', 'planning', 'paused', 'completed', 'archived', 'deprecated'];
+        const statusGroups: Record<string, any[]> = {};
+        for (const p of projects) {
+          if (!statusGroups[p.status]) statusGroups[p.status] = [];
+          statusGroups[p.status].push(p);
+        }
+        const timelineHtml = statusOrder.filter(s => statusGroups[s]?.length).map(status => {
+          const items = statusGroups[status].map(p => {
+            const prioColor = PRIORITY_COLORS[p.priority] || '#7c9cff';
+            const tags = (p.tags || []).slice(0, 3).map((t: string) => `<span class="tag" style="font-size:0.75em">${escapeHtml(t)}</span>`).join(' ');
+            const dates = [];
+            if (p.started_at) dates.push(`started ${new Date(parseInt(p.started_at)*1000).toISOString().slice(0,10)}`);
+            if (p.completed_at) dates.push(`completed ${new Date(parseInt(p.completed_at)*1000).toISOString().slice(0,10)}`);
+            return `<div style="display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--bg2);border-radius:6px;margin-bottom:4px;border-left:3px solid ${prioColor}">
+              <a href="/user/projects/${p.id}" style="font-weight:600;color:var(--fg);text-decoration:none">${escapeHtml(p.name)}</a>
+              <span class="muted" style="font-size:0.8em">${escapeHtml(p.priority)}</span>
+              ${tags}
+              ${dates.length ? `<span class="muted" style="font-size:0.78em;margin-left:auto">${dates.join(' · ')}</span>` : ''}
+            </div>`;
+          }).join('');
+          return `<div style="margin-bottom:16px">
+            <h3 style="margin:0 0 8px 0;color:${STATUS_COLORS[status]}">${STATUS_LABELS[status]} (${statusGroups[status].length})</h3>
+            ${items}
+          </div>`;
+        }).join('');
+        return timelineHtml || '<div class="card muted">No projects to display.</div>';
+      })() : (projectRows ? `<div class="table-wrap"><table>
         <tr><th>Name</th><th>Status</th><th>Priority</th><th>Tags</th><th>Repo</th><th>Updated</th></tr>
         ${projectRows}
-      </table></div>` : '<div class="card muted">No projects yet. Click "+ New Project" to create one.</div>'}
+      </table></div>` : '<div class="card muted">No projects yet. Click "+ New Project" to create one.</div>')}
 
       <p style="margin-top:16px"><a class="btn secondary" href="/user/dashboard">← Back to Dashboard</a></p>
     `, userId, lang));
@@ -2182,7 +2235,46 @@ python install.py --synapse ${proto}://${host} --code ${escapeHtml(installCode)}
       ${taskRows ? `<div class="table-wrap"><table>
         <tr><th>Task</th><th>Priority</th><th>Status</th><th>Actions</th></tr>
         ${taskRows}
-      </table></div>` : '<div class="card muted">No tasks linked. Use POST /projects/' + project.id + '/tasks to link one.</div>'}
+      </table></div>` : '<div class="card muted">No tasks linked yet.</div>'}
+
+      <details style="margin-top:12px">
+        <summary class="btn secondary" style="cursor:pointer;display:inline-block">+ Create New Task in this Project</summary>
+        <form method="POST" action="/user/projects/${project.id}/tasks/new" style="margin-top:12px;max-width:600px;padding:16px;background:var(--card);border-radius:8px">
+          <div style="margin-bottom:8px">
+            <label><b>Title *</b></label>
+            <input type="text" name="title" required style="width:100%;padding:8px;margin-top:4px" placeholder="What needs to be done?">
+          </div>
+          <div style="margin-bottom:8px">
+            <label><b>Description</b></label>
+            <textarea name="description" rows="2" style="width:100%;padding:8px;margin-top:4px" placeholder="Optional details"></textarea>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:8px">
+            <div>
+              <label><b>Priority</b></label>
+              <select name="priority" style="width:100%;padding:8px;margin-top:4px">
+                <option value="low">Low</option>
+                <option value="normal" selected>Normal</option>
+                <option value="high">High</option>
+                <option value="critical">Critical</option>
+              </select>
+            </div>
+            <div>
+              <label><b>Due (epoch, optional)</b></label>
+              <input type="number" name="due_at" style="width:100%;padding:8px;margin-top:4px" placeholder="e.g. 1784000000">
+            </div>
+          </div>
+          <button type="submit" class="btn">Create + Link Task</button>
+        </form>
+      </details>
+
+      <details style="margin-top:8px">
+        <summary class="btn secondary" style="cursor:pointer;display:inline-block">+ Link Existing Task by ID</summary>
+        <form method="POST" action="/user/projects/${project.id}/tasks" style="margin-top:12px;max-width:600px;padding:16px;background:var(--card);border-radius:8px">
+          <label><b>Task ID</b> <span class="muted">(from GET /mind/tasks)</span></label>
+          <input type="text" name="task_id" required style="width:100%;padding:8px;margin-top:4px" placeholder="e.g. abc123-def456-...">
+          <button type="submit" class="btn" style="margin-top:8px">Link Task</button>
+        </form>
+      </details>
 
       <h2>🧠 Linked Memories (${memories.length})</h2>
       ${memoryRows ? `<div class="table-wrap"><table>
@@ -2298,6 +2390,43 @@ python install.py --synapse ${proto}://${host} --code ${escapeHtml(installCode)}
     const userId = (req as any).userId;
     const { unlinkTaskFromProject } = await import('../db/index.js');
     await unlinkTaskFromProject(req.params.taskId, req.params.id);
+    return reply.redirect(`/user/projects/${req.params.id}`, 303);
+  });
+
+  // POST /user/projects/:id/tasks/new — Create a new task AND link it to the project
+  // Creates the task in the user's first mind, then links it.
+  app.post<{ Params: { id: string } }>('/user/projects/:id/tasks/new', async (req, reply) => {
+    const userId = (req as any).userId;
+    const body = req.body as any;
+    const { listMinds, pool: dbPool, linkTaskToProject } = await import('../db/index.js');
+    const { randomUUID } = await import('node:crypto');
+
+    // Get user's first mind (tasks are mind-scoped in agent_tasks)
+    const minds = await listMinds(userId);
+    if (!minds[0]) return reply.code(400).send('No mind found for this user');
+    const mindId = minds[0].id;
+
+    const id = randomUUID();
+    const now = Math.floor(Date.now() / 1000);
+    const priority = ['low', 'normal', 'high', 'critical'].includes(body?.priority) ? body.priority : 'normal';
+    const dueAt = body?.due_at ? parseInt(body.due_at) : null;
+
+    await dbPool.query(
+      'INSERT INTO agent_tasks (id, mind_id, title, description, status, priority, due_at, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)',
+      [id, mindId, body.title, body.description || null, 'pending', priority, dueAt, now]
+    );
+    await linkTaskToProject(id, req.params.id, userId, 'human');
+    return reply.redirect(`/user/projects/${req.params.id}`, 303);
+  });
+
+  // POST /user/projects/:id/tasks — Link existing task by ID (form handler, redirects)
+  app.post<{ Params: { id: string } }>('/user/projects/:id/tasks', async (req, reply) => {
+    const userId = (req as any).userId;
+    const body = req.body as any;
+    if (!body?.task_id) return reply.code(400).send('Missing task_id');
+    const { linkTaskToProject } = await import('../db/index.js');
+    const ok = await linkTaskToProject(body.task_id, req.params.id, userId, 'human');
+    if (!ok) return reply.code(404).send('Project not found');
     return reply.redirect(`/user/projects/${req.params.id}`, 303);
   });
 

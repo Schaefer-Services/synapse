@@ -1105,6 +1105,35 @@ export async function recallAsPrompt(
   lines.push('Legend: ✓ = human-verified ground truth · ~ = agent-inferred, low confidence');
   lines.push('💡 Remember: POST /memory to store new things (set source="user" for human-told facts, source="agent" for inferences). POST /memory/sync before session ends.');
 
+  // Append project status summary (if the user has any projects)
+  try {
+    const { rows: projects } = await pool.query(`
+      SELECT name, status, priority, slug
+      FROM projects
+      WHERE user_id = (SELECT user_id FROM minds WHERE id = $1)
+        AND status NOT IN ('archived', 'deprecated')
+      ORDER BY
+        CASE priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 WHEN 'low' THEN 3 ELSE 2 END,
+        updated_at DESC
+      LIMIT 20
+    `, [mindId]);
+
+    if (projects.length > 0) {
+      lines.push('');
+      lines.push('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+      lines.push(`📂 ACTIVE PROJECTS (${projects.length})`);
+      const statusIcons: Record<string, string> = {
+        idea: '💡', planning: '📋', in_progress: '🔄', paused: '⏸', completed: '✅',
+      };
+      for (const p of projects) {
+        const icon = statusIcons[p.status] || '📁';
+        const prio = p.priority === 'critical' ? ' ⚠️CRITICAL' : p.priority === 'high' ? ' ⚡high' : '';
+        lines.push(`${icon} ${p.name} [${p.status}]${prio}`);
+      }
+      lines.push('💡 Use GET /projects for full details, GET /projects/:id/memories for linked memories.');
+    }
+  } catch { /* projects table may not exist yet — skip silently */ }
+
   return lines.join('\n');
 }
 
