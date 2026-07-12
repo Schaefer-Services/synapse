@@ -199,7 +199,7 @@ export default async function (app: FastifyInstance) {
     if (!ok) return;
     const mind = req.mind!;
     const query = req.query as any;
-    const limit = Math.min(Math.max(parseInt(query?.limit) || 1000, 1), 10000);
+    const limit = Math.min(Math.max(parseInt(query?.limit) || 5000, 1), 10000);
     const maxChars = Math.min(Math.max(parseInt(query?.max_chars) || 4000, 100), 10000);
     try {
       const prompt = await recallAsPrompt(mind.id, mind.name, { limit, maxChars });
@@ -279,7 +279,7 @@ export default async function (app: FastifyInstance) {
 
     // Optional query params for response size control (same as /memory/recall)
     const query = req.query as any;
-    const limit = Math.min(Math.max(parseInt(query?.limit) || 1000, 1), 10000);
+    const limit = Math.min(Math.max(parseInt(query?.limit) || 5000, 1), 10000);
     const maxChars = Math.min(Math.max(parseInt(query?.max_chars) || 4000, 100), 10000);
 
     try {

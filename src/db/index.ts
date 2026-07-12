@@ -995,7 +995,7 @@ export async function recallAsPrompt(
   //   - Configurable limit/maxChars so clients can request smaller responses
 
   const MAX_CONTENT_LENGTH = opts?.maxChars ?? 4000; // per memory
-  const LIMIT = Math.min(opts?.limit ?? 1000, 10000);
+  const LIMIT = Math.min(opts?.limit ?? 5000, 10000);
   const MAX_RETRIES = 1; // 2 total attempts (1 original + 1 retry)
   const RETRY_DELAY_MS = 300;
 
