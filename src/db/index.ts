@@ -197,7 +197,7 @@ try {
         await pool.query(`
           CREATE INDEX IF NOT EXISTS idx_memories_recall_sort
           ON memories (mind_id,
-            CASE priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 WHEN 'low' THEN 3 ELSE 2 END,
+            (CASE priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 WHEN 'low' THEN 3 ELSE 2 END),
             updated_at DESC)
         `);
       } catch { /* index may already exist or expression unsupported */ }
@@ -722,7 +722,7 @@ export async function listMemories(mindId: string, opts?: {
   const priorityOrder = `CASE priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 WHEN 'low' THEN 3 END`;
   sql += ` ORDER BY ${priorityOrder}, updated_at DESC`;
 
-  const limit = opts?.limit || 500;
+  const limit = Math.min(opts?.limit || 500, 10000);
   const offset = opts?.offset || 0;
   sql += ` LIMIT $${paramIdx++} OFFSET $${paramIdx++}`;
   params.push(limit, offset);
@@ -995,7 +995,7 @@ export async function recallAsPrompt(
   //   - Configurable limit/maxChars so clients can request smaller responses
 
   const MAX_CONTENT_LENGTH = opts?.maxChars ?? 4000; // per memory
-  const LIMIT = Math.min(opts?.limit ?? 1000, 1000);
+  const LIMIT = Math.min(opts?.limit ?? 1000, 10000);
   const MAX_RETRIES = 1; // 2 total attempts (1 original + 1 retry)
   const RETRY_DELAY_MS = 300;
 

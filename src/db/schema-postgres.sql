@@ -85,6 +85,13 @@ CREATE INDEX IF NOT EXISTS idx_memories_search              ON memories USING gi
 CREATE INDEX IF NOT EXISTS idx_memories_tags              ON memories USING gin(tags jsonb_path_ops);
 -- E2-13: Support compact/cleanup and health check queries on expires_at
 CREATE INDEX IF NOT EXISTS idx_memories_expires            ON memories(expires_at) WHERE expires_at IS NOT NULL;
+-- Expression index for recallAsPrompt's ORDER BY clause. Without this,
+-- PostgreSQL does a Seq Scan + Sort on every /memory/recall call.
+-- The expression must be wrapped in parentheses for PostgreSQL to accept it.
+CREATE INDEX IF NOT EXISTS idx_memories_recall_sort
+  ON memories (mind_id,
+    (CASE priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 WHEN 'low' THEN 3 ELSE 2 END),
+    updated_at DESC);
 
 -- Keep search_vector in sync on INSERT/UPDATE.
 -- The migration script also does a one-shot rebuild after import.
