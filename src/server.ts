@@ -98,7 +98,9 @@ await app.register(fastifyStatic, {
 // Security headers (added 2026-01-15)
 // These are PASSIVE defenses — they don't block any LLM from using the
 // API. They just harden the surface area:
-//   - Referrer-Policy: prevents ?key= from leaking in Referer headers
+//   - Referrer-Policy: same-origin (allows Referer for CSRF checks on same-origin
+//     POSTs, but blocks cross-origin Referer leaks — was 'no-referrer' which
+//     broke CSRF validation because browsers sent no Referer at all)
 //     when a rendered page contains external links.
 //   - X-Content-Type-Options: stops browsers from MIME-sniffing JSON
 //     responses as HTML.
@@ -115,7 +117,7 @@ await app.register(fastifyStatic, {
 // CRITICAL FIX 2026-06-29: Reverted to async hook.
 // ===================================================================
 app.addHook('onSend', async (req, reply, payload) => {
-  reply.header('Referrer-Policy', 'no-referrer');
+  reply.header('Referrer-Policy', 'same-origin');
   reply.header('X-Frame-Options', 'DENY');
   reply.header('Permissions-Policy', 'geolocation=(), microphone=(), camera=(), payment=()');
   // D5-1: Strict-Transport-Security — force HTTPS on all future requests
