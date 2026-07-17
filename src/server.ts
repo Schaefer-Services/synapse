@@ -82,6 +82,8 @@ await app.register(fastifyStatic, {
   prefix: '/static/',
   decorateReply: false,
   setHeaders: (res, path) => {
+    // CORS: allow cross-origin fetching of static assets (manifest, icons)
+    res.setHeader('Access-Control-Allow-Origin', '*');
     // E5-5-3: Proper Cache-Control for static assets
     if (path.endsWith('sw.js')) {
       res.setHeader('Service-Worker-Allowed', '/');
