@@ -1,7 +1,7 @@
 {
   "name": "Synapse Chat",
   "short_name": "Synapse",
-  "description": "AI Memory & Chat",
+  "description": "Synapse - AI Memory & Chat API by Michael Schaefer. Verwalte KI-Gedaechtnis, Chats und Erinnerungen.",
   "start_url": "/chat",
   "scope": "/",
   "display": "standalone",
@@ -10,19 +10,19 @@
   "theme_color": "#0a0c10",
   "icons": [
     {
-      "src": "/static/logo.svg",
+      "src": "/logo.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"
     },
     {
-      "src": "/static/logo.svg",
+      "src": "/logo.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "maskable"
     },
     {
-      "src": "/static/apple-touch-icon.svg",
+      "src": "/apple-touch-icon.svg",
       "sizes": "180x180",
       "type": "image/svg+xml",
       "purpose": "any"
