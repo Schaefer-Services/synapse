@@ -10,19 +10,19 @@
   "theme_color": "#0a0c10",
   "icons": [
     {
-      "src": "/logo.svg",
+      "src": "/static/logo.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"
     },
     {
-      "src": "/logo.svg",
+      "src": "/static/logo.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "maskable"
     },
     {
-      "src": "/apple-touch-icon.svg",
+      "src": "/static/apple-touch-icon.svg",
       "sizes": "180x180",
       "type": "image/svg+xml",
       "purpose": "any"
