@@ -5,11 +5,16 @@ include:
 - project: schaeferms/ci-templates
   ref: main
   file: /templates/deploy-swarm.yml
+variables:
+  MASTER_DISABLE_ESP32: "true"
+  MASTER_DISABLE_PLATFORMIO: "true"
+
 stages:
 - lint
 - test
 - build
 - deploy
+- publish
 
 # PostgreSQL service for tests — Synapse v1.4.0+ uses PostgreSQL.
 # Each test job gets its own postgres:17-alpine container (GitLab CI
