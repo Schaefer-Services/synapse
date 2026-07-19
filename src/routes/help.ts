@@ -392,6 +392,41 @@ Authentication uses the same Mind Key as Synapse.</p>
   <tr><td><span class="method GET">GET</span></td><td><code>/browser/fetch</code></td><td>Mind Key</td><td>Fetch URL content (?url=)</td></tr>
 </table>
 
+<h2>🔧 Git Proxy — Git Operations for LLMs</h2>
+<p>The Git Proxy is a companion service that provides Git operations for LLM agents.
+Clone, edit, commit, and push to GitHub, GitLab, Gitea, or Bitbucket — bypassing AI sandbox IP blocks.
+Same Mind Key auth as SSH Proxy and Browser Proxy.</p>
+<p><strong>Base URLs:</strong> <code>https://git-proxy.schaefer.zone</code> or <code>https://synapse.schaefer.zone/git</code></p>
+<table>
+  <tr><th>Method</th><th>Path</th><th>Auth</th><th>Description</th></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/health</code></td><td>None</td><td>Health check (shows redis + active sessions)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/endpoints</code></td><td>None</td><td>All endpoints (machine-readable)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/help</code></td><td>None</td><td>Full documentation (HTML/JSON/Text)</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/git/tokens</code></td><td>Mind Key</td><td>Register Git token (JSON: name, provider, token)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/git/tokens</code></td><td>Mind Key</td><td>List registered tokens (masked)</td></tr>
+  <tr><td><span class="method DELETE">DELETE</span></td><td><code>/git/tokens/:id</code></td><td>Mind Key</td><td>Revoke token</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/git/session</code></td><td>Mind Key</td><td>Clone repo (JSON: url, token_id?, branch?, depth?)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/git/sessions</code></td><td>Mind Key</td><td>List active sessions</td></tr>
+  <tr><td><span class="method DELETE">DELETE</span></td><td><code>/git/:session_id</code></td><td>Mind Key</td><td>Close session (cleanup)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/git/:session_id/info</code></td><td>Mind Key</td><td>Repo info (branches, current branch, remotes)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/git/:session_id/files</code></td><td>Mind Key</td><td>List files (?path= for subtree)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/git/:session_id/file</code></td><td>Mind Key</td><td>Read file (?path=)</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/git/:session_id/file</code></td><td>Mind Key</td><td>Write/create file (JSON: path, content, commit_message?)</td></tr>
+  <tr><td><span class="method DELETE">DELETE</span></td><td><code>/git/:session_id/file</code></td><td>Mind Key</td><td>Delete file (?path=)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/git/:session_id/branches</code></td><td>Mind Key</td><td>List branches</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/git/:session_id/branch</code></td><td>Mind Key</td><td>Create branch (JSON: name, from?, checkout?)</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/git/:session_id/checkout</code></td><td>Mind Key</td><td>Checkout branch (JSON: {branch})</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/git/:session_id/commits</code></td><td>Mind Key</td><td>List commits (?branch=, ?limit=30)</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/git/:session_id/commit</code></td><td>Mind Key</td><td>Commit changes (JSON: message, files: [{path, content}])</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/git/:session_id/push</code></td><td>Mind Key</td><td>Push branch to remote (JSON: branch?, token_id?, force?)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/git/:session_id/status</code></td><td>Mind Key</td><td>Working tree status</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/git/:session_id/issues</code></td><td>Mind Key</td><td>List issues (?state=open|closed|all)</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/git/:session_id/issues</code></td><td>Mind Key</td><td>Create issue (JSON: title, body?, labels?)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/git/:session_id/mrs</code></td><td>Mind Key</td><td>List merge/pull requests</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/git/:session_id/mr</code></td><td>Mind Key</td><td>Create MR/PR (JSON: source_branch, target_branch, title, description?)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/git/:session_id/pipelines</code></td><td>Mind Key</td><td>List CI pipelines (?status=running|success|failed)</td></tr>
+</table>
+
 <h2>Memory Categories</h2>
 <table>
   <tr><th>Category</th><th>Use for</th></tr>
@@ -444,7 +479,8 @@ For example, <code>"key": "user_name"</code> will update the user's name instead
 <p>The SSH and Browser proxies live on their own hosts but accept the same Mind Key
 (via <code>Authorization: Bearer</code> header). Use these base URLs:</p>
 <pre><code>https://ssh.proxy.schaefer.zone      (or https://synapse.schaefer.zone/ssh)
-https://browser.proxy.schaefer.zone  (or https://synapse.schaefer.zone/browser)</code></pre>
+https://browser.proxy.schaefer.zone  (or https://synapse.schaefer.zone/browser)
+https://git-proxy.schaefer.zone      (or https://synapse.schaefer.zone/git)</code></pre>
 
 <h3>GET-based endpoint alternatives</h3>
 <table>
@@ -634,6 +670,7 @@ Auth: Add ?key=YOUR_MIND_KEY to any URL instead of Authorization header.
 Companion proxy services (separate base URLs, same Mind Key via Bearer header):
 - SSH Proxy:     https://ssh.proxy.schaefer.zone     (or https://synapse.schaefer.zone/ssh)
 - Browser Proxy: https://browser.proxy.schaefer.zone (or https://synapse.schaefer.zone/browser)
+- Git Proxy:     https://git-proxy.schaefer.zone     (or https://synapse.schaefer.zone/git)
 
 GET-based alternatives:
 - GET /memory/store?key=...&content=...&category=fact&priority=normal&tags=tag1,tag2&memory_key=upsert-key - Store
@@ -773,6 +810,39 @@ Base URLs: https://browser.proxy.schaefer.zone or https://synapse.schaefer.zone/
 - GET /browser/search (Mind Key) - Web search (?q=query)
 - GET /browser/sessions (Mind Key) - List active tabs
 - GET /browser/fetch (Mind Key) - Fetch URL content (?url=)
+
+## Git Proxy — Git Operations for LLMs (companion service)
+The Git Proxy provides Git operations for LLMs: clone, edit, commit, push to GitHub, GitLab, Gitea, or Bitbucket.
+Solves the "git push blocked from AI sandbox" problem by running inside your infrastructure.
+Same Mind Key auth as Synapse.
+
+Base URLs: https://git-proxy.schaefer.zone or https://synapse.schaefer.zone/git
+
+- GET /health (no auth) - Health check (redis + sessions status)
+- GET /endpoints (no auth) - All endpoints (machine-readable)
+- POST /git/tokens (Mind Key) - Register Git token (JSON: name, provider, token)
+- GET /git/tokens (Mind Key) - List registered tokens (masked)
+- DELETE /git/tokens/:id (Mind Key) - Revoke token
+- POST /git/session (Mind Key) - Clone repo (JSON: url, token_id?, branch?, depth?)
+- GET /git/sessions (Mind Key) - List active sessions
+- DELETE /git/:session_id (Mind Key) - Close session
+- GET /git/:session_id/info (Mind Key) - Repo info (branches, remotes)
+- GET /git/:session_id/files (Mind Key) - List files (?path= for subtree)
+- GET /git/:session_id/file (Mind Key) - Read file (?path=)
+- POST /git/:session_id/file (Mind Key) - Write/create file (JSON: path, content, commit_message?)
+- DELETE /git/:session_id/file (Mind Key) - Delete file (?path=)
+- GET /git/:session_id/branches (Mind Key) - List branches
+- POST /git/:session_id/branch (Mind Key) - Create branch (JSON: name, from?, checkout?)
+- POST /git/:session_id/checkout (Mind Key) - Checkout branch (JSON: {branch})
+- GET /git/:session_id/commits (Mind Key) - List commits (?branch=, ?limit=30)
+- POST /git/:session_id/commit (Mind Key) - Commit changes (JSON: message, files: [{path, content}])
+- POST /git/:session_id/push (Mind Key) - Push branch to remote (JSON: branch?, token_id?, force?)
+- GET /git/:session_id/status (Mind Key) - Working tree status
+- GET /git/:session_id/issues (Mind Key) - List issues (?state=open|closed|all)
+- POST /git/:session_id/issues (Mind Key) - Create issue (JSON: title, body?, labels?)
+- GET /git/:session_id/mrs (Mind Key) - List merge/pull requests
+- POST /git/:session_id/mr (Mind Key) - Create MR/PR (JSON: source_branch, target_branch, title, description?)
+- GET /git/:session_id/pipelines (Mind Key) - List CI pipelines (?status=running|success|failed)
 `;
 
 const HELP_JSON = {

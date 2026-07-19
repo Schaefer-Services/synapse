@@ -275,7 +275,8 @@ open https://synapse.schaefer.zone/tools/calc?expr=(10+5)*3
 open https://synapse.schaefer.zone/tools/random?type=uuid
 open https://synapse.schaefer.zone/endpoints
 open https://ssh.proxy.schaefer.zone/endpoints?key=YOUR_MIND_KEY
-open https://browser.proxy.schaefer.zone/endpoints?key=YOUR_MIND_KEY</code></pre>
+open https://browser.proxy.schaefer.zone/endpoints?key=YOUR_MIND_KEY
+open https://git-proxy.schaefer.zone/endpoints?key=YOUR_MIND_KEY</code></pre>
 <p class="muted">Note: Option A only works for <code>/memory/recall</code>. For all other endpoints, use Option B (<code>?key=</code>).
 Both are rate-limited at 60 requests/minute per IP.</p>
 </div>
@@ -686,6 +687,66 @@ Also accessible via Synapse path prefix: <code>https://synapse.schaefer.zone/ssh
 </table>
 <p class="muted">Auth: Same Mind Key as Synapse.<br>
 Also accessible via Synapse path prefix: <code>https://synapse.schaefer.zone/browser/*</code></p>
+
+<hr>
+
+<h2>🔧 Git Proxy — Git Operations for LLMs</h2>
+<p>The Git Proxy is a companion service that gives LLMs full Git operations via HTTP.
+Clone, edit, commit, and push to GitHub, GitLab, Gitea, or Bitbucket — bypassing AI sandbox IP blocks.</p>
+
+<h3>Quick Start</h3>
+<pre><code># 1. Register a Git token (GitHub PAT, GitLab PAT, etc.)
+curl -X POST -H "Authorization: Bearer MIND_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{"name":"github-pat","provider":"github","token":"ghp_xxx"}' \\
+  https://git-proxy.schaefer.zone/git/tokens
+
+# 2. Clone a repo
+curl -X POST -H "Authorization: Bearer MIND_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{"url":"https://github.com/owner/repo","token_id":"tok_abc","depth":1}' \\
+  https://git-proxy.schaefer.zone/git/session
+
+# 3. Edit a file (auto-commits)
+curl -X POST -H "Authorization: Bearer MIND_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{"path":"README.md","content":"# Updated","commit_message":"Fix typo"}' \\
+  https://git-proxy.schaefer.zone/git/SESSION_ID/file
+
+# 4. Push to remote (this is the magic — direct push from AI sandbox usually fails!)
+curl -X POST -H "Authorization: Bearer MIND_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{"branch":"main"}' \\
+  https://git-proxy.schaefer.zone/git/SESSION_ID/push
+
+# 5. Open a Merge Request
+curl -X POST -H "Authorization: Bearer MIND_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{"source_branch":"feature/fix","target_branch":"main","title":"Fix typo"}' \\
+  https://git-proxy.schaefer.zone/git/SESSION_ID/mr</code></pre>
+
+<table>
+  <tr><th>Method</th><th>Path</th><th>Description</th></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>https://git-proxy.schaefer.zone/health</code></td><td>Health check (no auth)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>https://git-proxy.schaefer.zone/endpoints</code></td><td>All Git proxy endpoints (machine-readable)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>https://git-proxy.schaefer.zone/help</code></td><td>Full Git proxy documentation</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/git/tokens</code></td><td>Register Git token (JSON: name, provider, token)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/git/tokens</code></td><td>List registered tokens (masked)</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/git/session</code></td><td>Clone repo (JSON: url, token_id?, branch?, depth?)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/git/:session_id/files</code></td><td>List files (?path= for subtree)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/git/:session_id/file</code></td><td>Read file (?path=)</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/git/:session_id/file</code></td><td>Write/create file (JSON: path, content, commit_message?)</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/git/:session_id/commit</code></td><td>Multi-file commit (JSON: message, files: [{path, content}])</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/git/:session_id/push</code></td><td>Push branch to remote (JSON: branch?, token_id?, force?)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/git/:session_id/issues</code></td><td>List issues (?state=open|closed|all)</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/git/:session_id/issues</code></td><td>Create issue (JSON: title, body?, labels?)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/git/:session_id/mrs</code></td><td>List merge/pull requests</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><code>/git/:session_id/mr</code></td><td>Create MR/PR (JSON: source_branch, target_branch, title, description?)</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><code>/git/:session_id/pipelines</code></td><td>List CI pipelines (?status=running|success|failed)</td></tr>
+</table>
+
+<p class="muted">Auth: Same Mind Key as Synapse.<br>
+Also accessible via Synapse path prefix: <code>https://synapse.schaefer.zone/git/*</code></p>
 
 <hr>
 
