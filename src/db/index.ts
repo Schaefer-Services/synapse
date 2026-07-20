@@ -431,7 +431,7 @@ export async function createUser(email: string, password: string, displayName?: 
     'INSERT INTO users (id, email, password_hash, display_name, created_at) VALUES ($1, $2, $3, $4, $5)',
     [id, email.toLowerCase(), hash, displayName || null, now]
   );
-  return { id, email, display_name: displayName || null };
+  return { id, email, display_name: displayName || null, token_version: 0 };
 }
 
 export async function verifyUser(email: string, password: string) {
@@ -440,7 +440,7 @@ export async function verifyUser(email: string, password: string) {
   if (!row) return null;
   if (row.disabled === 1) return null; // F3-1: disabled users must not authenticate
   if (!(await bcrypt.compare(password, row.password_hash))) return null;
-  return { id: row.id, email: row.email, display_name: row.display_name };
+  return { id: row.id, email: row.email, display_name: row.display_name, token_version: row.token_version ?? 0 };
 }
 
 export function createToken(userId: string, tokenVersion?: number): string {

@@ -45,7 +45,7 @@ export default async function (app: FastifyInstance) {
     }
     try {
       const user = await createUser(parsed.data.email, parsed.data.password, parsed.data.display_name);
-      const token = createToken(user.id);
+      const token = createToken(user.id, user.token_version);
       reply.setCookie('memory_session', token, {
         httpOnly: true, secure: process.env.NODE_ENV !== 'test',
         sameSite: 'strict', path: '/', maxAge: SESSION_TTL,
@@ -80,7 +80,7 @@ export default async function (app: FastifyInstance) {
     if (!user) {
       return reply.code(401).send({ error: 'invalid_credentials' });
     }
-    const token = createToken(user.id);
+    const token = createToken(user.id, user.token_version);
     reply.setCookie('memory_session', token, {
       httpOnly: true, secure: process.env.NODE_ENV !== 'test',
       sameSite: 'strict', path: '/', maxAge: SESSION_TTL,
