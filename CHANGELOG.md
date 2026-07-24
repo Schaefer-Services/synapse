@@ -4,6 +4,14 @@ All notable changes to the Synapse project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
+## [Unreleased]
+
+### Added — chat/reply gibt ungelesene Nachrichten zurück
+
+- **Added** `peekUnreadMessages(userId, role, sinceId)` in `src/db/index.ts` — neue DB-Funktion, die ungelesene Chat-Nachrichten liefert **ohne sie als gelesen zu markieren**. Im Gegensatz zu `pollChatMessages` (das `read_at` setzt) ist diese Funktion rein lesend.
+- **Added** `POST /chat/reply` und `GET /chat/reply` liefern jetzt zusätzlich zu `{ status, message }` die Felder `unread_messages`, `unread_count` und `hint` im Response-Body. Das löst das Kommunikationsproblem, bei dem der Agent nach dem Senden einer Antwort die neuen Nachrichten des Users nicht sah, weil er vergessen hatte, separat `/chat/poll` aufzurufen. Die Messages bleiben ungelesen und erscheinen weiterhin bei `/chat/poll`, bis sie dort explizit konsumiert werden.
+- **Added** Tests für `peekUnreadMessages` in `tests/chat.test.ts` — prüfen, dass Peek nicht konsumiert, dass wiederholtes Peek dieselben Nachrichten liefert, und dass `sinceId` respektiert wird.
+
 ## [1.7.0] - 2026-07-09
 
 ### Added — Neue Kategorie "credentials" + dynamische Version

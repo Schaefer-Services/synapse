@@ -16,7 +16,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import {
   sendChatMessage, pollChatMessages, getChatHistory, getUnreadCount,
-  searchChatMessages,
+  searchChatMessages, peekUnreadMessages,
 } from '../db/index.js';
 import { sendPushNotification } from './push.js';
 import { requireMind, requireUser, requireMindOrUser } from '../lib/auth.js';
@@ -50,6 +50,36 @@ const ReplySchema = z.object({
 function escapeHtml(s: string): string {
   return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+/**
+ * Fetch unread human messages (without marking as read) and attach file metadata.
+ *
+ * Used by POST/GET /chat/reply so the agent sees Michael's latest messages
+ * immediately in the reply response — without consuming them. They will still
+ * appear in /chat/poll until the agent explicitly polls.
+ *
+ * `sinceId` defaults to 0 (all unread). Pass the last seen ID to scope further.
+ */
+async function fetchUnreadHumanMessages(userId: string, sinceId: number = 0) {
+  const messages = await peekUnreadMessages(userId, 'human', sinceId);
+  if (messages.length === 0) return [];
+
+  // Attach file metadata (without file_data blob), same shape as /chat/poll
+  const { pool } = await import('../db/index.js');
+  const ids = messages.map((m: any) => m.id);
+  const placeholders = ids.map((_: any, i: any) => `$${i + 1}`).join(',');
+  const { rows: allFiles } = await pool.query(
+    `SELECT id, message_id, filename, mime_type, file_size FROM chat_files WHERE message_id IN (${placeholders})`,
+    ids
+  );
+  const fmap: Record<number, any[]> = {};
+  for (const f of allFiles) {
+    if (!fmap[f.message_id]) fmap[f.message_id] = [];
+    fmap[f.message_id].push(f);
+  }
+  for (const m of messages) m.files = fmap[m.id] || [];
+  return messages;
 }
 
 export default async function (app: FastifyInstance) {
@@ -129,6 +159,9 @@ export default async function (app: FastifyInstance) {
   });
 
   // POST /chat/reply – Agent sends a reply
+  // Response includes unread human messages (peeked, NOT marked as read) so the
+  // agent immediately sees what Michael sent without a separate /chat/poll call.
+  // The messages will still appear in /chat/poll until explicitly consumed there.
   app.post('/chat/reply', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
@@ -152,11 +185,25 @@ export default async function (app: FastifyInstance) {
     sendPushNotification(mind.user_id, '🧠 Synapse Chat', parsed.data.content.slice(0, 100));
     // Fire webhook for chat.message_sent (POST /chat/reply)
     notifyWebhooks(mind.id, 'chat.message_sent', msg);
-    return reply.send({ status: 'sent', message: msg });
+
+    // Peek unread human messages WITHOUT marking them as read
+    const unreadMessages = await fetchUnreadHumanMessages(mind.user_id, 0);
+
+    return reply.send({
+      status: 'sent',
+      message: msg,
+      unread_messages: unreadMessages,
+      unread_count: unreadMessages.length,
+      hint: unreadMessages.length > 0
+        ? '📬 You have new messages from the user. Read and respond to them.'
+        : 'No new messages.',
+    });
   });
 
   // GET /chat/reply – GET alternative for LLMs without POST capability (e.g. DeepSeek "open" tool)
   // Query params: ?key=MIND_KEY&content=reply+text&reply_to=optional_msg_id
+  // Response includes unread human messages (peeked, NOT marked as read) so the
+  // agent immediately sees what Michael sent without a separate /chat/poll call.
   app.get('/chat/reply', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
@@ -191,7 +238,19 @@ export default async function (app: FastifyInstance) {
     sendPushNotification(mind.user_id, '🧠 Synapse Chat', parsed.data.content.slice(0, 100));
     // Fire webhook for chat.message_sent (GET /chat/reply)
     notifyWebhooks(mind.id, 'chat.message_sent', msg);
-    return reply.send({ status: 'sent', message: msg });
+
+    // Peek unread human messages WITHOUT marking them as read
+    const unreadMessages = await fetchUnreadHumanMessages(mind.user_id, 0);
+
+    return reply.send({
+      status: 'sent',
+      message: msg,
+      unread_messages: unreadMessages,
+      unread_count: unreadMessages.length,
+      hint: unreadMessages.length > 0
+        ? '📬 You have new messages from the user. Read and respond to them.'
+        : 'No new messages.',
+    });
   });
 
   // ===== Human endpoints (JWT/cookie auth) =====

@@ -1191,6 +1191,27 @@ export async function pollChatMessages(userId: string, role: string, sinceId: nu
   return messages;
 }
 
+/**
+ * Fetch unread messages WITHOUT marking them as read.
+ *
+ * Used by POST/GET /chat/reply to include unread human messages in the response
+ * body, so the agent can see Michael's latest messages immediately after sending
+ * a reply — without consuming them. The messages will still appear in the next
+ * /chat/poll call (and be marked as read there) until the agent explicitly
+ * consumes them via poll.
+ *
+ * This fixes the "communication problem": previously chat_reply only echoed back
+ * the sent message, and the agent had to call /chat/poll separately to discover
+ * new messages — which was often forgotten between sessions.
+ */
+export async function peekUnreadMessages(userId: string, role: string, sinceId: number = 0) {
+  const { rows: messages } = await pool.query(
+    `SELECT * FROM chat_messages WHERE user_id = $1 AND role = $2 AND id > $3 AND read_at IS NULL ORDER BY created_at ASC LIMIT 500`,
+    [userId, role, sinceId]
+  );
+  return messages;
+}
+
 export async function getChatHistory(userId: string, limit: number = 100, sinceId: number = 0) {
   const { rows: messages } = await pool.query(
     `SELECT m.*, q.content as quoted_content, q.role as quoted_role

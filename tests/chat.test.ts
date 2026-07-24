@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   createUser, createMind,
   sendChatMessage, pollChatMessages, getChatHistory,
-  getUnreadCount, searchChatMessages,
+  getUnreadCount, searchChatMessages, peekUnreadMessages,
   changePassword, createPasswordReset, verifyPasswordReset, usePasswordReset,
   getUserById, listAllUsers,
   verifyUser,
@@ -163,5 +163,51 @@ describe('User queries', async () => {
     const found = users.find(u => u.id === user.id);
     expect(found).toBeDefined();
     expect(found!.mind_count).toBe(2);
+  });
+
+  it('peekUnreadMessages fetches unread WITHOUT marking as read', async () => {
+    const user = await createUser('peek1@example.com', 'pw', 'Peek1 User');
+    await sendChatMessage(user.id, 'peek msg 1', 'human');
+    await sendChatMessage(user.id, 'peek msg 2', 'human');
+
+    expect(await getUnreadCount(user.id, 'human')).toBe(2);
+
+    // Peek should return both messages
+    const peeked = await peekUnreadMessages(user.id, 'human');
+    expect(peeked.length).toBe(2);
+    expect(peeked[0].content).toBe('peek msg 1');
+    expect(peeked[1].content).toBe('peek msg 2');
+
+    // CRITICAL: peek must NOT mark as read — unread count stays 2
+    expect(await getUnreadCount(user.id, 'human')).toBe(2);
+
+    // A second peek should still return the same messages
+    const peeked2 = await peekUnreadMessages(user.id, 'human');
+    expect(peeked2.length).toBe(2);
+
+    // pollChatMessages should still return them (because peek didn't consume)
+    const polled = await pollChatMessages(user.id, 'human');
+    expect(polled.length).toBe(2);
+
+    // NOW they are marked as read
+    expect(await getUnreadCount(user.id, 'human')).toBe(0);
+
+    // A peek after poll returns nothing
+    const peeked3 = await peekUnreadMessages(user.id, 'human');
+    expect(peeked3.length).toBe(0);
+  });
+
+  it('peekUnreadMessages respects sinceId', async () => {
+    const user = await createUser('peek2@example.com', 'pw', 'Peek2 User');
+    const m1 = await sendChatMessage(user.id, 'old', 'human');
+    await sendChatMessage(user.id, 'new', 'human');
+
+    // Peek with sinceId = m1.id should return only the new one
+    const peeked = await peekUnreadMessages(user.id, 'human', m1.id as number);
+    expect(peeked.length).toBe(1);
+    expect(peeked[0].content).toBe('new');
+
+    // Still unread (peek doesn't consume)
+    expect(await getUnreadCount(user.id, 'human')).toBe(2);
   });
 });
