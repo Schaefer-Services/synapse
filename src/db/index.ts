@@ -1367,6 +1367,159 @@ export async function recallAsQuery(
   };
 }
 
+// === Dynamic Lessons Learned (P0.3) — Added 2026-07-24 ===
+//
+// Generates a "LESSONS LEARNED" block from mistake + preference memories,
+// suitable for injection into CLAUDE.md or as a system prompt section.
+//
+// Background: Michael's msg 1072 asked to adapt human amnesia therapy.
+// One technique is "Memory Notebook / Journal" — patients maintain a
+// running document of what they've learned. Applied to Synapse:
+//
+//   - mistakes → "Was du gelernt hast (aus Fehlern)"
+//   - preferences → "Wie du arbeitest (mit Michael)"
+//
+// These are procedural memories in cognitive science terms — they encode
+// HOW to do things, not just facts. The cognitive science literature
+// distinguishes them from episodic/semantic and notes they are best
+// represented as INSTRUCTIONS, not data (Zylos Research, April 2026).
+//
+// This function returns the procedural memory block as plain text, ready
+// to paste into CLAUDE.md or inject as a system prompt section.
+export async function generateLessonsLearned(
+  mindId: string,
+  opts: {
+    maxMistakes?: number;       // default 30, max 100
+    maxPreferences?: number;    // default 20, max 50
+    maxCharsPerMemory?: number; // default 600, max 4000
+    includeSkills?: boolean;    // default true — skills are procedural too
+    maxSkills?: number;         // default 10, max 30
+  } = {},
+): Promise<{
+  text: string;
+  meta: {
+    mistakes_count: number;
+    preferences_count: number;
+    skills_count: number;
+    total_chars: number;
+  };
+}> {
+  const maxMistakes = Math.min(Math.max(opts.maxMistakes ?? 30, 1), 100);
+  const maxPreferences = Math.min(Math.max(opts.maxPreferences ?? 20, 1), 50);
+  const maxCharsPerMemory = Math.min(Math.max(opts.maxCharsPerMemory ?? 600, 50), 4000);
+  const includeSkills = opts.includeSkills ?? true;
+  const maxSkills = Math.min(Math.max(opts.maxSkills ?? 10, 1), 30);
+
+  const lines: string[] = [
+    '# LESSONS LEARNED — aus deinem Gedächtnis generiert',
+    '',
+    '> Procedural Memory (Kategorie: mistake + preference + skill)',
+    '> Automatisch generiert aus Synapse. NICHT manuell editieren.',
+    '> Letztes Update: ' + new Date().toISOString(),
+    '',
+  ];
+
+  let mistakesCount = 0;
+  let preferencesCount = 0;
+  let skillsCount = 0;
+
+  // === MISTAKES ===
+  try {
+    const { rows: mistakeRows } = await pool.query(
+      `SELECT content, tags, priority, source, confidence, created_at
+       FROM memories
+       WHERE mind_id = $1 AND category = 'mistake'
+       ORDER BY
+         CASE priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 WHEN 'low' THEN 3 ELSE 2 END,
+         updated_at DESC
+       LIMIT $2`,
+      [mindId, maxMistakes]
+    );
+    mistakesCount = mistakeRows.length;
+    if (mistakeRows.length > 0) {
+      lines.push('## Was du gelernt hast (aus Fehlern)');
+      lines.push('');
+      for (const m of mistakeRows) {
+        const content = (m.content || '').slice(0, maxCharsPerMemory).replace(/\n/g, ' ');
+        const prio = m.priority === 'critical' ? '⚠️ ' : m.priority === 'high' ? '📌 ' : '• ';
+        lines.push(`${prio}${content}`);
+      }
+      lines.push('');
+    }
+  } catch { /* best-effort */ }
+
+  // === PREFERENCES ===
+  try {
+    const { rows: prefRows } = await pool.query(
+      `SELECT content, tags, priority, source
+       FROM memories
+       WHERE mind_id = $1 AND category = 'preference'
+       ORDER BY
+         CASE priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 WHEN 'low' THEN 3 ELSE 2 END,
+         updated_at DESC
+       LIMIT $2`,
+      [mindId, maxPreferences]
+    );
+    preferencesCount = prefRows.length;
+    if (prefRows.length > 0) {
+      lines.push('## Wie du arbeitest (mit Michael)');
+      lines.push('');
+      for (const m of prefRows) {
+        const content = (m.content || '').slice(0, maxCharsPerMemory).replace(/\n/g, ' ');
+        const prio = m.priority === 'critical' ? '⚠️ ' : m.priority === 'high' ? '📌 ' : '• ';
+        lines.push(`${prio}${content}`);
+      }
+      lines.push('');
+    }
+  } catch { /* best-effort */ }
+
+  // === SKILLS (procedural knowledge — how to do things) ===
+  if (includeSkills) {
+    try {
+      const { rows: skillRows } = await pool.query(
+        `SELECT content, tags, priority, source
+         FROM memories
+         WHERE mind_id = $1 AND category = 'skill'
+         ORDER BY
+           CASE priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 WHEN 'low' THEN 3 ELSE 2 END,
+           updated_at DESC
+         LIMIT $2`,
+        [mindId, maxSkills]
+      );
+      skillsCount = skillRows.length;
+      if (skillRows.length > 0) {
+        lines.push('## Was du kannst (Skills — wie du Dinge machst)');
+        lines.push('');
+        for (const m of skillRows) {
+          const content = (m.content || '').slice(0, maxCharsPerMemory).replace(/\n/g, ' ');
+          const prio = m.priority === 'critical' ? '⚠️ ' : m.priority === 'high' ? '📌 ' : '• ';
+          lines.push(`${prio}${content}`);
+        }
+        lines.push('');
+      }
+    } catch { /* best-effort */ }
+  }
+
+  lines.push('---');
+  lines.push('Dieses Dokument wurde aus Synapse generiert. Es ist die procedural-memory Schicht:');
+  lines.push('Die Frage "Wie mache ich X?" wird über skills + mistakes beantwortet,');
+  lines.push('die Frage "Was weiß ich über X?" über den query-aware Recall.');
+  lines.push('');
+  lines.push('Endpoint: GET /memory/lessons  (oder POST mit Body für Custom-Parameter)');
+  lines.push('Quellen: mistake + preference + skill Kategorien in Synapse');
+
+  const text = lines.join('\n');
+  return {
+    text,
+    meta: {
+      mistakes_count: mistakesCount,
+      preferences_count: preferencesCount,
+      skills_count: skillsCount,
+      total_chars: text.length,
+    },
+  };
+}
+
 export async function getGlobalStats() {
   // E2-iter2 M12: Single query instead of 3 sequential COUNT(*)
   const { rows } = await pool.query(

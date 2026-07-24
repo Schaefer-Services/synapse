@@ -4,7 +4,7 @@ import { pool } from '../db/index.js';
 import {
   storeMemory, listMemories, searchMemories,
   updateMemory, deleteMemory, getStats, syncMemories,
-  recallAsPrompt, recallAsQuery, getRelatedMemories,
+  recallAsPrompt, recallAsQuery, generateLessonsLearned, getRelatedMemories,
   writeAudit, getAuditLog,
   storeEmbedding, deleteEmbedding, hasEmbedding, countEmbeddings,
   semanticSearch, getMindByKey,
@@ -470,6 +470,125 @@ export default async function (app: FastifyInstance) {
         `🧠 QUERY-AWARE RECALL TEMPORARILY UNAVAILABLE\n\n` +
         `Error: ${err?.message || 'unknown'}\n\n` +
         `Retry in 2-5 seconds, or use GET /memory/recall as fallback.\n`
+      );
+    }
+  });
+
+  // ===================================================================
+  // GET /memory/lessons — Dynamic Lessons Learned (P0.3)
+  //
+  // Added 2026-07-24 — generates a "LESSONS LEARNED" markdown block from
+  // mistake + preference + skill memories. Suitable for injection into
+  // CLAUDE.md, system prompts, or session_restore.py.
+  //
+  // Adapted from human amnesia therapy (Michael's msg 1072):
+  //   - "Memory Notebook" technique: patients maintain a running document
+  //     of what they've learned. Applied to Synapse: mistakes + preferences
+  //     + skills are procedural memory (HOW to do things), and this
+  //     endpoint outputs them as INSTRUCTIONS, not data (per Zylos Research
+  //     April 2026 survey of cognitive-science literature).
+  //
+  // Query params:
+  //   max_mistakes: number (default 30, max 100)
+  //   max_preferences: number (default 20, max 50)
+  //   max_skills: number (default 10, max 30)
+  //   max_chars_per_memory: number (default 600, max 4000)
+  //   include_skills: boolean (default true, "false" to exclude)
+  //
+  // Returns: text/markdown (NOT JSON). The markdown is meant to be
+  // copy-paste-ready into a system prompt or CLAUDE.md.
+  //
+  // Auth: Mind Key (Bearer or ?key=) OR JWT (with ?mind_id=)
+  //
+  // Goldene Regel: this does NOT modify CLAUDE.md. It generates content
+  // that a client (session_restore.py, build pipeline, etc.) can write
+  // into CLAUDE.md if desired. CLAUDE.md itself remains hand-editable.
+  // ===================================================================
+  app.get('/memory/lessons', async (req, reply) => {
+    const result = await requireMindOrUser(req, reply);
+    if (!result) return;
+
+    let mindId: string;
+    if (result.type === 'mind') {
+      mindId = req.mind!.id;
+    } else {
+      const q = req.query as any;
+      if (!q?.mind_id) {
+        return reply.code(400).send({
+          error: 'missing_mind_id',
+          message: 'JWT auth requires ?mind_id= to scope.',
+        });
+      }
+      mindId = q.mind_id;
+      const { rows: ownRows } = await pool.query('SELECT id FROM minds WHERE id = $1 AND user_id = $2', [mindId, result.userId]);
+      if (!ownRows[0]) return reply.code(403).send({ error: 'forbidden', message: 'This mind does not belong to your account.' });
+    }
+
+    const q = req.query as any;
+    try {
+      const result = await generateLessonsLearned(mindId, {
+        maxMistakes: q.max_mistakes ? parseInt(q.max_mistakes, 10) : undefined,
+        maxPreferences: q.max_preferences ? parseInt(q.max_preferences, 10) : undefined,
+        maxSkills: q.max_skills ? parseInt(q.max_skills, 10) : undefined,
+        maxCharsPerMemory: q.max_chars_per_memory ? parseInt(q.max_chars_per_memory, 10) : undefined,
+        includeSkills: q.include_skills === undefined ? undefined : q.include_skills === 'true',
+      });
+
+      reply.header('X-Accel-Buffering', 'no');
+      reply.header('X-Lessons-Mistakes-Count', String(result.meta.mistakes_count));
+      reply.header('X-Lessons-Preferences-Count', String(result.meta.preferences_count));
+      reply.header('X-Lessons-Skills-Count', String(result.meta.skills_count));
+      reply.header('X-Lessons-Total-Chars', String(result.meta.total_chars));
+      reply.type('text/markdown; charset=utf-8').send(result.text);
+    } catch (err: any) {
+      req.log.error({ err: err.message, mindId }, '/memory/lessons failed');
+      return reply.code(503).type('text/markdown').send(
+        `# LESSONS LEARNED — TEMPORARILY UNAVAILABLE\n\nError: ${err?.message || 'unknown'}\n`
+      );
+    }
+  });
+
+  // POST /memory/lessons — POST variant for LLMs that prefer body params
+  app.post('/memory/lessons', async (req, reply) => {
+    const result = await requireMindOrUser(req, reply);
+    if (!result) return;
+
+    let mindId: string;
+    if (result.type === 'mind') {
+      mindId = req.mind!.id;
+    } else {
+      const body = req.body as any;
+      if (!body?.mind_id) {
+        return reply.code(400).send({
+          error: 'missing_mind_id',
+          message: 'JWT auth requires mind_id in body to scope.',
+        });
+      }
+      mindId = body.mind_id;
+      const { rows: ownRows } = await pool.query('SELECT id FROM minds WHERE id = $1 AND user_id = $2', [mindId, result.userId]);
+      if (!ownRows[0]) return reply.code(403).send({ error: 'forbidden', message: 'This mind does not belong to your account.' });
+    }
+
+    const body = (req.body as any) || {};
+    try {
+      const result = await generateLessonsLearned(mindId, {
+        maxMistakes: body.max_mistakes,
+        maxPreferences: body.max_preferences,
+        maxSkills: body.max_skills,
+        maxCharsPerMemory: body.max_chars_per_memory,
+        includeSkills: body.include_skills,
+      });
+
+      reply.header('X-Accel-Buffering', 'no');
+      reply.header('X-Lessons-Mistakes-Count', String(result.meta.mistakes_count));
+      reply.header('X-Lessons-Preferences-Count', String(result.meta.preferences_count));
+      reply.header('X-Lessons-Skills-Count', String(result.meta.skills_count));
+      reply.header('X-Lessons-Total-Chars', String(result.meta.total_chars));
+      reply.type('text/markdown; charset=utf-8').send(result.text);
+    } catch (err: any) {
+      req.log.error({ err: err.message, mindId }, 'POST /memory/lessons failed');
+      return reply.code(503).type('text/markdown').send(
+        `# LESSONS LEARNED — TEMPORARILY UNAVAILABLE\n\nError: ${err?.message || 'unknown'}\n`
       );
     }
   });
