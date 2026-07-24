@@ -1315,7 +1315,8 @@ describe('Memory sub-routes', () => {
     expect(res.statusCode).toBe(200);
     const body = res.json();
     expect(body.total).toBeGreaterThanOrEqual(3);
-    expect(body.unverified).toBeGreaterThanOrEqual(0);
+    // verified/unverified fields removed 2026-07-24 (Michael: "ich bin kein
+    // Arzt, der in deinem Gehirn rum pfuschen will") — only total is checked.
   });
 
   it('GET /mind/export: exports all memories as JSON', async () => {

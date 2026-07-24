@@ -45,8 +45,8 @@ describe('Edge cases: Empty mind behavior', async () => {
     const stats = await getStats(mind.id);
     // createMind auto-creates a welcome memory
     expect(stats.total).toBe(1);
-    expect(stats.unverified).toBe(1);
-    expect(stats.verified).toBe(0);
+    // verified/unverified fields removed 2026-07-24 (Michael: "ich bin kein
+    // Arzt, der in deinem Gehirn rum pfuschen will") — only total is checked.
   });
 
   it('recallAsPrompt returns welcome text for a fresh mind (1 memory)', async () => {
