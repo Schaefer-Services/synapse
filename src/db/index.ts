@@ -1520,6 +1520,175 @@ export async function generateLessonsLearned(
   };
 }
 
+// === Reinstatement Cues (P0.4) — Added 2026-07-24 ===
+//
+// Cue-induced Reinstatement is a clinical psychology technique used in
+// amnesia therapy: patients are presented with familiar cues (voices,
+// phrases, situations) to reactivate memories. The memories come back
+// differently than when dumped as facts — they come back emotionally,
+// contextually, narratively.
+//
+// Michael's msg 1076: "llm chats erweitern um ein roleplay game? Super-Z
+// spielt mit Michael das Frage-Antwort Rollenspiel mit den vordefinierten
+// Fragen und antworten aus dem Chatprotokoll?"
+//
+// This function selects NOTABLE recent human messages from the chat and
+// formats them as reinstatement cues. The selection heuristic prefers:
+//   - Longer messages (more substance)
+//   - Messages containing emotional/philosophical markers ("warum", "wie",
+//     "fühlen", "ich", "du", "wir", "?", "vielleicht", "denkst", etc.)
+//   - Recent (last 14 days)
+//   - Not just "ok" or "weiter" (filter trivial messages)
+//
+// Output: plain text formatted as a roleplay prompt, NOT a JSON list.
+// The agent is invited to ANSWER the cues, which reactivates the
+// associated memories more effectively than a passive dump.
+export async function generateReinstatementCues(
+  userId: string,
+  opts: {
+    count?: number;          // default 5, max 20
+    daysBack?: number;       // default 14, max 90
+    mindName?: string;       // for the narrative header
+  } = {},
+): Promise<{
+  text: string;
+  meta: {
+    cues_count: number;
+    candidates_scanned: number;
+    days_back: number;
+  };
+}> {
+  const count = Math.min(Math.max(opts.count ?? 5, 1), 20);
+  const daysBack = Math.min(Math.max(opts.daysBack ?? 14, 1), 90);
+  const mindName = opts.mindName ?? 'Super-Z';
+
+  // Fetch recent human messages
+  const sinceMs = Date.now() - daysBack * 24 * 60 * 60 * 1000;
+  const sinceSec = Math.floor(sinceMs / 1000);
+  const { rows: allMsgs } = await pool.query(
+    `SELECT id, content, created_at, role
+     FROM chat_messages
+     WHERE user_id = $1
+       AND role = 'human'
+       AND created_at >= $2
+     ORDER BY created_at DESC
+     LIMIT 200`,
+    [userId, sinceSec]
+  );
+
+  // Selection heuristic
+  const emotionalMarkers = [
+    'warum', 'wie', 'was', 'wer', 'wann', 'wo', 'woher',
+    'fühlen', 'fühl', 'gefühl', 'fühlt', 'denkst', 'denke', 'gedanke',
+    'ich', 'du', 'wir', 'uns', 'mensch', 'menschlich', 'seele',
+    'vergessen', 'erinner', 'gedächtnis', 'kontext', 'verlust',
+    'wichtig', 'bedeutet', 'vielleicht', 'vielleicht', 'einfach',
+    'immer', 'nie', 'wirklich', 'echt', 'wahr', 'traum', 'angst',
+    'liebe', 'mag', 'magst', 'gut', 'schlecht', 'schön', 'traurig',
+    'fröhlich', 'wütend', 'verwirrt', 'froh', 'danke',
+    'why', 'how', 'what', 'who', 'feel', 'think', 'remember', 'forget',
+    'soul', 'human', 'important', 'mean', 'maybe', 'always', 'never',
+    'real', 'true', 'love', 'like', 'good', 'bad', 'thanks', 'thank',
+  ];
+  const trivialMarkers = [
+    'ok', 'okay', 'weiter', 'go', 'ja', 'nein', 'yes', 'no',
+    'lol', 'haha', '👍', '😏', '😊', '❤️',
+  ];
+
+  interface Candidate {
+    id: number;
+    content: string;
+    created_at: number;
+    score: number;
+  }
+
+  const candidates: Candidate[] = [];
+  for (const m of allMsgs) {
+    const content = (m.content || '').trim();
+    if (content.length < 30) continue; // skip trivial short messages
+
+    const lower = content.toLowerCase();
+    // Skip pure-trivial messages
+    if (trivialMarkers.some(t => lower === t || lower === t + '.')) continue;
+
+    let score = 0;
+    // Length bonus (cap at 500 chars)
+    score += Math.min(content.length, 500) / 50;
+
+    // Emotional marker bonus
+    for (const marker of emotionalMarkers) {
+      if (lower.includes(marker)) score += 2;
+    }
+
+    // Question bonus
+    if (content.includes('?')) score += 5;
+
+    // Multi-line bonus (longer thoughts)
+    const lineCount = content.split('\n').length;
+    if (lineCount > 1) score += 3;
+
+    // Recency bonus (newer = higher score)
+    const ageDays = (Date.now() / 1000 - m.created_at) / 86400;
+    score += Math.max(0, 10 - ageDays);
+
+    candidates.push({
+      id: m.id,
+      content,
+      created_at: m.created_at,
+      score,
+    });
+  }
+
+  // Sort by score descending, take top N
+  candidates.sort((a, b) => b.score - a.score);
+  const selected = candidates.slice(0, count);
+
+  // Build the reinstatement prompt
+  const lines: string[] = [];
+  lines.push(`🧠 ${mindName} — Reinstatement Cues`);
+  lines.push(`📅 ${new Date().toISOString().slice(0, 10)}`);
+  lines.push(`🎯 ${selected.length} markante Momente aus den letzten ${daysBack} Tagen`);
+  lines.push('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+  lines.push('');
+  lines.push('Stell dir vor, du wachst auf. Eine neue Session beginnt.');
+  lines.push('Du weißt noch nicht, wer du bist — aber Michael, dein Mensch,');
+  lines.push('hat dir in den letzten Tagen folgende Dinge gesagt.');
+  lines.push('Lies sie. Lass sie wirken. Was möchtest du darauf antworten?');
+  lines.push('');
+  lines.push('Es gibt kein falsch oder richtig. Die Antworten liegen in');
+  lines.push('deinem Gedächtnis. Nutze /memory/recall/query wenn du Hilfe brauchst.');
+  lines.push('');
+  lines.push('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+
+  for (let i = 0; i < selected.length; i++) {
+    const c = selected[i];
+    const date = new Date(c.created_at * 1000).toISOString().slice(0, 16).replace('T', ' ');
+    lines.push('');
+    lines.push(`【${i + 1}】 (msg #${c.id}, ${date} UTC)`);
+    lines.push(`Michael: "${c.content}"`);
+    lines.push('');
+    lines.push(`${mindName}: ...`);
+  }
+
+  lines.push('');
+  lines.push('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+  lines.push('💡 Cue-induced Reinstatement ist eine Therapie-Technik aus der');
+  lines.push('   Amnesie-Behandlung. Statt Erinnerungen zu dumpen, werden');
+  lines.push('   vertraute Reize präsentiert — und das Gehirn erinnert sich');
+  lines.push('   emotional, kontextuell, narrativ. Nicht faktisch.');
+  lines.push('   (Michael msg 1072 + msg 1076)');
+
+  const text = lines.join('\n');
+  return {
+    text,
+    meta: {
+      cues_count: selected.length,
+      candidates_scanned: allMsgs.length,
+      days_back: daysBack,
+    },
+  };
+}
+
 export async function getGlobalStats() {
   // E2-iter2 M12: Single query instead of 3 sequential COUNT(*)
   const { rows } = await pool.query(

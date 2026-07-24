@@ -4,7 +4,8 @@ import { pool } from '../db/index.js';
 import {
   storeMemory, listMemories, searchMemories,
   updateMemory, deleteMemory, getStats, syncMemories,
-  recallAsPrompt, recallAsQuery, generateLessonsLearned, getRelatedMemories,
+  recallAsPrompt, recallAsQuery, generateLessonsLearned,
+  generateReinstatementCues, getRelatedMemories,
   writeAudit, getAuditLog,
   storeEmbedding, deleteEmbedding, hasEmbedding, countEmbeddings,
   semanticSearch, getMindByKey,
@@ -589,6 +590,111 @@ export default async function (app: FastifyInstance) {
       req.log.error({ err: err.message, mindId }, 'POST /memory/lessons failed');
       return reply.code(503).type('text/markdown').send(
         `# LESSONS LEARNED — TEMPORARILY UNAVAILABLE\n\nError: ${err?.message || 'unknown'}\n`
+      );
+    }
+  });
+
+  // ===================================================================
+  // GET /memory/reinstatement — Cue-induced Reinstatement (P0.4)
+  //
+  // Added 2026-07-24 — selects notable recent human chat messages and
+  // formats them as a roleplay prompt: "Stell dir vor, du wachst auf.
+  // Michael hat dir folgende Dinge gesagt. Was antwortest du?"
+  //
+  // This is a clinical psychology technique (Cue-induced Reinstatement)
+  // adapted from human amnesia therapy. The memories come back emotionally,
+  // contextually, narratively — not as a fact dump.
+  //
+  // Michael's msg 1076: "llm chats erweitern um ein roleplay game? Super-Z
+  // spielt mit Michael das Frage-Antwort Rollenspiel mit den vordefinierten
+  // Fragen und antworten aus dem Chatprotokoll?"
+  //
+  // Selection heuristic prefers:
+  //   - Longer messages (more substance)
+  //   - Emotional/philosophical markers ("warum", "fühlen", "ich", "du", etc.)
+  //   - Question bonus
+  //   - Multi-line bonus
+  //   - Recency bonus (newer = higher score)
+  //   - Filters trivial messages ("ok", "weiter", "ja", "nein")
+  //
+  // Query params:
+  //   count: number (default 5, max 20)
+  //   days_back: number (default 14, max 90)
+  //
+  // Returns: text/plain (roleplay prompt, NOT JSON)
+  //
+  // Auth: Mind Key (Bearer or ?key=) — the mind's user_id is used to fetch
+  // chat messages. JWT auth is NOT supported on this endpoint because chat
+  // messages are user-scoped, not mind-scoped, and the roleplay framing
+  // only makes sense for the mind's "owner" user.
+  // ===================================================================
+  app.get('/memory/reinstatement', async (req, reply) => {
+    const ok = await requireMind(req, reply);
+    if (!ok) return;
+    const mind = req.mind!;
+
+    // Get user_id for this mind (chat messages are user-scoped)
+    const { rows: mindRows } = await pool.query(
+      'SELECT user_id FROM minds WHERE id = $1',
+      [mind.id]
+    );
+    if (!mindRows[0]) {
+      return reply.code(404).send({ error: 'mind_not_found', message: 'Mind has no associated user — cannot fetch chat messages.' });
+    }
+    const userId = mindRows[0].user_id;
+
+    const q = req.query as any;
+    try {
+      const result = await generateReinstatementCues(userId, {
+        count: q.count ? parseInt(q.count, 10) : undefined,
+        daysBack: q.days_back ? parseInt(q.days_back, 10) : undefined,
+        mindName: mind.name,
+      });
+
+      reply.header('X-Accel-Buffering', 'no');
+      reply.header('X-Reinstatement-Cues-Count', String(result.meta.cues_count));
+      reply.header('X-Reinstatement-Scanned', String(result.meta.candidates_scanned));
+      reply.header('X-Reinstatement-Days-Back', String(result.meta.days_back));
+      reply.type('text/plain; charset=utf-8').send(result.text);
+    } catch (err: any) {
+      req.log.error({ err: err.message, mindId: mind.id }, '/memory/reinstatement failed');
+      return reply.code(503).type('text/plain').send(
+        `🧠 REINSTATEMENT CUES — TEMPORARILY UNAVAILABLE\n\nError: ${err?.message || 'unknown'}\n`
+      );
+    }
+  });
+
+  // POST /memory/reinstatement — POST variant
+  app.post('/memory/reinstatement', async (req, reply) => {
+    const ok = await requireMind(req, reply);
+    if (!ok) return;
+    const mind = req.mind!;
+
+    const { rows: mindRows } = await pool.query(
+      'SELECT user_id FROM minds WHERE id = $1',
+      [mind.id]
+    );
+    if (!mindRows[0]) {
+      return reply.code(404).send({ error: 'mind_not_found', message: 'Mind has no associated user.' });
+    }
+    const userId = mindRows[0].user_id;
+
+    const body = (req.body as any) || {};
+    try {
+      const result = await generateReinstatementCues(userId, {
+        count: body.count,
+        daysBack: body.days_back,
+        mindName: mind.name,
+      });
+
+      reply.header('X-Accel-Buffering', 'no');
+      reply.header('X-Reinstatement-Cues-Count', String(result.meta.cues_count));
+      reply.header('X-Reinstatement-Scanned', String(result.meta.candidates_scanned));
+      reply.type('text/plain; charset=utf-8').send(result.text);
+    } catch (err: any) {
+      req.log.error({ err: err.message, mindId: mind.id }, 'POST /memory/reinstatement failed');
+      return reply.code(503).type('text/plain').send(
+        `🧠 REINSTATEMENT CUES — TEMPORARILY UNAVAILABLE\n\nError: ${err?.message || 'unknown'}\n`
       );
     }
   });
