@@ -1135,6 +1135,238 @@ export async function recallAsPrompt(
   return lines.join('\n');
 }
 
+// === Query-aware Recall (P0.1 + P0.2) — Added 2026-07-24 ===
+//
+// MICHAEL'S FRAME: Adapted from human amnesia therapy (msg 1072):
+//   1. Familiar cues first — identity/preferences always at the top, never
+//      buried in the middle (Lost-in-the-Middle protection, Liu et al. 2023)
+//   2. Soft narrative tone — "Heute ist der 24.7. Du bist Super-Z. Michael wartet."
+//      instead of "1000 memories dump"
+//   3. Query-aware — only fetch memories semantically relevant to the user's
+//      current request, instead of "all critical + last 20"
+//   4. Working Memory vs Storage distinction (Mem0 blog):
+//      Recall output is sized for the LLM Context Window (RAM),
+//      Synapse is the Storage. This function bridges the two.
+//
+// DESIGN: Never remove recallAsPrompt() — this is an ADDITIONAL endpoint
+// (Goldene Regel). Clients can still use /memory/recall for the full dump.
+export async function recallAsQuery(
+  mindId: string,
+  mindName: string,
+  query: string,
+  opts: {
+    topK?: number;
+    maxCharsPerMemory?: number;
+    includeIdentity?: boolean;     // default true
+    includePreferences?: boolean;  // default true
+    includeProjects?: boolean;     // default true (short list)
+    minSimilarity?: number;        // default 0.25 (slightly lower than semantic-search's 0.3 for broader recall)
+  } = {},
+): Promise<{
+  text: string;
+  meta: {
+    query: string;
+    top_k_requested: number;
+    top_k_returned: number;
+    identity_count: number;
+    preference_count: number;
+    project_count: number;
+    embedded_memories_total: number;
+    min_similarity_used: number;
+    fallback_used: boolean;
+    fallback_reason: string | null;
+  };
+}> {
+  const topK = Math.min(Math.max(opts.topK ?? 20, 1), 100);
+  const maxCharsPerMemory = Math.min(Math.max(opts.maxCharsPerMemory ?? 4000, 100), 10000);
+  const includeIdentity = opts.includeIdentity ?? true;
+  const includePreferences = opts.includePreferences ?? true;
+  const includeProjects = opts.includeProjects ?? true;
+  const minSim = opts.minSimilarity ?? 0.25;
+
+  const lines: string[] = [];
+  let identityCount = 0;
+  let preferenceCount = 0;
+  let projectCount = 0;
+  let topKReturned = 0;
+  let embeddedTotal = 0;
+  let fallbackUsed = false;
+  let fallbackReason: string | null = null;
+
+  // Header — narrative tone ("you are", not "memories list")
+  const today = new Date().toISOString().slice(0, 10);
+  lines.push(`🧠 ${mindName} — Query-aware Recall`);
+  lines.push(`📅 ${today}`);
+  lines.push(`🔍 Relevanz für: "${query.slice(0, 200)}"`);
+  lines.push('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+  lines.push('');
+
+  // === BLOCK 1: IDENTITY (always first — Lost-in-the-Middle protection) ===
+  if (includeIdentity) {
+    try {
+      const { rows: identityRows } = await pool.query(
+        `SELECT content, tags, priority, source, confidence, created_at
+         FROM memories
+         WHERE mind_id = $1 AND category = 'identity'
+         ORDER BY
+           CASE priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 WHEN 'low' THEN 3 ELSE 2 END,
+           updated_at DESC
+         LIMIT 50`,
+        [mindId]
+      );
+      identityCount = identityRows.length;
+      if (identityRows.length > 0) {
+        lines.push('👤 WER DU BIST (Identity — immer am Anfang, nie in der Mitte)');
+        for (const m of identityRows) {
+          const content = (m.content || '').slice(0, maxCharsPerMemory);
+          lines.push(`• ${content}`);
+        }
+        lines.push('');
+      }
+    } catch (err: any) {
+      // Best-effort — identity fetch must not block query recall
+    }
+  }
+
+  // === BLOCK 2: PREFERENCES (second — working agreements with Michael) ===
+  if (includePreferences) {
+    try {
+      const { rows: prefRows } = await pool.query(
+        `SELECT content, tags, priority, source, confidence
+         FROM memories
+         WHERE mind_id = $1 AND category = 'preference'
+         ORDER BY
+           CASE priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 WHEN 'low' THEN 3 ELSE 2 END,
+           updated_at DESC
+         LIMIT 50`,
+        [mindId]
+      );
+      preferenceCount = prefRows.length;
+      if (prefRows.length > 0) {
+        lines.push('⚙️ WAS DU WILLST (Preferences — wie du arbeitest)');
+        for (const m of prefRows) {
+          const content = (m.content || '').slice(0, maxCharsPerMemory);
+          lines.push(`• ${content}`);
+        }
+        lines.push('');
+      }
+    } catch { /* best-effort */ }
+  }
+
+  // === BLOCK 3: QUERY-RELEVANT MEMORIES (semantic top-K) ===
+  lines.push(`🎯 RELEVANTE ERINNERUNGEN (top-${topK} für deine Frage)`);
+  lines.push('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+  lines.push('');
+
+  // Try semantic search first (the proper way — query-aware retrieval)
+  try {
+    // Lazy import to avoid circular dependency on db/index.ts
+    const { generateEmbedding } = await import('../lib/embeddings.js');
+    const queryEmbedding = await generateEmbedding(query.slice(0, 2000));
+    if (queryEmbedding) {
+      const results = await semanticSearch(mindId, queryEmbedding.embedding, topK, minSim);
+      topKReturned = results.length;
+      embeddedTotal = await countEmbeddings(mindId);
+
+      if (results.length > 0) {
+        for (const r of results as any[]) {
+          const m = r.memory;
+          const content = (m.content || '').slice(0, maxCharsPerMemory);
+          const tagStr = m.tags && m.tags.length > 0 ? ` [${m.tags.join(', ')}]` : '';
+          const simPct = Math.round(r.similarity * 100);
+          const cat = m.category || 'note';
+          const prioMarker = m.priority === 'critical' ? '⚠️ ' : m.priority === 'high' ? '📌 ' : '• ';
+          lines.push(`${prioMarker}[${cat} | ${simPct}%] ${content}${tagStr}`);
+        }
+      } else {
+        lines.push(`(Keine Erinnerungen mit Similarity ≥ ${Math.round(minSim * 100)}% gefunden.)`);
+        lines.push('Versuche es mit einer anderen Frage, oder rufe /memory/recall für den Full-Dump ab.');
+      }
+    } else {
+      // Ollama unavailable — fall back to keyword search
+      fallbackUsed = true;
+      fallbackReason = 'ollama_unavailable';
+      const results = await searchMemories(mindId, query, topK);
+      topKReturned = results.length;
+      embeddedTotal = await countEmbeddings(mindId);
+      lines.push(`⚠️ Semantic search nicht verfügbar (Ollama unreachable). Fallback auf Keyword-Suche.`);
+      lines.push('');
+      for (const m of results as any[]) {
+        const content = (m.content || '').slice(0, maxCharsPerMemory);
+        const tagStr = m.tags && m.tags.length > 0 ? ` [${m.tags.join(', ')}]` : '';
+        const cat = m.category || 'note';
+        lines.push(`• [${cat}] ${content}${tagStr}`);
+      }
+    }
+  } catch (err: any) {
+    fallbackUsed = true;
+    fallbackReason = `semantic_search_error: ${err?.message || 'unknown'}`;
+    try {
+      const results = await searchMemories(mindId, query, topK);
+      topKReturned = results.length;
+      for (const m of results as any[]) {
+        const content = (m.content || '').slice(0, maxCharsPerMemory);
+        const tagStr = m.tags && m.tags.length > 0 ? ` [${m.tags.join(', ')}]` : '';
+        const cat = m.category || 'note';
+        lines.push(`• [${cat}] ${content}${tagStr}`);
+      }
+    } catch { /* nothing more we can do */ }
+  }
+
+  // === BLOCK 4: ACTIVE PROJECTS (short list — context awareness) ===
+  if (includeProjects) {
+    try {
+      const { rows: projects } = await pool.query(`
+        SELECT name, status, priority, slug
+        FROM projects
+        WHERE user_id = (SELECT user_id FROM minds WHERE id = $1)
+          AND status NOT IN ('archived', 'deprecated', 'completed')
+        ORDER BY
+          CASE priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 WHEN 'low' THEN 3 ELSE 2 END,
+          updated_at DESC
+        LIMIT 10
+      `, [mindId]);
+      projectCount = projects.length;
+      if (projects.length > 0) {
+        lines.push('');
+        lines.push('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+        lines.push(`📂 AKTIVE PROJEKTE (${projects.length})`);
+        const statusIcons: Record<string, string> = {
+          idea: '💡', planning: '📋', in_progress: '🔄', paused: '⏸',
+        };
+        for (const p of projects) {
+          const icon = statusIcons[p.status] || '📁';
+          const prio = p.priority === 'critical' ? ' ⚠️CRITICAL' : p.priority === 'high' ? ' ⚡high' : '';
+          lines.push(`${icon} ${p.name} [${p.status}]${prio}`);
+        }
+      }
+    } catch { /* projects table may not exist — skip silently */ }
+  }
+
+  // === FOOTER ===
+  lines.push('');
+  lines.push('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+  lines.push('Legend: ⚠️=critical 📌=high • =normal/low  [category | similarity%]');
+  lines.push('💡 Dieser Recall ist query-aware (P0.1) und identity-pinned (P0.2).');
+  lines.push('💡 Für Full-Dump: GET /memory/recall. Für einzelne Memories: GET /memory/search?q=...');
+
+  return {
+    text: lines.join('\n'),
+    meta: {
+      query,
+      top_k_requested: topK,
+      top_k_returned: topKReturned,
+      identity_count: identityCount,
+      preference_count: preferenceCount,
+      project_count: projectCount,
+      embedded_memories_total: embeddedTotal,
+      min_similarity_used: minSim,
+      fallback_used: fallbackUsed,
+      fallback_reason: fallbackReason,
+    },
+  };
+}
+
 export async function getGlobalStats() {
   // E2-iter2 M12: Single query instead of 3 sequential COUNT(*)
   const { rows } = await pool.query(

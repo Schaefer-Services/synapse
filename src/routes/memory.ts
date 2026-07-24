@@ -4,7 +4,7 @@ import { pool } from '../db/index.js';
 import {
   storeMemory, listMemories, searchMemories,
   updateMemory, deleteMemory, getStats, syncMemories,
-  recallAsPrompt, getRelatedMemories,
+  recallAsPrompt, recallAsQuery, getRelatedMemories,
   writeAudit, getAuditLog,
   storeEmbedding, deleteEmbedding, hasEmbedding, countEmbeddings,
   semanticSearch, getMindByKey,
@@ -293,6 +293,183 @@ export default async function (app: FastifyInstance) {
         `The database connection was interrupted (likely under load or during a restart).\n` +
         `This is transient — please retry in 2-5 seconds.\n\n` +
         `Error: ${err?.message || 'unknown'}\n`
+      );
+    }
+  });
+
+  // ===================================================================
+  // POST /memory/recall/query — Query-aware Recall (P0.1 + P0.2)
+  //
+  // Added 2026-07-24 — implements Michael's "Bridge" between Synapse Storage
+  // and LLM Context Window RAM. Solves:
+  //   - Lost-in-the-Middle (Liu et al. 2023): identity/preferences always
+  //     at the top, never buried
+  //   - Working Memory vs Storage confusion (Mem0 blog): returns ~5KB not
+  //     1.13MB; sized for the LLM Context Window
+  //   - Query-aware retrieval: only fetches memories semantically relevant
+  //     to the user's current request, instead of "all critical + last 20"
+  //
+  // Adapted from human amnesia therapy (Michael's msg 1072):
+  //   1. Familiar cues first (identity block at the top)
+  //   2. Soft narrative tone ("WER DU BIST", not "1000 memories list")
+  //   3. Query-relevant retrieval (like cue-induced reinstatement)
+  //   4. Recent project context (lifelogging pattern)
+  //
+  // Body (JSON):
+  //   query: string (required, max 2000 chars) — the user's current request
+  //   top_k: number (optional, default 20, max 100) — how many memories to fetch
+  //   max_chars_per_memory: number (optional, default 4000, max 10000)
+  //   include_identity: boolean (optional, default true)
+  //   include_preferences: boolean (optional, default true)
+  //   include_projects: boolean (optional, default true)
+  //   min_similarity: number (optional, default 0.25, 0-1)
+  //
+  // Returns: text/plain (LLM-friendly recall text, NOT JSON)
+  //   Headers: X-Recall-Meta-Count, X-Recall-Meta-Top-K, X-Recall-Meta-Fallback
+  //
+  // Auth: Mind Key (Bearer or ?key=) OR JWT (with ?mind_id=)
+  //
+  // Goldene Regel: existing /memory/recall is NOT removed. This is additional.
+  // ===================================================================
+  app.post('/memory/recall/query', async (req, reply) => {
+    const result = await requireMindOrUser(req, reply);
+    if (!result) return;
+
+    let mindId: string;
+    let mindName: string;
+    if (result.type === 'mind') {
+      mindId = req.mind!.id;
+      mindName = req.mind!.name;
+    } else {
+      const body = req.body as any;
+      if (!body?.mind_id) {
+        return reply.code(400).send({
+          error: 'missing_mind_id',
+          message: 'JWT auth requires mind_id in body to scope.',
+        });
+      }
+      mindId = body.mind_id;
+      const { rows: mindRows } = await pool.query('SELECT id, name FROM minds WHERE id = $1 AND user_id = $2', [mindId, result.userId]);
+      if (!mindRows[0]) {
+        return reply.code(403).send({ error: 'forbidden', message: 'This mind does not belong to your account.' });
+      }
+      mindName = mindRows[0].name;
+    }
+
+    const body = (req.body as any) || {};
+    const query = (body.query || '').trim();
+    if (!query) {
+      return reply.code(400).send({
+        error: 'missing_query',
+        message: 'Body must include { "query": "your current question or topic" }. Optional: top_k, max_chars_per_memory, include_identity, include_preferences, include_projects, min_similarity.',
+      });
+    }
+    if (query.length > 2000) {
+      return reply.code(400).send({
+        error: 'query_too_long',
+        message: 'Query must be at most 2000 characters.',
+      });
+    }
+
+    try {
+      const result = await recallAsQuery(mindId, mindName, query, {
+        topK: body.top_k,
+        maxCharsPerMemory: body.max_chars_per_memory,
+        includeIdentity: body.include_identity,
+        includePreferences: body.include_preferences,
+        includeProjects: body.include_projects,
+        minSimilarity: body.min_similarity,
+      });
+
+      // Metadata as headers so clients (and observability) can inspect without
+      // parsing the text body. The body itself is plain text for LLM consumption.
+      reply.header('X-Accel-Buffering', 'no');
+      reply.header('X-Recall-Meta-Query', encodeURIComponent(query.slice(0, 200)));
+      reply.header('X-Recall-Meta-Top-K-Requested', String(result.meta.top_k_requested));
+      reply.header('X-Recall-Meta-Top-K-Returned', String(result.meta.top_k_returned));
+      reply.header('X-Recall-Meta-Identity-Count', String(result.meta.identity_count));
+      reply.header('X-Recall-Meta-Preference-Count', String(result.meta.preference_count));
+      reply.header('X-Recall-Meta-Project-Count', String(result.meta.project_count));
+      reply.header('X-Recall-Meta-Embedded-Total', String(result.meta.embedded_memories_total));
+      reply.header('X-Recall-Meta-Min-Similarity', String(result.meta.min_similarity_used));
+      reply.header('X-Recall-Meta-Fallback-Used', String(result.meta.fallback_used));
+      if (result.meta.fallback_reason) {
+        reply.header('X-Recall-Meta-Fallback-Reason', encodeURIComponent(result.meta.fallback_reason));
+      }
+      reply.type('text/plain; charset=utf-8').send(result.text);
+    } catch (err: any) {
+      req.log.error({ err: err.message, mindId, query: query.slice(0, 100) }, '/memory/recall/query failed');
+      return reply.code(503).type('text/plain').send(
+        `🧠 QUERY-AWARE RECALL TEMPORARILY UNAVAILABLE\n\n` +
+        `Error: ${err?.message || 'unknown'}\n\n` +
+        `Retry in 2-5 seconds, or use GET /memory/recall as fallback.\n`
+      );
+    }
+  });
+
+  // GET /memory/recall/query — GET variant for LLMs without POST capability.
+  // Query params: ?q=...&top_k=20&max_chars=4000&include_identity=true&...
+  app.get('/memory/recall/query', async (req, reply) => {
+    const result = await requireMindOrUser(req, reply);
+    if (!result) return;
+
+    let mindId: string;
+    let mindName: string;
+    if (result.type === 'mind') {
+      mindId = req.mind!.id;
+      mindName = req.mind!.name;
+    } else {
+      const q = req.query as any;
+      if (!q?.mind_id) {
+        return reply.code(400).send({
+          error: 'missing_mind_id',
+          message: 'JWT auth requires ?mind_id= to scope.',
+        });
+      }
+      mindId = q.mind_id;
+      const { rows: mindRows } = await pool.query('SELECT id, name FROM minds WHERE id = $1 AND user_id = $2', [mindId, result.userId]);
+      if (!mindRows[0]) {
+        return reply.code(403).send({ error: 'forbidden', message: 'This mind does not belong to your account.' });
+      }
+      mindName = mindRows[0].name;
+    }
+
+    const q = req.query as any;
+    const query = (q?.q || '').trim();
+    if (!query) {
+      return reply.code(400).type('text/plain').send(
+        'Error: Missing ?q= query parameter.\n\n' +
+        'Usage: GET /memory/recall/query?q=your+question&top_k=20\n\n' +
+        'Optional: &max_chars=4000 &include_identity=true &include_preferences=true &include_projects=true &min_similarity=0.25\n'
+      );
+    }
+    if (query.length > 2000) {
+      return reply.code(400).type('text/plain').send('Error: Query must be at most 2000 characters.\n');
+    }
+
+    try {
+      const result = await recallAsQuery(mindId, mindName, query, {
+        topK: q.top_k ? parseInt(q.top_k, 10) : undefined,
+        maxCharsPerMemory: q.max_chars ? parseInt(q.max_chars, 10) : undefined,
+        includeIdentity: q.include_identity === undefined ? undefined : q.include_identity === 'true',
+        includePreferences: q.include_preferences === undefined ? undefined : q.include_preferences === 'true',
+        includeProjects: q.include_projects === undefined ? undefined : q.include_projects === 'true',
+        minSimilarity: q.min_similarity ? parseFloat(q.min_similarity) : undefined,
+      });
+
+      reply.header('X-Accel-Buffering', 'no');
+      reply.header('X-Recall-Meta-Top-K-Requested', String(result.meta.top_k_requested));
+      reply.header('X-Recall-Meta-Top-K-Returned', String(result.meta.top_k_returned));
+      reply.header('X-Recall-Meta-Identity-Count', String(result.meta.identity_count));
+      reply.header('X-Recall-Meta-Preference-Count', String(result.meta.preference_count));
+      reply.header('X-Recall-Meta-Fallback-Used', String(result.meta.fallback_used));
+      reply.type('text/plain; charset=utf-8').send(result.text);
+    } catch (err: any) {
+      req.log.error({ err: err.message, mindId, query: query.slice(0, 100) }, 'GET /memory/recall/query failed');
+      return reply.code(503).type('text/plain').send(
+        `🧠 QUERY-AWARE RECALL TEMPORARILY UNAVAILABLE\n\n` +
+        `Error: ${err?.message || 'unknown'}\n\n` +
+        `Retry in 2-5 seconds, or use GET /memory/recall as fallback.\n`
       );
     }
   });

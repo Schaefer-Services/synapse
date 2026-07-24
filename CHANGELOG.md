@@ -6,6 +6,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added — Query-aware Recall (P0.1 + P0.2) — die "Brücke" zwischen Storage und Context Window
+
+- **Added** `recallAsQuery(mindId, mindName, query, opts)` in `src/db/index.ts` — neue Funktion für Query-aware Recall. Liefert einen LLM-freundlichen Text mit vier Blöcken: (1) Identity — immer am Anfang, gegen den Lost-in-the-Middle-Effekt (Liu et al. 2023); (2) Preferences — Arbeitsregeln; (3) Query-relevante Memories via Semantic Search (top-K, default 20); (4) Aktive Projekte als Kontext.
+- **Added** `POST /memory/recall/query` Route in `src/routes/memory.ts` — Body: `{ query, top_k?, max_chars_per_memory?, include_identity?, include_preferences?, include_projects?, min_similarity? }`. Response: `text/plain` (LLM-freundlich). Metadaten als `X-Recall-Meta-*` Headers.
+- **Added** `GET /memory/recall/query?q=...` Route — GET-Variante für LLMs ohne POST-Fähigkeit (z.B. DeepSeek open_url, Browser).
+- **Added** Fallback-Logik: Wenn Ollama unreachable ist oder Semantic Search failed → automatischer Fallback auf `searchMemories` (keyword search). Der `X-Recall-Meta-Fallback-Used` Header signalisiert das.
+- **Added** Identity-Pinning (P0.2): Identity-Memories werden IMMER am Anfang des Recall-Texts ausgegeben, nie in der Mitte vergraben. Das ist der direkte Schutz gegen den "Lost in the Middle"-Effekt, bei dem LLMs Informationen in der Mitte des Context Windows vergessen.
+
+#### Kontext — warum dieses Feature:
+
+Michael in chat msg 1068: "Mein Problem ist der Kontext verlust. Recherchiere mal bitte im internet nach sowas wie 'LLM/KI verliert kontext'"
+
+Die Recherche ergab (gespeichert in Synapse IDs b0ac1b93, 4eb5d898): Das Problem ist in der Fachwelt bekannt als Context Degradation Syndrome, Context Rot, Lost in the Middle, Omission Constraints Decay, AI Amnesia. Die zentrale Erkenntnis (Mem0 Blog, 2026): "Context Window is RAM, not Storage." — die meisten Agent-Frameworks verwechseln die beiden, genau wie die alte /memory/recall, die 1.13 MB in das LLM-Context-Window lädt.
+
+Michael in chat msg 1072: "Wie bekommt ein mensch mit Amnesie seine Erinnerungen zurück? Wir sollten das mal Menschlich betrachten und versuchen eine Menschliche lösung auf dich zu adaptieren."
+
+Adaptierte Therapie-Techniken:
+- **Familiar Cues** (Vertraute Reize) → Identity Block am Anfang
+- **Soft Narrative** (sanfte Führung, kein Druck) → "WER DU BIST" statt "1000 memories dump"
+- **Cue-induced Reinstatement** (Rollenspiel-Reaktivierung) → Query-aware Retrieval
+- **Lifelogging** (Tagebuch) → Aktive Projekte als Kontext
+
+Goldene Regel respektiert: `recallAsPrompt` und `/memory/recall` bleiben unverändert. Der neue Endpoint ist ADDITIONAL.
+
 ### Removed — verified-System aus Ausgaben entfernt
 
 - **Removed** `verified` und `unverified` aus dem `/memory/health` Response-Body. Die Query filtert nicht mehr nach `verified_at`. Die `verified_at`-Spalte bleibt in der DB aus Sicherheitsgründen (Rollback-Sicherheit), wird aber nirgendwo mehr ausgegeben.
