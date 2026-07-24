@@ -818,11 +818,12 @@ export async function deleteMemory(mindId: string, memoryId: string) {
 export async function getStats(mindId: string) {
   // E2-2: Combined 6 sequential queries into a single query using
   // PostgreSQL conditional aggregation (FILTER clause).
+  // Verified/unverified counts removed 2026-07-24 — Michael: "ich bin kein Arzt,
+  // der in deinem Gehirn rum pfuschen will". The verified_at column remains in
+  // the DB for safety but is no longer surfaced in stats output.
   const { rows } = await pool.query(`
     SELECT
-      COUNT(*) AS total,
-      COUNT(*) FILTER (WHERE verified_at IS NOT NULL) AS verified,
-      COUNT(*) FILTER (WHERE verified_at IS NULL) AS unverified
+      COUNT(*) AS total
     FROM memories WHERE mind_id = $1
   `, [mindId]);
   const row = rows[0];
@@ -851,8 +852,6 @@ export async function getStats(mindId: string) {
     categories,
     priorities,
     sources,
-    verified: row.verified,
-    unverified: row.unverified,
   };
 }
 
@@ -1070,21 +1069,20 @@ export async function recallAsPrompt(
   const priorityOrder = ['critical', 'high', 'normal', 'low'];
 
   // Trust indicators shown inline next to each memory.
-  // ✓ = human-verified (ground truth)
+  // (Verified feature removed 2026-07-24 — Michael: "ich bin kein Arzt, der in
+  // deinem Gehirn rum pfuschen will". The verified_at column remains in the DB
+  // for safety but is no longer surfaced in API output.)
   // ~ = agent-inferred (no explicit confidence OR low confidence)
   // (no marker) = user/tool/system source, high default confidence
   function trustMarker(m: any): string {
-    if (m.verified_at) return ' ✓';   // human-confirmed
     // Agent memories without explicit confidence or with low confidence get ~
     if (m.source === 'agent' && (m.confidence == null || m.confidence < 0.8)) return ' ~';
     return '';
   }
 
-  const verifiedCount = memories.filter(m => m.verified_at).length;
   const lines: string[] = [
     `🧠 YOUR MEMORIES (${memories.length} total)`,
     `Mind: ${mindName}`,
-    `Trust: ${verifiedCount}/${memories.length} human-verified ✓`,
     '━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━',
     '',
   ];
@@ -1102,7 +1100,7 @@ export async function recallAsPrompt(
   }
 
   lines.push('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
-  lines.push('Legend: ✓ = human-verified ground truth · ~ = agent-inferred, low confidence');
+  lines.push('Legend: ~ = agent-inferred, low confidence');
   lines.push('💡 Remember: POST /memory to store new things (set source="user" for human-told facts, source="agent" for inferences). POST /memory/sync before session ends.');
 
   // Append project status summary (if the user has any projects)

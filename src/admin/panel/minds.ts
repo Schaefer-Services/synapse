@@ -308,7 +308,7 @@ export default async function adminMindsRoutes(app: FastifyInstance) {
           <tr><th>Description</th><td>${escapeHtml(mind.description || '—')}</td></tr>
           <tr><th>Created</th><td>${formatDate(mind.created_at)}</td></tr>
           <tr><th>Last Access</th><td>${mind.last_access ? formatDate(mind.last_access) : 'never'}</td></tr>
-          <tr><th>Memories</th><td><strong>${memCount}</strong>${stats ? ` · ${stats.verified || 0} verified ✓ · ${stats.unverified || 0} pending` : ''}</td></tr>
+          <tr><th>Memories</th><td><strong>${memCount}</strong>${stats ? ` · ${stats.total || 0} total` : ''}</td></tr>
         </table>
 </div>
       </div>

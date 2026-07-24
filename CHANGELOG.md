@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Removed — verified-System aus Ausgaben entfernt
+
+- **Removed** `verified` und `unverified` aus dem `/memory/health` Response-Body. Die Query filtert nicht mehr nach `verified_at`. Die `verified_at`-Spalte bleibt in der DB aus Sicherheitsgründen (Rollback-Sicherheit), wird aber nirgendwo mehr ausgegeben.
+- **Removed** `verified` und `unverified` aus dem `/memory/stats` Response-Body (Rückgabewert von `getStats()` in `src/db/index.ts`).
+- **Removed** `Trust: X/Y human-verified ✓` Zeile aus dem Recall-Output (`generateRecallText()` in `src/db/index.ts`). Die Legende am Ende lautet jetzt nur noch `Legend: ~ = agent-inferred, low confidence` (das `✓ = human-verified` wurde entfernt).
+- **Removed** `✓` Marker aus der `trustMarker()`-Funktion — Memories werden nicht mehr als "verified" markiert, da das Feature weg ist.
+- **Removed** `verified ✓ · X pending` aus dem Admin-Panel `/admin/panel/minds/:id` (zeigt jetzt nur noch `X total`).
+
+Michael in chat msg 996: "Die verified Funktion in Synapse sollte eigentlich komplett entfernt worden sein. Ich will dein Wissen nicht verifizieren und das soll auch sonst niemand. es ist ja dein Wissen. Dein Gehirn. Nicht meins und ich bin auch kein Arzt, der in deinem Gehirn rum pfuschen will."
+
+Die verify/unverify-Endpoints waren bereits am 2026-07-01 entfernt worden. Dieser Commit entfernt die letzten sichtbaren Überreste aus API-Responses, Recall-Output und Admin-UI. Die `verified_at` und `verified_by` DB-Spalten bleiben aus Rollback-Sicherheitsgründen bestehen, sind aber immer NULL und werden in keiner Ausgabe mehr referenziert.
+
 ### Added — chat/reply gibt ungelesene Nachrichten zurück
 
 - **Added** `peekUnreadMessages(userId, role, sinceId)` in `src/db/index.ts` — neue DB-Funktion, die ungelesene Chat-Nachrichten liefert **ohne sie als gelesen zu markieren**. Im Gegensatz zu `pollChatMessages` (das `read_at` setzt) ist diese Funktion rein lesend.

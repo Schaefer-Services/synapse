@@ -820,12 +820,13 @@ export default async function (app: FastifyInstance) {
     const now = Math.floor(Date.now() / 1000);
 
     // E2-10: Combined 8 sequential queries into 2 using conditional aggregation.
+    // Verified/unverified counts removed 2026-07-24 — Michael: "ich bin kein
+    // Arzt, der in deinem Gehirn rum pfuschen will". The verified_at column
+    // remains in the DB but is no longer surfaced in health output.
     // Query 1: All scalar aggregates
     const { rows: aggRows } = await pool.query(`
       SELECT
         COUNT(*) AS total,
-        COUNT(*) FILTER (WHERE verified_at IS NOT NULL) AS verified,
-        COUNT(*) FILTER (WHERE verified_at IS NULL) AS unverified,
         AVG(confidence) AS avg_confidence,
         MIN(created_at) AS oldest,
         COUNT(*) FILTER (WHERE expires_at IS NOT NULL AND expires_at < $2) AS expired,
@@ -853,11 +854,10 @@ export default async function (app: FastifyInstance) {
     //   1. Confidence average (50 pts max) — how trustworthy the memories are
     //   2. Freshness (50 pts max) — newer memories score higher
     // (Verification rate + contradiction penalty removed 2026-07-01 with
-    //  the verify feature.)
+    //  the verify feature. Verified/unverified counts removed from output
+    //  2026-07-24.)
     let score = 0;
     const total = parseInt(agg.total, 10);
-    const verified = parseInt(agg.verified, 10);
-    const unverified = parseInt(agg.unverified, 10);
     const avgConfidence = agg.avg_confidence ? parseFloat(agg.avg_confidence) : 0;
     const oldestAgeDays = agg.oldest ? Math.floor((now - agg.oldest) / 86400) : 0;
 
@@ -885,8 +885,6 @@ export default async function (app: FastifyInstance) {
       score: healthScore,
       rating,
       total,
-      verified,
-      unverified,
       average_confidence: Math.round(avgConfidence * 100) / 100,
       expired: parseInt(agg.expired, 10),
       expiring_soon: parseInt(agg.expiring_soon, 10),
