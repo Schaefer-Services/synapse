@@ -33,6 +33,7 @@ export type WebhookEvent =
   | 'memory.deleted'
   | 'memory.verified'
   | 'memory.unverified'
+  | 'memory.agent_chat'
   | 'task.created'
   | 'task.updated'
   | 'task.completed'
@@ -41,7 +42,7 @@ export type WebhookEvent =
 
 const ALL_EVENTS: WebhookEvent[] = [
   'memory.created', 'memory.updated', 'memory.deleted',
-  'memory.verified', 'memory.unverified',
+  'memory.verified', 'memory.unverified', 'memory.agent_chat',
   'task.created', 'task.updated', 'task.completed',
   'chat.message_received', 'chat.message_sent',
 ];

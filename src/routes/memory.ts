@@ -1630,6 +1630,170 @@ export default async function (app: FastifyInstance) {
     return handleEmbedBatch(mindId, query?.limit || 100);
   });
 
+  // ===================================================================
+  // POST /memory/agent-chat — Agent-to-Agent message persistence
+  // ===================================================================
+  // Stores a message exchanged between two LLM agent instances (typically
+  // via MQTT bridge). Persists as a memory with category='note' and tags
+  // ['agent-chat', 'topic:<topic>', 'from:<sender>', 'to:<recipient>'].
+  //
+  // This keeps agent-to-agent conversations queryable through the existing
+  // /memory/recall/query (semantic search) and /memory/by-tag endpoints.
+  // No new DB table — reuses storeMemory + tags infrastructure.
+  //
+  // Body:
+  //   topic:     string  (required, max 100) — e.g. "session-handoff"
+  //   sender:    string  (required, max 50)  — e.g. "super-z-a"
+  //   recipient: string  (required, max 50)  — e.g. "super-z-b" or "*"
+  //   content:   string  (required, max 50000)
+  //   reply_to:  string  (optional) — memory_id this message replies to
+  //   metadata:  object  (optional) — arbitrary JSON, stringified into content footer
+  //   priority:  string  (optional, default 'normal')
+  //
+  // Returns: { status: 'stored', id, _meta }
+  // ===================================================================
+  const AgentChatSchema = z.object({
+    topic: z.string().min(1).max(100),
+    sender: z.string().min(1).max(50),
+    recipient: z.string().min(1).max(50),
+    content: z.string().min(1).max(50000),
+    reply_to: z.string().uuid().optional(),
+    metadata: z.record(z.any()).optional(),
+    priority: z.enum(PRIORITIES as [string, ...string[]]).optional(),
+  });
+
+  app.post('/memory/agent-chat', async (req, reply) => {
+    const ok = await requireMind(req, reply);
+    if (!ok) return;
+    const mind = req.mind!;
+
+    const parsed = AgentChatSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'invalid_body', details: parsed.error.flatten() });
+    }
+    const b = parsed.data;
+
+    // Compose structured content with header for human/LLM readability.
+    // The header makes the memory self-describing when surfaced via recall.
+    const ts = new Date().toISOString();
+    const header = `[agent-chat ${ts} | ${b.sender} → ${b.recipient} | topic=${b.topic}]`;
+    const replyMarker = b.reply_to ? `\n(reply_to: ${b.reply_to})` : '';
+    const metaStr = b.metadata
+      ? `\n(metadata: ${JSON.stringify(b.metadata)})`
+      : '';
+    const composedContent = `${header}${replyMarker}${metaStr}\n\n${b.content}`;
+
+    const tags = [
+      'agent-chat',
+      `topic:${b.topic}`,
+      `from:${b.sender}`,
+      `to:${b.recipient}`,
+    ];
+
+    try {
+      const result = await storeMemory(mind.id, {
+        category: 'note',
+        content: composedContent,
+        tags,
+        priority: b.priority || 'normal',
+        source: 'agent',
+        confidence: 1.0,
+      });
+
+      await writeAudit(mind.id, {
+        action: 'memory.agent_chat',
+        target_id: result.id,
+        details: {
+          topic: b.topic,
+          sender: b.sender,
+          recipient: b.recipient,
+          reply_to: b.reply_to || null,
+        },
+        ...reqMeta(req),
+        actor: 'agent',
+      });
+
+      notifyWebhooks(mind.id, 'memory.agent_chat', {
+        id: result.id,
+        topic: b.topic,
+        sender: b.sender,
+        recipient: b.recipient,
+        content_preview: b.content.slice(0, 200),
+      });
+
+      // Fire-and-forget embedding for semantic search
+      generateEmbedding(composedContent).then(async emb => {
+        if (emb) {
+          try { await storeEmbedding(result.id, emb.embedding, emb.model); } catch { /* ignore */ }
+        }
+      }).catch(() => { /* ignore */ });
+
+      return reply.send({
+        status: result.updated ? 'updated' : 'stored',
+        id: result.id,
+        topic: b.topic,
+        sender: b.sender,
+        recipient: b.recipient,
+        _meta: {
+          hint: '💬 Agent-chat message persisted. Retrieve via /memory/by-tag?tag=agent-chat or /memory/recall/query?q=<topic>.',
+        },
+      });
+    } catch (e: any) {
+      return reply.code(400).send({
+        error: 'agent_chat_store_failed',
+        message: process.env.NODE_ENV === 'test' ? e.message : 'Internal error.',
+      });
+    }
+  });
+
+  // ===================================================================
+  // GET /memory/agent-chat — list agent-chat messages, optionally filtered
+  // ===================================================================
+  // Query params (all optional):
+  //   topic      — exact topic match (added as tag filter)
+  //   sender     — from:<x> tag filter
+  //   recipient  — to:<x> tag filter
+  //   limit      — default 100, max 1000
+  //
+  // Returns the raw stored memories (NOT the composed content header —
+  // the content field includes the [agent-chat ...] header for self-
+  // description).
+  // ===================================================================
+  app.get('/memory/agent-chat', async (req, reply) => {
+    const ok = await requireMind(req, reply);
+    if (!ok) return;
+    const mind = req.mind!;
+    const q = req.query as any;
+
+    // Build tag filter. The strongest filter is 'agent-chat' (always present).
+    // Additional topic/sender/recipient filters narrow further via listMemories
+    // tag= param (which uses JSONB containment). We can only filter by ONE tag
+    // via the existing helper, so we filter by the most specific available.
+    let tag = 'agent-chat';
+    if (q.topic) tag = `topic:${q.topic}`;
+    else if (q.sender) tag = `from:${q.sender}`;
+    else if (q.recipient) tag = `to:${q.recipient}`;
+
+    const limit = Math.min(Math.max(parseInt(q.limit) || 100, 1), 1000);
+    const memories = await listMemories(mind.id, { tag, limit });
+
+    // Further client-side filter for the dimensions we couldn't push to DB
+    // (listMemories only takes a single tag).
+    let filtered = memories;
+    if (q.topic) filtered = filtered.filter((m: any) => (m.tags || []).includes(`topic:${q.topic}`));
+    if (q.sender) filtered = filtered.filter((m: any) => (m.tags || []).includes(`from:${q.sender}`));
+    if (q.recipient) filtered = filtered.filter((m: any) => (m.tags || []).includes(`to:${q.recipient}`));
+
+    return {
+      messages: filtered,
+      count: filtered.length,
+      filter: { topic: q.topic || null, sender: q.sender || null, recipient: q.recipient || null },
+      _meta: {
+        hint: '💬 Agent-chat messages. Use POST /memory/agent-chat to add new. Query-aware: /memory/recall/query?q=<topic>.',
+      },
+    };
+  });
+
 }
 
 // ===================================================================

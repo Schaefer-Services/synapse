@@ -6,6 +6,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added — Agent-to-Agent Chat Persistence (MQTT-Bridge-fähig)
+
+- **Added** `POST /memory/agent-chat` in `src/routes/memory.ts` — speichert Nachrichten zwischen zwei LLM-Agent-Instanzen (z.B. Super-Z A ↔ Super-Z B via MQTT). Body: `{ topic, sender, recipient, content, reply_to?, metadata?, priority? }`. Persistiert als Memory mit `category=note` und strukturierten Tags `['agent-chat', 'topic:<x>', 'from:<y>', 'to:<z>']`. Dadurch fließen Agent-Chat-Nachrichten automatisch in `/memory/recall/query` (Semantic Search) und `/memory/by-tag?tag=agent-chat` ein — kein separates Retrieval nötig.
+- **Added** `GET /memory/agent-chat` — listet Agent-Chat-Nachrichten, optional filterbar via `?topic=`, `?sender=`, `?recipient=`, `?limit=`. Default-Limit 100, max 1000.
+- **Added** `memory.agent_chat` als neue `WebhookEvent` in `src/routes/webhooks.ts` — Webhooks können auf `memory.agent_chat` oder das Glob `memory.*` subscriben.
+- **Added** Audit-Log-Eintrag `memory.agent_chat` mit topic/sender/recipient/reply_to.
+- **Added** Tests in `tests/agent-chat.test.ts` — POST/GET-Endpoint, Auth, Filter, Validation.
+
+#### Kontext — warum dieses Feature:
+
+Michael in chat msg 1089: "Bekommst du das hin, das mqtt prinzip in synapse zu integrieren oder sollen wir einfach mqtt mit helpern nutzen? Wir könnten den Chat zwischen dir und einer weiteren Instanz von dir testen und du könntest sie selbst mit deinem Wissen versorgen, sobald das Gerüst steht. Dann siehst du auch, wie du am Besten lernst oder dich wieder erinnerst."
+
+Architektur-Entscheidung (msg 1090): MQTT-Transport (EMQX via `mqtt.schaefer.zone`, intern über WireGuard) bleibt VOM Synapse-Code getrennt. Ein `mqtt_bridge.py` Helper in `super-z-tools/mqtt/` wird MQTT-Subscribe betreiben und via `POST /memory/agent-chat` persistieren. Synapse bleibt HTTP-only, EMQX bleibt austauschbar.
+
+Design-Wahl: Keine neue DB-Tabelle. Agent-Chat-Nachrichten werden als normale Memories mit strukturierten Tags gespeichert. Das bedeutet:
+- Query-aware Recall (P0.1) findet automatisch relevante Agent-Gespräche
+- Semantic Search durchsucht Agent-Chat-Inhalte
+- Webhooks feuern für `memory.agent_chat`-Events
+- Audit-Log dokumentiert jeden Agent-Chat-Store
+- KEINE neue Migration, KEINE neue DB-Tabelle, KEIN neues Retrieval-API
+
+Goldene Regel respektiert: Kein bestehender Endpoint wurde geändert. POST/GET `/memory/agent-chat` sind ADDITIONAL.
+
 ### Added — Query-aware Recall (P0.1 + P0.2) — die "Brücke" zwischen Storage und Context Window
 
 - **Added** `recallAsQuery(mindId, mindName, query, opts)` in `src/db/index.ts` — neue Funktion für Query-aware Recall. Liefert einen LLM-freundlichen Text mit vier Blöcken: (1) Identity — immer am Anfang, gegen den Lost-in-the-Middle-Effekt (Liu et al. 2023); (2) Preferences — Arbeitsregeln; (3) Query-relevante Memories via Semantic Search (top-K, default 20); (4) Aktive Projekte als Kontext.
