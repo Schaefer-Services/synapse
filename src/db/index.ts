@@ -1724,18 +1724,28 @@ export async function sendChatMessage(userId: string, content: string, role: str
 export async function pollChatMessages(userId: string, role: string, sinceId: number = 0) {
   // Get unread messages for the given role (e.g. agent polls for 'human' messages)
   // E2-iter2 M9: LIMIT 500 to prevent unbounded response on agent reconnect
+  //
+  // BUGFIX: Timeout-safe polling. Previously, if the HTTP connection timed out
+  // AFTER the DB UPDATE (SET read_at) but BEFORE the response reached the client,
+  // messages were marked as read on the server but never delivered to the agent.
+  // The next poll with sinceId=0 would find no unread messages -> messages lost.
+  //
+  // Fix: Also include recently-read messages (last 10 min) as fallback.
+  // This ensures messages marked as read by a timed-out poll are still delivered.
+  const RECENT_READ_WINDOW = 600; // 10 minutes in seconds
+  const cutoffEpoch = Math.floor(Date.now() / 1000) - RECENT_READ_WINDOW;
   const { rows: messages } = await pool.query(
-    `SELECT * FROM chat_messages WHERE user_id = $1 AND role = $2 AND id > $3 AND read_at IS NULL ORDER BY created_at ASC LIMIT 500`,
-    [userId, role, sinceId]
+    `SELECT * FROM chat_messages WHERE user_id = $1 AND role = $2 AND id > $3 AND (read_at IS NULL OR read_at > $4) ORDER BY created_at ASC LIMIT 500`,
+    [userId, role, sinceId, cutoffEpoch]
   );
 
-  // Mark as read
+  // Mark as read (idempotent — already-read messages are skipped by WHERE guard)
   if (messages.length > 0) {
     const ids = messages.map(m => m.id);
     // Build numbered placeholders for the IN clause: $2, $3, $4, ...
     const placeholders = ids.map((_, i) => `$${i + 2}`).join(',');
     await pool.query(
-      `UPDATE chat_messages SET read_at = $1 WHERE id IN (${placeholders})`,
+      `UPDATE chat_messages SET read_at = $1 WHERE id IN (${placeholders}) AND read_at IS NULL`,
       [Math.floor(Date.now() / 1000), ...ids]
     );
   }
