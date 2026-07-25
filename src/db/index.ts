@@ -155,7 +155,7 @@ try {
   // re-running the full-table search_vector rebuild on every boot.
   // Previously this UPDATE touched every row with a search_vector on startup,
   // which blocked boot for seconds on large databases.
-  const _schemaVersion = 5; // bump when migration logic changes
+  const _schemaVersion = 6; // bump when migration logic changes
   let _currentVersion = 0;
   try {
     const _svResult = await pool.query(
@@ -219,6 +219,13 @@ try {
           WHERE user_id = (SELECT id FROM users WHERE email = 'michael@schaefer.zone')
         `);
       } catch { /* table may not exist yet on fresh install — schema.sql creates it */ }
+    }
+    // v6 (2026-07-25): Add sender_name column to chat_messages.
+    // Allows agents to identify themselves by name in the chat UI.
+    if (_currentVersion < 6) {
+      try {
+        await pool.query('ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS sender_name TEXT');
+      } catch { /* column may already exist */ }
     }
     await pool.query(
       "INSERT INTO _meta (key, value) VALUES ('schema_version', $1) ON CONFLICT (key) DO UPDATE SET value = $1",
@@ -1699,17 +1706,17 @@ export async function getGlobalStats() {
 }
 
 // === Chat operations ===
-export async function sendChatMessage(userId: string, content: string, role: string = 'human', replyToId?: number) {
+export async function sendChatMessage(userId: string, content: string, role: string = 'human', replyToId?: number, senderName?: string) {
   const now = Math.floor(Date.now() / 1000);
   // F5-Iter2: stripNullBytes on chat content (same pattern as memories —
   // PostgreSQL TEXT columns reject \0 with a cryptic UTF8 error)
   const sanitizedContent = stripNullBytes(content) || '';
   try {
     const { rows } = await pool.query(
-      'INSERT INTO chat_messages (user_id, role, content, created_at, reply_to_id) VALUES ($1, $2, $3, $4, $5) RETURNING id',
-      [userId, role, sanitizedContent, now, replyToId || null]
+      'INSERT INTO chat_messages (user_id, role, content, created_at, reply_to_id, sender_name) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id',
+      [userId, role, sanitizedContent, now, replyToId || null, senderName || null]
     );
-    return { id: rows[0].id, role, content: sanitizedContent, created_at: now, reply_to_id: replyToId || null };
+    return { id: rows[0].id, role, content: sanitizedContent, created_at: now, reply_to_id: replyToId || null, sender_name: senderName || null };
   } catch (err: any) {
     // F5-Iter2: if reply_to_id FK constraint fails, return a clear error
     // instead of a raw 500. The user should see "invalid reply target"
@@ -1776,7 +1783,7 @@ export async function peekUnreadMessages(userId: string, role: string, sinceId: 
 
 export async function getChatHistory(userId: string, limit: number = 100, sinceId: number = 0) {
   const { rows: messages } = await pool.query(
-    `SELECT m.*, q.content as quoted_content, q.role as quoted_role
+    `SELECT m.*, q.content as quoted_content, q.role as quoted_role, q.sender_name as quoted_sender_name
      FROM chat_messages m
      LEFT JOIN chat_messages q ON m.reply_to_id = q.id
      WHERE m.user_id = $1 AND m.id > $2

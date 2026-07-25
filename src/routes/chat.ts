@@ -45,6 +45,7 @@ const SendSchema = z.object({
 const ReplySchema = z.object({
   content: z.string().min(1).max(10000),
   reply_to_id: z.number().int().positive().optional(),
+  sender_name: z.string().max(100).optional(),
 });
 
 function escapeHtml(s: string): string {
@@ -172,9 +173,10 @@ export default async function (app: FastifyInstance) {
       return reply.code(400).send({ error: 'invalid_body' });
     }
 
+    const senderName = parsed.data.sender_name || mind.name || null;
     let msg;
     try {
-      msg = await sendChatMessage(mind.user_id, parsed.data.content, 'agent', parsed.data.reply_to_id);
+      msg = await sendChatMessage(mind.user_id, parsed.data.content, 'agent', parsed.data.reply_to_id, senderName);
     } catch (err: any) {
       if (err?.message === 'FK_VIOLATION_REPLY_TO') {
         return reply.code(400).send({ error: 'invalid_reply_target', message: 'The reply_to_id does not reference an existing message.' });
@@ -213,21 +215,23 @@ export default async function (app: FastifyInstance) {
     if (!query?.content) {
       return reply.code(400).send({
         error: 'missing_content',
-        message: 'Use ?content=your+reply+text (required). Optional: &reply_to=msg_id',
+        message: 'Use ?content=your+reply+text (required). Optional: &sender_name=Name&reply_to=msg_id',
       });
     }
 
     const parsed = ReplySchema.safeParse({
       content: query.content,
       reply_to_id: query.reply_to ? parseInt(query.reply_to, 10) : undefined,
+      sender_name: query.sender_name || undefined,
     });
     if (!parsed.success) {
       return reply.code(400).send({ error: 'invalid_params' });
     }
 
+    const senderName = parsed.data.sender_name || mind.name || null;
     let msg;
     try {
-      msg = await sendChatMessage(mind.user_id, parsed.data.content, 'agent', parsed.data.reply_to_id);
+      msg = await sendChatMessage(mind.user_id, parsed.data.content, 'agent', parsed.data.reply_to_id, senderName);
     } catch (err: any) {
       if (err?.message === 'FK_VIOLATION_REPLY_TO') {
         return reply.code(400).send({ error: 'invalid_reply_target', message: 'The reply_to_id does not reference an existing message.' });
@@ -317,17 +321,19 @@ export default async function (app: FastifyInstance) {
       ).join('') + '</div>';
     };
 
+    const agentLabel = t(lang, 'chat.ai_text');
     const messagesHtml = history.map((m: any) => {
       const isHuman = m.role === 'human';
       const time = new Date(m.created_at * 1000).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
       const quotedHtml = m.reply_to_id && m.quoted_content
-        ? `<div class="quoted-msg"><b>${m.quoted_role === 'human' ? t(lang, 'chat.you_text') : t(lang, 'chat.ai_text')}:</b> ${escapeHtml(m.quoted_content.slice(0, 100))}</div>`
+        ? `<div class="quoted-msg"><b>${m.quoted_role === 'human' ? t(lang, 'chat.you_text') : (m.quoted_sender_name || agentLabel)}:</b> ${escapeHtml(m.quoted_content.slice(0, 100))}</div>`
         : '';
       const safeContent = escapeHtml(m.content.slice(0, 80)).replace(/'/g, '&#39;');
+      const displayName = isHuman ? t(lang, 'chat.you_text') : (escapeHtml(m.sender_name) || agentLabel);
       return `<div class="msg ${isHuman ? 'human' : 'agent'}" data-id="${m.id}" data-content="${safeContent}" data-role="${escapeHtml(m.role)}">
         ${quotedHtml}
         <div class="bubble">${escapeHtml(m.content)}${filesHtml(m.id)}</div>
-        <div class="meta">${isHuman ? t(lang, 'chat.you_text') : t(lang, 'chat.ai_text')} · ${time} <button class="quote-btn" aria-label="Quote this message" onclick="quoteMessage(this)">↩</button></div>
+        <div class="meta">${displayName} · ${time} <button class="quote-btn" aria-label="Quote this message" onclick="quoteMessage(this)">↩</button></div>
       </div>`;
     }).join('');
 
@@ -677,7 +683,7 @@ export default async function (app: FastifyInstance) {
           msgEl.dataset.role = msg.role;
           const time = new Date(msg.created_at * 1000).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
           const quotedHtml = msg.reply_to_id && msg.quoted_content
-            ? '<div class="quoted-msg"><b>' + (msg.quoted_role === 'human' ? _YOU_TEXT : _AI_TEXT) + ':</b> ' + escapeHtml(msg.quoted_content.slice(0, 100)) + '</div>'
+            ? '<div class="quoted-msg"><b>' + (msg.quoted_role === 'human' ? _YOU_TEXT : (msg.quoted_sender_name || _AI_TEXT)) + ':</b> ' + escapeHtml(msg.quoted_content.slice(0, 100)) + '</div>'
             : '';
           var filesHtml2 = '';
           if (msg.files && msg.files.length > 0) {
@@ -694,13 +700,14 @@ export default async function (app: FastifyInstance) {
               return '<a class="file-chip" href="/chat/file/' + f.id + '" target="_blank" rel="noopener"><span class="file-ico">' + ico + '</span><span class="file-name">' + escapeHtml(f.filename) + '</span><span class="file-size">' + size + '</span></a>';
             }).join('') + '</div>';
           }
-          msgEl.innerHTML = quotedHtml + '<div class="bubble">' + escapeHtml(msg.content) + filesHtml2 + '</div><div class="meta">' + (isHuman ? _YOU_TEXT : _AI_TEXT) + ' · ' + time + ' <button class="quote-btn" aria-label="Quote this message" onclick="quoteMessage(this)">↩</button></div>';
+          var senderDisplay = isHuman ? _YOU_TEXT : (msg.sender_name ? escapeHtml(msg.sender_name) : _AI_TEXT);
+          msgEl.innerHTML = quotedHtml + '<div class="bubble">' + escapeHtml(msg.content) + filesHtml2 + '</div><div class="meta">' + senderDisplay + ' · ' + time + ' <button class="quote-btn" aria-label="Quote this message" onclick="quoteMessage(this)">↩</button></div>';
           messagesEl.appendChild(msgEl);
           lastId = Math.max(lastId, msg.id);
 
           // Browser notification only for agent
           if (!isHuman && Notification.permission === 'granted') {
-            new Notification('🧠 Synapse Chat', { body: msg.content.slice(0, 100) });
+            new Notification('🧠 ' + (msg.sender_name || 'Synapse Chat'), { body: msg.content.slice(0, 100) });
           }
           // Hide waiting indicator when an agent reply arrives
           if (!isHuman) hideWaiting();

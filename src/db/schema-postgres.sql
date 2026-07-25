@@ -118,7 +118,8 @@ CREATE TABLE IF NOT EXISTS chat_messages (
   content       TEXT    NOT NULL,
   created_at    BIGINT  NOT NULL,
   read_at       BIGINT,
-  reply_to_id   BIGINT  REFERENCES chat_messages(id) ON DELETE SET NULL
+  reply_to_id   BIGINT  REFERENCES chat_messages(id) ON DELETE SET NULL,
+  sender_name   TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_chat_user        ON chat_messages(user_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_chat_unread      ON chat_messages(user_id, read_at) WHERE read_at IS NULL;
