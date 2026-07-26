@@ -295,6 +295,29 @@ try {
         // Drop v7 group_chat tables (they are now redundant)
         try { await pool.query('DROP TABLE IF EXISTS group_chat_read_status'); } catch {}
         try { await pool.query('DROP TABLE IF EXISTS group_chat_messages'); } catch {}
+        // Backfill: set sender_mind_id/sender_mind_name for existing messages
+        // Agent messages: assign to the first mind under the same user_id
+        // Human messages: leave sender_mind_id NULL (humans don't have a mind)
+        try {
+          // Backfill agent messages with the oldest mind for each user
+          await pool.query(`
+            UPDATE chat_messages c
+            SET sender_mind_id = m.id,
+                sender_mind_name = m.name
+            FROM minds m
+            WHERE c.role = 'agent'
+              AND c.user_id = m.user_id
+              AND c.sender_mind_id IS NULL
+              AND m.id = (
+                SELECT m2.id FROM minds m2
+                WHERE m2.user_id = c.user_id
+                ORDER BY m2.created_at ASC LIMIT 1
+              )
+          `);
+          console.log('[migration] v8 backfill: updated existing agent messages with sender_mind_id/sender_mind_name');
+        } catch (e2: any) {
+          console.error('[migration] v8 backfill error:', e2?.message || e2);
+        }
       } catch (e: any) {
         console.error('[migration] v8 chat group refactor error:', e?.message || e);
       }
