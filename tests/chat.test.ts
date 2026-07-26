@@ -50,7 +50,8 @@ describe('Chat messages', async () => {
     await sendChatMessage(user.id, 'third', 'human');
 
     // Second poll: gets only the third (others marked as read)
-    const second = await pollChatMessages(user.id, 'human');
+    // Pass sinceId from the first poll to avoid the RECENT_READ_WINDOW reconnect fallback
+    const second = await pollChatMessages(user.id, 'human', first[first.length-1].id);
     expect(second.length).toBe(1);
     expect(second[0].content).toBe('third');
   });
