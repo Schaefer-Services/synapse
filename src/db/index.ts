@@ -1862,7 +1862,7 @@ export async function pollChatMessages(userId: string, role: string, sinceId: nu
       for (const msg of messages) {
         await pool.query(
           'INSERT INTO chat_read_status (message_id, mind_id, read_at) VALUES ($1, $2, $3) ON CONFLICT (message_id, mind_id) DO UPDATE SET read_at = $3',
-          [m[m[m[m[msg.id, mindId, now]
+          [msg.id, mindId, now]
         );
       }
     }
