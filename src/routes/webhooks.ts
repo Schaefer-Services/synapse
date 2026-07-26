@@ -38,6 +38,9 @@ export type WebhookEvent =
   | 'task.updated'
   | 'task.completed'
   | 'chat.message_received'
+  | 'chat.message_sent'
+  | 'group_chat.message_sent'
+  | 'group_chat.message_received'
   | 'chat.message_sent';
 
 const ALL_EVENTS: WebhookEvent[] = [
@@ -45,6 +48,7 @@ const ALL_EVENTS: WebhookEvent[] = [
   'memory.verified', 'memory.unverified', 'memory.agent_chat',
   'task.created', 'task.updated', 'task.completed',
   'chat.message_received', 'chat.message_sent',
+  'group_chat.message_sent', 'group_chat.message_received',
 ];
 
 // === Pattern matching ===
