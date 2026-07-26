@@ -1078,7 +1078,7 @@ const HELP_JSON = {
     write: 'also store, update, delete memories + use chat',
     admin: 'also manage shares, webhooks, scripts'
   },
-  memory_categories: ['identity', 'preference', 'fact', 'project', 'skill', 'mistake', 'context', 'note', 'credentials'],
+  memory_categories: ['identity', 'preference', 'fact', 'project', 'skill', 'mistake', 'context', 'note', 'credentials', 'task_state'],
   priority_levels: ['critical', 'high', 'normal', 'low'],
   typical_workflow: [
     '1. GET /memory/recall - Get all memories (every session start)',

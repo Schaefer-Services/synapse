@@ -22,7 +22,7 @@ const CompactSchema = z.object({
   older_than: z.number().int().positive().default(30 * 86400).optional(),
   category: z.enum([
     'identity', 'preference', 'fact', 'project',
-    'skill', 'mistake', 'context', 'note', 'credentials',
+    'skill', 'mistake', 'context', 'note', 'credentials', 'task_state',
   ]).optional(),
   dry_run: z.boolean().default(false),
   max_clusters: z.number().int().min(1).max(50).default(10),

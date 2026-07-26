@@ -687,7 +687,7 @@ export async function getMindByKey(mindKey: string) {
 }
 
 // === Memory operations ===
-const VALID_CATEGORIES = ['identity', 'preference', 'fact', 'project', 'skill', 'mistake', 'context', 'note', 'credentials'];
+const VALID_CATEGORIES = ['identity', 'preference', 'fact', 'project', 'skill', 'mistake', 'context', 'note', 'credentials', 'task_state'];
 const VALID_PRIORITIES = ['critical', 'high', 'normal', 'low'];
 const VALID_SOURCES = ['user', 'agent', 'tool', 'system'];
 
