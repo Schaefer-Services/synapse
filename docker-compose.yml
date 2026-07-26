@@ -13,7 +13,16 @@ services:
       - JWT_SECRET=${JWT_SECRET}
       - LOG_LEVEL=info
       # PostgreSQL connection (replaces the old DB_PATH)
+      # FIX 2026-08-01: Pass individual PG* vars so the apps pg Pool
+      # can connect without relying on DATABASE_URL parsing as fallback.
+      # DATABASE_URL is still kept for the entrypoints pg-probe script
+      # and the migrate-to-postgres.js tool.
       - DATABASE_URL=${DATABASE_URL:-postgresql://synapse:CHANGE_ME@postgres:5432/synapse}
+      - PGHOST=postgres
+      - PGPORT=5432
+      - PGUSER=synapse
+      - PGDATABASE=synapse
+      - PGPASSWORD=${POSTGRES_PASSWORD:-CHANGE_ME}
       - POSTGRES_WAIT_TIMEOUT=90
       # SMTP for password reset emails (optional, but recommended)
       - SMTP_HOST=${SMTP_HOST:-}
