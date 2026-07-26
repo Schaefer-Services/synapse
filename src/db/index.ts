@@ -1862,7 +1862,7 @@ export async function pollChatMessages(userId: string, role: string, sinceId: nu
       for (const msg of messages) {
         await pool.query(
           'INSERT INTO chat_read_status (message_id, mind_id, read_at) VALUES ($1, $2, $3) ON CONFLICT (message_id, mind_id) DO UPDATE SET read_at = $3',
-          [m[msg.id, mindId, now]
+          [m[mmsg.id, mindId, now]
         );
       }
     }
@@ -1870,11 +1870,14 @@ export async function pollChatMessages(userId: string, role: string, sinceId: nu
   }
 
   // === Legacy 1:1 mode ===
+  // BUGFIX: Only use RECENT_READ_WINDOW fallback on reconnect (sinceId=0).
+  // Normal polls (sinceId>0) should only return truly unread messages.
+  const isReconnect = sinceId === 0;
   const RECENT_READ_WINDOW = 600; // 10 minutes in seconds
   const cutoffEpoch = Math.floor(Date.now() / 1000) - RECENT_READ_WINDOW;
   const { rows: messages } = await pool.query(
-    `SELECT * FROM chat_messages WHERE user_id = $1 AND role = $2 AND id > $3 AND (read_at IS NULL OR read_at > $4) ORDER BY created_at ASC LIMIT 500`,
-    [userId, role, sinceId, cutoffEpoch]
+    `SELECT * FROM chat_messages WHERE user_id = $1 AND role = $2 AND id > $3 AND (read_at IS NULL${isReconnect ? ' OR read_at > $4' : ''}) ORDER BY created_at ASC LIMIT 500`,
+    isReconnect ? [userId, role, sinceId, cutoffEpoch] : [userId, role, sinceId]
   );
 
   // Mark as read (idempotent — already-read messages are skipped by WHERE guard)
