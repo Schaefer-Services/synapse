@@ -589,7 +589,8 @@ describe('Constants', () => {
     expect(CATEGORIES).toContain('fact');
     expect(CATEGORIES).toContain('note');
     expect(CATEGORIES).toContain('credentials');
-    expect(CATEGORIES.length).toBe(9);
+    expect(CATEGORIES).toContain('task_state');
+    expect(CATEGORIES.length).toBe(10);
   });
 
   it('exports valid priorities', () => {
