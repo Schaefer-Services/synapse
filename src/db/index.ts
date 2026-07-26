@@ -155,7 +155,7 @@ try {
   // re-running the full-table search_vector rebuild on every boot.
   // Previously this UPDATE touched every row with a search_vector on startup,
   // which blocked boot for seconds on large databases.
-  const _schemaVersion = 7; // bump when migration logic changes
+  const _schemaVersion = 8; // bump when migration logic changes
   let _currentVersion = 0;
   try {
     const _svResult = await pool.query(
@@ -269,6 +269,34 @@ try {
         `);
       } catch (e: any) {
         console.error('[migration] v7 group_chat table creation error:', e?.message || e);
+      }
+    }
+    // v8 (2026-08-01): Refactor group chat INTO existing chat_messages table.
+    // Add sender_mind_id + sender_mind_name columns to chat_messages,
+    // create chat_read_status for per-mind read tracking, add index.
+    // Also clean up v7's group_chat tables (now redundant).
+    if (_currentVersion < 8) {
+      try {
+        await pool.query('ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS sender_mind_id TEXT REFERENCES minds(id) ON DELETE SET NULL');
+        await pool.query('ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS sender_mind_name TEXT');
+        await pool.query('CREATE INDEX IF NOT EXISTS idx_chat_sender_mind ON chat_messages(sender_mind_id, created_at)');
+        // Create chat_read_status table
+        await pool.query(`
+          CREATE TABLE IF NOT EXISTS chat_read_status (
+            id            BIGINT  GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+            message_id    BIGINT  NOT NULL REFERENCES chat_messages(id) ON DELETE CASCADE,
+            mind_id       TEXT    NOT NULL REFERENCES minds(id) ON DELETE CASCADE,
+            read_at       BIGINT  NOT NULL,
+            UNIQUE(message_id, mind_id)
+          )
+        `);
+        await pool.query('CREATE INDEX IF NOT EXISTS idx_chat_read_msg ON chat_read_status(message_id)');
+        await pool.query('CREATE INDEX IF NOT EXISTS idx_chat_read_mind ON chat_read_status(mind_id)');
+        // Drop v7 group_chat tables (they are now redundant)
+        try { await pool.query('DROP TABLE IF EXISTS group_chat_read_status'); } catch {}
+        try { await pool.query('DROP TABLE IF EXISTS group_chat_messages'); } catch {}
+      } catch (e: any) {
+        console.error('[migration] v8 chat group refactor error:', e?.message || e);
       }
     }
     await pool.query(
@@ -1750,17 +1778,17 @@ export async function getGlobalStats() {
 }
 
 // === Chat operations ===
-export async function sendChatMessage(userId: string, content: string, role: string = 'human', replyToId?: number, senderName?: string) {
+export async function sendChatMessage(userId: string, content: string, role: string = 'human', replyToId?: number, senderName?: string, senderMindId?: string, senderMindName?: string) {
   const now = Math.floor(Date.now() / 1000);
   // F5-Iter2: stripNullBytes on chat content (same pattern as memories —
   // PostgreSQL TEXT columns reject \0 with a cryptic UTF8 error)
   const sanitizedContent = stripNullBytes(content) || '';
   try {
     const { rows } = await pool.query(
-      'INSERT INTO chat_messages (user_id, role, content, created_at, reply_to_id, sender_name) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id',
-      [userId, role, sanitizedContent, now, replyToId || null, senderName || null]
+      'INSERT INTO chat_messages (user_id, role, content, created_at, reply_to_id, sender_name, sender_mind_id, sender_mind_name) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id',
+      [userId, role, sanitizedContent, now, replyToId || null, senderName || null, senderMindId || null, senderMindName || null]
     );
-    return { id: rows[0].id, role, content: sanitizedContent, created_at: now, reply_to_id: replyToId || null, sender_name: senderName || null };
+    return { id: rows[0].id, role, content: sanitizedContent, created_at: now, reply_to_id: replyToId || null, sender_name: senderName || null, sender_mind_id: senderMindId || null, sender_mind_name: senderMindName || null };
   } catch (err: any) {
     // F5-Iter2: if reply_to_id FK constraint fails, return a clear error
     // instead of a raw 500. The user should see "invalid reply target"
@@ -1772,8 +1800,12 @@ export async function sendChatMessage(userId: string, content: string, role: str
   }
 }
 
-export async function pollChatMessages(userId: string, role: string, sinceId: number = 0) {
+export async function pollChatMessages(userId: string, role: string, sinceId: number = 0, mindId?: string) {
   // Get unread messages for the given role (e.g. agent polls for 'human' messages)
+  // When mindId is provided (group chat mode): return ALL messages regardless of role,
+  // exclude messages already read by this specific mind (via chat_read_status),
+  // and mark them as read for this mind.
+  // When mindId is NOT provided (legacy 1:1 mode): use the old role-based read_at logic.
   // E2-iter2 M9: LIMIT 500 to prevent unbounded response on agent reconnect
   //
   // BUGFIX: Timeout-safe polling. Previously, if the HTTP connection timed out
@@ -1783,6 +1815,38 @@ export async function pollChatMessages(userId: string, role: string, sinceId: nu
   //
   // Fix: Also include recently-read messages (last 10 min) as fallback.
   // This ensures messages marked as read by a timed-out poll are still delivered.
+
+  if (mindId) {
+    // === Group chat mode ===
+    // Get ALL messages for this user that this mind hasn't read yet
+    // (or that were recently read — within a 10-minute window to avoid losing
+    // messages that were just marked read)
+    const RECENT_READ_WINDOW = 600; // 10 minutes
+    const cutoffEpoch = Math.floor(Date.now() / 1000) - RECENT_READ_WINDOW;
+    const { rows: messages } = await pool.query(
+      `SELECT m.* FROM chat_messages m
+       WHERE m.user_id = $1 AND m.id > $2
+       AND NOT EXISTS (
+         SELECT 1 FROM chat_read_status r WHERE r.message_id = m.id AND r.mind_id = $3 AND r.read_at < $4
+       )
+       ORDER BY m.created_at ASC LIMIT 500`,
+      [userId, sinceId, mindId, cutoffEpoch]
+    );
+
+    // Mark as read for this mind
+    if (messages.length > 0) {
+      const now = Math.floor(Date.now() / 1000);
+      for (const msg of messages) {
+        await pool.query(
+          'INSERT INTO chat_read_status (message_id, mind_id, read_at) VALUES ($1, $2, $3) ON CONFLICT (message_id, mind_id) DO UPDATE SET read_at = $3',
+          [msg.id, mindId, now]
+        );
+      }
+    }
+    return messages;
+  }
+
+  // === Legacy 1:1 mode ===
   const RECENT_READ_WINDOW = 600; // 10 minutes in seconds
   const cutoffEpoch = Math.floor(Date.now() / 1000) - RECENT_READ_WINDOW;
   const { rows: messages } = await pool.query(
@@ -1827,7 +1891,8 @@ export async function peekUnreadMessages(userId: string, role: string, sinceId: 
 
 export async function getChatHistory(userId: string, limit: number = 100, sinceId: number = 0) {
   const { rows: messages } = await pool.query(
-    `SELECT m.*, q.content as quoted_content, q.role as quoted_role, q.sender_name as quoted_sender_name
+    `SELECT m.*, q.content as quoted_content, q.role as quoted_role, q.sender_name as quoted_sender_name,
+     q.sender_mind_id as quoted_sender_mind_id, q.sender_mind_name as quoted_sender_mind_name
      FROM chat_messages m
      LEFT JOIN chat_messages q ON m.reply_to_id = q.id
      WHERE m.user_id = $1 AND m.id > $2
@@ -1847,7 +1912,20 @@ export async function searchChatMessages(userId: string, query: string, limit: n
   return messages.reverse();
 }
 
-export async function getUnreadCount(userId: string, role: string) {
+export async function getUnreadCount(userId: string, role: string, mindId?: string) {
+  if (mindId) {
+    // Group chat mode: count messages NOT from this mind that haven't been read by this mind
+    const { rows } = await pool.query(
+      `SELECT COUNT(*) as count FROM chat_messages m
+       WHERE m.user_id = $1 AND (m.sender_mind_id IS NULL OR m.sender_mind_id != $2)
+       AND NOT EXISTS (
+         SELECT 1 FROM chat_read_status r WHERE r.message_id = m.id AND r.mind_id = $2
+       )`,
+      [userId, mindId]
+    );
+    return parseInt(rows[0].count, 10);
+  }
+  // Legacy 1:1 mode: count by role
   const { rows } = await pool.query(
     'SELECT COUNT(*) as count FROM chat_messages WHERE user_id = $1 AND role = $2 AND read_at IS NULL',
     [userId, role]
@@ -3300,96 +3378,6 @@ export async function getProjectStats(userId: string): Promise<any> {
   stats.topProjects = topProjects;
 
   return stats;
-}
-
-// === Group Chat ===
-
-export async function sendGroupChatMessage(userId: string, senderMindId: string, senderMindName: string, content: string, replyToId?: number) {
-  const now = Math.floor(Date.now() / 1000);
-  const sanitizedContent = stripNullBytes(content) || '';
-  const { rows } = await pool.query(
-    'INSERT INTO group_chat_messages (user_id, sender_mind_id, sender_mind_name, content, created_at, reply_to_id) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, sender_mind_id, sender_mind_name, content, created_at, reply_to_id',
-    [userId, senderMindId, senderMindName, sanitizedContent, now, replyToId || null]
-  );
-  return rows[0];
-}
-
-export async function sendHumanGroupChatMessage(userId: string, content: string, replyToId?: number) {
-  // Human messages use a special "human" sender_mind_id.
-  // Find any mind for this user to use as sender_mind_id (required by FK),
-  // but mark sender_mind_name as "Human" for display.
-  const { rows: minds } = await pool.query(
-    'SELECT id, name FROM minds WHERE user_id = $1 ORDER BY created_at ASC LIMIT 1',
-    [userId]
-  );
-  if (minds.length === 0) {
-    throw new Error('NO_MINDS_FOR_USER');
-  }
-  const proxyMindId = minds[0].id; // Use first mind as FK proxy
-  const senderMindName = 'Human';
-  return await sendGroupChatMessage(userId, proxyMindId, senderMindName, content, replyToId);
-}
-
-export async function pollGroupChatMessages(userId: string, mindId: string, sinceId: number = 0) {
-  // Get all group messages for this user that this mind hasn't already seen
-  // (or that were recently read — within a 10-minute window to avoid losing
-  // messages that were just marked read)
-  const RECENT_READ_WINDOW = 600; // 10 minutes
-  const cutoffEpoch = Math.floor(Date.now() / 1000) - RECENT_READ_WINDOW;
-  const { rows: messages } = await pool.query(
-    `SELECT m.* FROM group_chat_messages m
-     WHERE m.user_id = $1 AND m.id > $2
-     AND NOT EXISTS (
-       SELECT 1 FROM group_chat_read_status r WHERE r.message_id = m.id AND r.mind_id = $3 AND r.read_at < $4
-     )
-     ORDER BY m.created_at ASC LIMIT 500`,
-    [userId, sinceId, mindId, cutoffEpoch]
-  );
-
-  // Mark as read for this mind
-  if (messages.length > 0) {
-    const now = Math.floor(Date.now() / 1000);
-    for (const msg of messages) {
-      await pool.query(
-        'INSERT INTO group_chat_read_status (message_id, mind_id, read_at) VALUES ($1, $2, $3) ON CONFLICT (message_id, mind_id) DO UPDATE SET read_at = $3',
-        [msg.id, mindId, now]
-      );
-    }
-  }
-  return messages;
-}
-
-export async function getGroupChatHistory(userId: string, limit: number = 100, sinceId: number = 0) {
-  const { rows: messages } = await pool.query(
-    `SELECT m.*, q.content as quoted_content, q.sender_mind_name as quoted_sender_name
-     FROM group_chat_messages m
-     LEFT JOIN group_chat_messages q ON m.reply_to_id = q.id
-     WHERE m.user_id = $1 AND m.id > $2
-     ORDER BY m.created_at DESC LIMIT $3`,
-    [userId, sinceId, limit]
-  );
-  return messages.reverse();
-}
-
-export async function getGroupChatUnreadCount(userId: string, mindId: string) {
-  const { rows } = await pool.query(
-    `SELECT COUNT(*) as count FROM group_chat_messages m
-     WHERE m.user_id = $1 AND m.sender_mind_id != $2
-     AND NOT EXISTS (
-       SELECT 1 FROM group_chat_read_status r WHERE r.message_id = m.id AND r.mind_id = $2
-     )`,
-    [userId, mindId]
-  );
-  return parseInt(rows[0].count, 10);
-}
-
-export async function searchGroupChatMessages(userId: string, query: string, limit: number = 50) {
-  const safeQuery = query.replace(/%/g, '\\%').replace(/_/g, '\\_');
-  const { rows: messages } = await pool.query(
-    `SELECT * FROM group_chat_messages WHERE user_id = $1 AND content LIKE $2 ESCAPE '\\' ORDER BY created_at DESC LIMIT $3`,
-    [userId, `%${safeQuery}%`, limit]
-  );
-  return messages.reverse();
 }
 
 // Export the pool so route files (which previously imported `db`) can be

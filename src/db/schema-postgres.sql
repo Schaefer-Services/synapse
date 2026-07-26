@@ -119,11 +119,14 @@ CREATE TABLE IF NOT EXISTS chat_messages (
   created_at    BIGINT  NOT NULL,
   read_at       BIGINT,
   reply_to_id   BIGINT  REFERENCES chat_messages(id) ON DELETE SET NULL,
-  sender_name   TEXT
+  sender_name   TEXT,
+  sender_mind_id   TEXT    REFERENCES minds(id) ON DELETE SET NULL,  -- which mind sent this (null for human)
+  sender_mind_name TEXT    -- display name of sender mind (e.g. "Atlas", "Elara", null for human)
 );
 CREATE INDEX IF NOT EXISTS idx_chat_user        ON chat_messages(user_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_chat_unread      ON chat_messages(user_id, read_at) WHERE read_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_chat_reply_to    ON chat_messages(reply_to_id);
+CREATE INDEX IF NOT EXISTS idx_chat_sender_mind ON chat_messages(sender_mind_id, created_at);
 
 -- ===== Chat file attachments ========================================
 CREATE TABLE IF NOT EXISTS chat_files (
@@ -382,32 +385,18 @@ CREATE TRIGGER trg_sync_storage_on_delete
   FOR EACH ROW
   EXECUTE FUNCTION sync_user_storage_on_attachment_delete();
 
--- ===== Group Chat messages ============================================
--- Broadcast-style group chat: every agent (per Mind ID) in the same user
--- receives every message. Human messages are also visible to all minds.
-CREATE TABLE IF NOT EXISTS group_chat_messages (
+-- ===== Chat read status (per-mind tracking for group chat) ===========
+-- Track which minds have read which chat messages.
+-- This enables group chat behavior: each mind sees only messages it hasn't read yet.
+CREATE TABLE IF NOT EXISTS chat_read_status (
   id            BIGINT  GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  user_id       TEXT    NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  sender_mind_id TEXT   NOT NULL REFERENCES minds(id) ON DELETE CASCADE,
-  sender_mind_name TEXT NOT NULL,  -- name from minds table, stored for quick display
-  content       TEXT    NOT NULL,
-  created_at    BIGINT  NOT NULL,
-  read_at       BIGINT,            -- null = unread (per mind, see group_chat_read_status)
-  reply_to_id   BIGINT  REFERENCES group_chat_messages(id) ON DELETE SET NULL
-);
-CREATE INDEX IF NOT EXISTS idx_group_chat_user ON group_chat_messages(user_id, created_at);
-CREATE INDEX IF NOT EXISTS idx_group_chat_sender ON group_chat_messages(sender_mind_id, created_at);
-
--- Track which minds have read which messages
-CREATE TABLE IF NOT EXISTS group_chat_read_status (
-  id            BIGINT  GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  message_id    BIGINT  NOT NULL REFERENCES group_chat_messages(id) ON DELETE CASCADE,
+  message_id    BIGINT  NOT NULL REFERENCES chat_messages(id) ON DELETE CASCADE,
   mind_id       TEXT    NOT NULL REFERENCES minds(id) ON DELETE CASCADE,
   read_at       BIGINT  NOT NULL,
   UNIQUE(message_id, mind_id)
 );
-CREATE INDEX IF NOT EXISTS idx_group_read_msg ON group_chat_read_status(message_id);
-CREATE INDEX IF NOT EXISTS idx_group_read_mind ON group_chat_read_status(mind_id, read_at);
+CREATE INDEX IF NOT EXISTS idx_chat_read_msg ON chat_read_status(message_id);
+CREATE INDEX IF NOT EXISTS idx_chat_read_mind ON chat_read_status(mind_id);
 
 -- ===== Memory Links (memory-to-memory relationships) =================
 -- Bidirectional links between memories (e.g. "related to", "contradicts", "supersedes").

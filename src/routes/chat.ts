@@ -1,14 +1,18 @@
 /**
  * Chat API routes.
  *
+ * The existing chat is now a GROUP chat — all agents (minds) under the same
+ * user_id share the same chat. Messages include sender_mind_name so agents
+ * and humans can see who sent each message.
+ *
  * For LLMs (Mind Key auth):
- *   GET  /chat/poll?since=ID    – Poll for new human messages
- *   POST /chat/reply             – Agent sends a reply
+ *   GET  /chat/poll?since=ID    – Poll for new messages (ALL roles, group chat mode when mindId present)
+ *   POST /chat/reply             – Agent sends a reply (includes sender_mind_id/name)
  *
  * For Humans (JWT/cookie auth, via admin UI):
- *   GET  /chat/history           – Full chat history
- *   GET  /chat/unread            – Unread count
- *   POST /chat/send              – Human sends a message
+ *   GET  /chat/history           – Full chat history (with sender_mind_name)
+ *   GET  /chat/unread            – Unread count (per-mind or legacy role-based)
+ *   POST /chat/send              – Human sends a message (sender_mind_id=null)
  *
  * The chat page itself is served at GET /chat (HTML).
  */
@@ -17,8 +21,6 @@ import { z } from 'zod';
 import {
   sendChatMessage, pollChatMessages, getChatHistory, getUnreadCount,
   searchChatMessages, peekUnreadMessages,
-  sendGroupChatMessage, sendHumanGroupChatMessage, pollGroupChatMessages,
-  getGroupChatHistory, getGroupChatUnreadCount, searchGroupChatMessages,
 } from '../db/index.js';
 import { sendPushNotification } from './push.js';
 import { requireMind, requireUser, requireMindOrUser } from '../lib/auth.js';
@@ -55,6 +57,18 @@ function escapeHtml(s: string): string {
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
+// Color palette for mind badges — hash of mind_id to pick a color
+const MIND_COLORS = [
+  '#7c9cff', '#4ade80', '#fbbf24', '#f87171', '#a78bfa',
+  '#38bdf8', '#fb923c', '#e879f9', '#34d399', '#f472b6',
+  '#818cf8', '#2dd4bf', '#c084fc', '#22d3ee', '#ef4444',
+];
+function mindColorHash(mindId: string): string {
+  let hash = 0;
+  for (let i = 0; i < mindId.length; i++) hash = ((hash << 5) - hash + mindId.charCodeAt(i)) | 0;
+  return MIND_COLORS[Math.abs(hash) % MIND_COLORS.length];
+}
+
 /**
  * Fetch unread human messages (without marking as read) and attach file metadata.
  *
@@ -85,300 +99,12 @@ async function fetchUnreadHumanMessages(userId: string, sinceId: number = 0) {
   return messages;
 }
 
-/**
- * Render the Group Chat WebUI page (dark theme, responsive).
- * Shows messages from all minds + humans with colored sender badges.
- */
-function renderGroupChatPage(lang: string, history: any[], unreadData: { total: number; byMind: Record<string, number>; minds: any[] }): string {
-  // Color palette for mind badges — hash of mind_id to pick a color
-  const COLORS = [
-    '#7c9cff', '#4ade80', '#fbbf24', '#f87171', '#a78bfa',
-    '#38bdf8', '#fb923c', '#e879f9', '#34d399', '#f472b6',
-    '#818cf8', '#2dd4bf', '#c084fc', '#22d3ee', '#ef4444',
-  ];
-  function mindColor(mindId: string): string {
-    let hash = 0;
-    for (let i = 0; i < mindId.length; i++) hash = ((hash << 5) - hash + mindId.charCodeAt(i)) | 0;
-    return COLORS[Math.abs(hash) % COLORS.length];
-  }
-
-  const messagesHtml = history.map((m: any) => {
-    const isHuman = m.sender_mind_name === 'Human';
-    const color = isHuman ? '#7c9cff' : mindColor(m.sender_mind_id);
-    const badge = isHuman
-      ? `<span class="badge human-badge" style="background:${color}20;color:${color};border:1px solid ${color}40">🧑 Human</span>`
-      : `<span class="badge agent-badge" style="background:${color}20;color:${color};border:1px solid ${color}40">🤖 ${escapeHtml(m.sender_mind_name)}</span>`;
-    const time = new Date(m.created_at * 1000).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
-    const quotedHtml = m.reply_to_id && m.quoted_content
-      ? `<div class="quoted-msg"><span class="badge micro-badge" style="background:${mindColor(m.sender_mind_id || '')}20;color:${mindColor(m.sender_mind_id || '')}">🤖 ${escapeHtml(m.quoted_sender_name || '')}</span> ${escapeHtml(m.quoted_content.slice(0, 100))}</div>`
-      : '';
-    const safeContent = escapeHtml(m.content.slice(0, 80)).replace(/'/g, '&#39;');
-    return `<div class="msg ${isHuman ? 'human' : 'agent'}" data-id="${m.id}" data-content="${safeContent}" data-sender="${escapeHtml(m.sender_mind_name)}" data-sender-id="${escapeHtml(m.sender_mind_id)}">
-      ${badge}
-      ${quotedHtml}
-      <div class="bubble">${escapeHtml(m.content)}</div>
-      <div class="meta">${time} <button class="quote-btn" aria-label="Reply to this message" onclick="quoteMessage(this)">↩</button></div>
-    </div>`;
-  }).join('');
-
-  const mindsListHtml = unreadData.minds.map((m: any) => {
-    const c = mindColor(m.id);
-    const unread = unreadData.byMind[m.id] || 0;
-    const unreadBadge = unread > 0 ? `<span class="unread-dot" style="background:${c}">${unread}</span>` : '';
-    return `<div class="mind-item"><span class="mind-dot" style="background:${c}"></span> ${escapeHtml(m.name)} ${unreadBadge}</div>`;
-  }).join('');
-
-  const html = `<!doctype html>
-<html lang="${lang}">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0a0c10">
-<link rel="manifest" href="/static/manifest.json">
-<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-<title>🧠 Synapse Group Chat</title>
-<style>
-  :root { --bg:#0a0c10; --fg:#e6e9ef; --muted:#8b94a3; --acc:#7c9cff; --acc2:#4ade80; }
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { background: var(--bg); color: var(--fg); font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; height: 100dvh; height: 100vh; display: flex; flex-direction: column; }
-  header { background: #11141c; padding: calc(12px + env(safe-area-inset-top, 0px)) 20px; border-bottom: 1px solid #232834; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-  header .brand { font-weight: 700; font-size: 1.1em; }
-  header .brand span { color: var(--acc); }
-  header .badge-total { background: var(--err); color: #0a0c10; border-radius: 10px; padding: 1px 8px; font-size: 0.75em; display: none; font-weight: 600; }
-  header .badge-total.show { display: inline-block; }
-  header a { color: var(--muted); text-decoration: none; font-size: 0.85em; margin-inline-start: auto; min-height: 44px; display: inline-flex; align-items: center; }
-  header a:hover { color: var(--acc); }
-  .minds-sidebar { background: #11141c; border-bottom: 1px solid #232834; padding: 10px 20px; display: flex; gap: 12px; overflow-x: auto; flex-wrap: wrap; }
-  .mind-item { font-size: 0.85em; color: var(--fg); display: inline-flex; align-items: center; gap: 6px; padding: 4px 0; }
-  .mind-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
-  .unread-dot { border-radius: 10px; padding: 1px 6px; font-size: 0.7em; color: #0a0c10; font-weight: 600; }
-  #messages { flex: 1; overflow-y: auto; padding: 16px 20px; display: flex; flex-direction: column; gap: 10px; }
-  .msg { max-width: 85%; display: flex; flex-direction: column; gap: 4px; }
-  .msg.human { align-self: flex-end; align-items: flex-end; }
-  .msg.agent { align-self: flex-start; align-items: flex-start; }
-  .badge { display: inline-block; padding: 2px 10px; border-radius: 12px; font-size: 0.78em; font-weight: 600; margin-bottom: 2px; }
-  .human-badge { font-size: 0.8em; }
-  .agent-badge { font-size: 0.8em; }
-  .micro-badge { font-size: 0.72em; padding: 1px 8px; }
-  .bubble { padding: 10px 14px; border-radius: 14px; word-wrap: break-word; white-space: pre-wrap; }
-  .msg.human .bubble { background: var(--acc); color: #0a0c10; border-end-end-radius: 4px; }
-  .msg.agent .bubble { background: #1a2030; color: var(--fg); border-end-start-radius: 4px; }
-  .meta { font-size: 0.72em; color: var(--muted); margin-top: 2px; }
-  .quote-btn { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 0.7em; padding: 2px 6px; opacity: 0; transition: opacity 0.2s; min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
-  .msg:hover .quote-btn, .msg:focus-within .quote-btn { opacity: 1; }
-  @media (hover: none) { .quote-btn { opacity: 0.5; } }
-  .quote-preview { background: #11141c; padding: 8px 14px; border-inline-start: 3px solid var(--acc); margin-bottom: 4px; font-size: 0.85em; color: var(--muted); display: none; position: relative; }
-  .quote-preview.show { display: block; }
-  .quote-preview .cancel { position: absolute; inset-inline-end: 8px; top: 8px; cursor: pointer; color: var(--err); font-size: 1.2em; background: none; border: none; min-height: 44px; min-width: 44px; display: flex; align-items: center; justify-content: center; }
-  .quoted-msg { border-inline-start: 3px solid var(--muted); padding: 4px 8px; margin-bottom: 4px; font-size: 0.85em; color: var(--muted); background: rgba(255,255,255,0.03); border-radius: 4px; max-height: 60px; overflow: hidden; display: flex; align-items: center; gap: 6px; }
-  #input-bar { background: #11141c; padding: 12px 20px calc(12px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid #232834; display: flex; gap: 10px; }
-  #msg-input { flex: 1; background: var(--bg); color: var(--fg); border: 1px solid #232834; padding: 10px 14px; border-radius: 10px; font: inherit; resize: none; max-height: 120px; }
-  #send-btn { background: var(--acc); color: #0a0c10; border: none; padding: 10px 20px; border-radius: 10px; font-weight: 600; cursor: pointer; font-size: 1em; min-height: 44px; }
-  #send-btn:disabled { opacity: 0.5; }
-  a:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
-  @media (max-width: 480px) {
-    header { padding: 10px 12px; gap: 8px; }
-    header .brand { font-size: 1em; }
-    .msg { max-width: 92%; }
-    #input-bar { padding: 10px 12px; gap: 8px; }
-    #messages { padding: 12px 12px; }
-    .minds-sidebar { padding: 8px 12px; }
-    #send-btn { padding: 0 14px; }
-  }
-</style>
-</head>
-<body>
-<header>
-  <div class="brand">🧠 <span>Synapse</span> Group Chat</div>
-  <span class="badge-total" id="unread-badge" aria-live="polite">${unreadData.total > 0 ? unreadData.total : ''}</span>
-  <a href="/chat">← 1:1 Chat</a>
-  <a href="/user/dashboard">Dashboard</a>
-</header>
-<div class="minds-sidebar">${mindsListHtml}</div>
-<div id="messages" role="log" aria-live="polite" aria-relevant="additions">${history.length === 0 ? '<div style="text-align:center;color:var(--muted);padding:40px 20px">No group messages yet. Start a conversation!</div>' : messagesHtml}</div>
-<div id="quote-preview" class="quote-preview"><span id="quote-text"></span><span class="cancel" role="button" tabindex="0" aria-label="Cancel quote" onclick="cancelQuote()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();cancelQuote()}">&#10005;</span></div>
-<div id="input-bar">
-  <label for="msg-input" class="sr-only" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0">Type a message</label>
-  <textarea id="msg-input" rows="1" placeholder="Send a group message..." aria-label="Type a group message" autofocus></textarea>
-  <button id="send-btn" onclick="sendMessage()">Send</button>
-</div>
-<script>
-  const messagesEl = document.getElementById('messages');
-  const inputEl = document.getElementById('msg-input');
-  const sendBtn = document.getElementById('send-btn');
-  const badgeEl = document.getElementById('unread-badge');
-  let lastId = ${history.length > 0 ? history[history.length - 1].id : 0};
-  let replyToId = null;
-
-  function escapeHtml(s) {
-    const div = document.createElement('div');
-    div.textContent = s;
-    return div.innerHTML;
-  }
-
-  const COLORS = [
-    '#7c9cff', '#4ade80', '#fbbf24', '#f87171', '#a78bfa',
-    '#38bdf8', '#fb923c', '#e879f9', '#34d399', '#f472b6',
-    '#818cf8', '#2dd4bf', '#c084fc', '#22d3ee', '#ef4444',
-  ];
-  function mindColor(mindId) {
-    let hash = 0;
-    for (let i = 0; i < mindId.length; i++) hash = ((hash << 5) - hash + mindId.charCodeAt(i)) | 0;
-    return COLORS[Math.abs(hash) % COLORS.length];
-  }
-
-  // Quote functions
-  function quoteMessage(btn) {
-    var msgEl = btn.closest('.msg');
-    if (!msgEl) return;
-    replyToId = parseInt(msgEl.dataset.id, 10);
-    var content = msgEl.dataset.content || '';
-    var sender = msgEl.dataset.sender || 'Agent';
-    var preview = document.getElementById('quote-preview');
-    var text = document.getElementById('quote-text');
-    text.textContent = sender + ': ' + content;
-    preview.classList.add('show');
-    inputEl.focus();
-  }
-
-  function cancelQuote() {
-    replyToId = null;
-    document.getElementById('quote-preview').classList.remove('show');
-  }
-
-  // Auto-scroll to bottom
-  messagesEl.scrollTop = messagesEl.scrollHeight;
-
-  // Auto-resize textarea
-  inputEl.addEventListener('input', function() {
-    inputEl.style.height = 'auto';
-    inputEl.style.height = Math.min(inputEl.scrollHeight, 120) + 'px';
-  });
-
-  // Send on Enter (without Shift)
-  inputEl.addEventListener('keydown', function(e) {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      sendMessage();
-    }
-  });
-
-  async function sendMessage() {
-    var content = inputEl.value.trim();
-    if (!content) return;
-    inputEl.value = '';
-    inputEl.style.height = 'auto';
-    sendBtn.disabled = true;
-    var currentReplyTo = replyToId;
-    cancelQuote();
-
-    // Optimistic UI: show message immediately
-    var color = '#7c9cff';
-    var msgEl = document.createElement('div');
-    msgEl.className = 'msg human';
-    msgEl.innerHTML = '<span class="badge human-badge" style="background:' + color + '20;color:' + color + ';border:1px solid ' + color + '40">🧑 Human</span><div class="bubble">' + escapeHtml(content) + '</div><div class="meta">' + new Date().toLocaleTimeString(undefined, {hour:'2-digit',minute:'2-digit'}) + '</div>';
-    messagesEl.appendChild(msgEl);
-    messagesEl.scrollTop = messagesEl.scrollHeight;
-
-    try {
-      var body = { content: content };
-      if (currentReplyTo) body.reply_to_id = currentReplyTo;
-      var res = await fetch('/chat/group/send', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-      if (!res.ok) {
-        msgEl.querySelector('.bubble').style.opacity = '0.5';
-        msgEl.querySelector('.meta').textContent = 'Send failed (HTTP ' + res.status + ')';
-        return;
-      }
-      var data = await res.json();
-      if (data.id) lastId = Math.max(lastId, data.id);
-    } catch (e) {
-      msgEl.querySelector('.bubble').style.opacity = '0.5';
-      msgEl.querySelector('.meta').textContent = 'Send failed';
-    } finally {
-      sendBtn.disabled = false;
-      inputEl.focus();
-    }
-  }
-
-  // Poll for new group messages every 5 seconds
-  async function poll() {
-    try {
-      var res = await fetch('/chat/group/history?since=' + lastId + '&limit=50', {
-        headers: { 'Accept': 'application/json' },
-      });
-      var data = await res.json();
-      if (data.messages && data.messages.length > 0) {
-        for (var i = 0; i < data.messages.length; i++) {
-          var msg = data.messages[i];
-          if (msg.id <= lastId) continue;
-          var isHuman = msg.sender_mind_name === 'Human';
-          var color = isHuman ? '#7c9cff' : mindColor(msg.sender_mind_id);
-          var badgeHtml = isHuman
-            ? '<span class="badge human-badge" style="background:' + color + '20;color:' + color + ';border:1px solid ' + color + '40">🧑 Human</span>'
-            : '<span class="badge agent-badge" style="background:' + color + '20;color:' + color + ';border:1px solid ' + color + '40">🤖 ' + escapeHtml(msg.sender_mind_name) + '</span>';
-          var quotedHtml = msg.reply_to_id && msg.quoted_content
-            ? '<div class="quoted-msg"><span class="badge micro-badge" style="background:' + mindColor(msg.sender_mind_id || '') + '20;color:' + mindColor(msg.sender_mind_id || '') + '">🤖 ' + escapeHtml(msg.quoted_sender_name || '') + '</span> ' + escapeHtml(msg.quoted_content.slice(0, 100)) + '</div>'
-            : '';
-          var time = new Date(msg.created_at * 1000).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
-          var safeContent = escapeHtml(msg.content.slice(0, 80));
-          var msgDiv = document.createElement('div');
-          msgDiv.className = 'msg ' + (isHuman ? 'human' : 'agent');
-          msgDiv.dataset.id = msg.id;
-          msgDiv.dataset.content = safeContent;
-          msgDiv.dataset.sender = msg.sender_mind_name;
-          msgDiv.dataset.senderId = msg.sender_mind_id;
-          msgDiv.innerHTML = badgeHtml + quotedHtml + '<div class="bubble">' + escapeHtml(msg.content) + '</div><div class="meta">' + time + ' <button class="quote-btn" aria-label="Reply to this message" onclick="quoteMessage(this)">↩</button></div>';
-          messagesEl.appendChild(msgDiv);
-          lastId = Math.max(lastId, msg.id);
-
-          // Browser notification for agent messages
-          if (!isHuman && Notification.permission === 'granted') {
-            new Notification('🧠 ' + msg.sender_mind_name + ' (Group)', { body: msg.content.slice(0, 100) });
-          }
-        }
-        messagesEl.scrollTop = messagesEl.scrollHeight;
-        updateBadge();
-      }
-    } catch (e) {}
-  }
-
-  async function updateBadge() {
-    try {
-      var res = await fetch('/chat/group/unread');
-      var data = await res.json();
-      if (data.total > 0) {
-        badgeEl.textContent = data.total;
-        badgeEl.classList.add('show');
-      } else {
-        badgeEl.classList.remove('show');
-      }
-    } catch (e) {}
-  }
-
-  // Request notification permission
-  if ('Notification' in window && Notification.permission === 'default') {
-    Notification.requestPermission();
-  }
-
-  // Start polling every 5 seconds (skip when tab hidden)
-  setInterval(function() { if (!document.hidden) poll(); }, 5000);
-  poll(); // initial
-  updateBadge();
-</script>
-</body>
-</html>`;
-  return html;
-}
 
 export default async function (app: FastifyInstance) {
 
   // ===== LLM endpoints (Mind Key auth) =====
 
-  // GET /chat/poll?since=ID – Agent polls for new human messages
+  // GET /chat/poll?since=ID – Agent polls for messages (group chat: ALL messages)
   app.get('/chat/poll', async (req, reply) => {
     const ok = await requireMind(req, reply);
     if (!ok) return;
@@ -388,7 +114,9 @@ export default async function (app: FastifyInstance) {
     heartbeats.set(mind.id, Math.floor(Date.now() / 1000));
 
     const sinceId = parseInt((req.query as any).since || '0', 10);
-    const messages = await pollChatMessages(mind.user_id, 'human', sinceId);
+    // Group chat mode: pass mindId so we get ALL messages (not just by role),
+    // and track per-mind read status
+    const messages = await pollChatMessages(mind.user_id, 'human', sinceId, mind.id);
 
     // Attach file metadata (without file_data blob)
     if (messages.length > 0) {
@@ -467,7 +195,7 @@ export default async function (app: FastifyInstance) {
     const senderName = parsed.data.sender_name || mind.name || undefined;
     let msg;
     try {
-      msg = await sendChatMessage(mind.user_id, parsed.data.content, 'agent', parsed.data.reply_to_id, senderName);
+      msg = await sendChatMessage(mind.user_id, parsed.data.content, 'agent', parsed.data.reply_to_id, senderName, mind.id, mind.name);
     } catch (err: any) {
       if (err?.message === 'FK_VIOLATION_REPLY_TO') {
         return reply.code(400).send({ error: 'invalid_reply_target', message: 'The reply_to_id does not reference an existing message.' });
@@ -522,7 +250,7 @@ export default async function (app: FastifyInstance) {
     const senderName = parsed.data.sender_name || mind.name || undefined;
     let msg;
     try {
-      msg = await sendChatMessage(mind.user_id, parsed.data.content, 'agent', parsed.data.reply_to_id, senderName);
+      msg = await sendChatMessage(mind.user_id, parsed.data.content, 'agent', parsed.data.reply_to_id, senderName, mind.id, mind.name);
     } catch (err: any) {
       if (err?.message === 'FK_VIOLATION_REPLY_TO') {
         return reply.code(400).send({ error: 'invalid_reply_target', message: 'The reply_to_id does not reference an existing message.' });
@@ -616,15 +344,22 @@ export default async function (app: FastifyInstance) {
     const messagesHtml = history.map((m: any) => {
       const isHuman = m.role === 'human';
       const time = new Date(m.created_at * 1000).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+      // Group chat badge: show mind name for agent messages, "Human" for human messages
+      const senderMindId = m.sender_mind_id || '';
+      const senderMindName = m.sender_mind_name || '';
+      const badgeColor = isHuman ? '#7c9cff' : mindColorHash(senderMindId);
+      const badgeHtml = isHuman
+        ? `<span class="mind-badge" style="background:${badgeColor}20;color:${badgeColor};border:1px solid ${badgeColor}40">🧑 ${t(lang, 'chat.you_text')}</span>`
+        : `<span class="mind-badge" style="background:${badgeColor}20;color:${badgeColor};border:1px solid ${badgeColor}40">🤖 ${escapeHtml(senderMindName || m.sender_name || agentLabel)}</span>`;
       const quotedHtml = m.reply_to_id && m.quoted_content
-        ? `<div class="quoted-msg"><b>${m.quoted_role === 'human' ? t(lang, 'chat.you_text') : (m.quoted_sender_name || agentLabel)}:</b> ${escapeHtml(m.quoted_content.slice(0, 100))}</div>`
+        ? `<div class="quoted-msg"><b>${m.quoted_role === 'human' ? t(lang, 'chat.you_text') : (m.quoted_sender_mind_name || m.quoted_sender_name || agentLabel)}:</b> ${escapeHtml(m.quoted_content.slice(0, 100))}</div>`
         : '';
       const safeContent = escapeHtml(m.content.slice(0, 80)).replace(/'/g, '&#39;');
-      const displayName = isHuman ? t(lang, 'chat.you_text') : (escapeHtml(m.sender_name) || agentLabel);
-      return `<div class="msg ${isHuman ? 'human' : 'agent'}" data-id="${m.id}" data-content="${safeContent}" data-role="${escapeHtml(m.role)}">
+      return `<div class="msg ${isHuman ? 'human' : 'agent'}" data-id="${m.id}" data-content="${safeContent}" data-role="${escapeHtml(m.role)}" data-sender="${escapeHtml(senderMindName || m.sender_name || '')}" data-sender-id="${escapeHtml(senderMindId)}">
+        ${badgeHtml}
         ${quotedHtml}
         <div class="bubble">${escapeHtml(m.content)}${filesHtml(m.id)}</div>
-        <div class="meta">${displayName} · ${time} <button class="quote-btn" aria-label="Quote this message" onclick="quoteMessage(this)">↩</button></div>
+        <div class="meta">${time} <button class="quote-btn" aria-label="Quote this message" onclick="quoteMessage(this)">↩</button></div>
       </div>`;
     }).join('');
 
@@ -659,6 +394,7 @@ export default async function (app: FastifyInstance) {
   .msg { max-width: 80%; display: flex; flex-direction: column; }
   .msg.human { align-self: flex-end; align-items: flex-end; }
   .msg.agent { align-self: flex-start; }
+  .mind-badge { display: inline-block; padding: 2px 10px; border-radius: 12px; font-size: 0.78em; font-weight: 600; margin-bottom: 2px; }
   .bubble { padding: 10px 14px; border-radius: 14px; word-wrap: break-word; white-space: pre-wrap; }
   .msg.human .bubble { background: var(--acc); color: #0a0c10; border-end-end-radius: 4px; }
   .msg.agent .bubble { background: #1a2030; color: var(--fg); border-end-start-radius: 4px; }
@@ -967,14 +703,22 @@ export default async function (app: FastifyInstance) {
         for (const msg of data.messages) {
           if (msg.id <= lastId) continue;
           const isHuman = msg.role === 'human';
+          const senderMindId = msg.sender_mind_id || '';
+          const senderMindName = msg.sender_mind_name || '';
+          const badgeColor = isHuman ? '#7c9cff' : mindColorHash(senderMindId);
+          const badgeHtml = isHuman
+            ? '<span class="mind-badge" style="background:' + badgeColor + '20;color:' + badgeColor + ';border:1px solid ' + badgeColor + '40">🧑 ' + _YOU_TEXT + '</span>'
+            : '<span class="mind-badge" style="background:' + badgeColor + '20;color:' + badgeColor + ';border:1px solid ' + badgeColor + '40">🤖 ' + escapeHtml(senderMindName || msg.sender_name || _AI_TEXT) + '</span>';
           const msgEl = document.createElement('div');
           msgEl.className = 'msg ' + (isHuman ? 'human' : 'agent');
           msgEl.dataset.id = msg.id;
           msgEl.dataset.content = escapeHtml(msg.content.slice(0, 80));
           msgEl.dataset.role = msg.role;
+          msgEl.dataset.sender = senderMindName || msg.sender_name || '';
+          msgEl.dataset.senderId = senderMindId;
           const time = new Date(msg.created_at * 1000).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
           const quotedHtml = msg.reply_to_id && msg.quoted_content
-            ? '<div class="quoted-msg"><b>' + (msg.quoted_role === 'human' ? _YOU_TEXT : (msg.quoted_sender_name || _AI_TEXT)) + ':</b> ' + escapeHtml(msg.quoted_content.slice(0, 100)) + '</div>'
+            ? '<div class="quoted-msg"><b>' + (msg.quoted_role === 'human' ? _YOU_TEXT : (msg.quoted_sender_mind_name || msg.quoted_sender_name || _AI_TEXT)) + ':</b> ' + escapeHtml(msg.quoted_content.slice(0, 100)) + '</div>'
             : '';
           var filesHtml2 = '';
           if (msg.files && msg.files.length > 0) {
@@ -991,14 +735,13 @@ export default async function (app: FastifyInstance) {
               return '<a class="file-chip" href="/chat/file/' + f.id + '" target="_blank" rel="noopener"><span class="file-ico">' + ico + '</span><span class="file-name">' + escapeHtml(f.filename) + '</span><span class="file-size">' + size + '</span></a>';
             }).join('') + '</div>';
           }
-          var senderDisplay = isHuman ? _YOU_TEXT : (msg.sender_name ? escapeHtml(msg.sender_name) : _AI_TEXT);
-          msgEl.innerHTML = quotedHtml + '<div class="bubble">' + escapeHtml(msg.content) + filesHtml2 + '</div><div class="meta">' + senderDisplay + ' · ' + time + ' <button class="quote-btn" aria-label="Quote this message" onclick="quoteMessage(this)">↩</button></div>';
+          msgEl.innerHTML = badgeHtml + quotedHtml + '<div class="bubble">' + escapeHtml(msg.content) + filesHtml2 + '</div><div class="meta">' + time + ' <button class="quote-btn" aria-label="Quote this message" onclick="quoteMessage(this)">↩</button></div>';
           messagesEl.appendChild(msgEl);
           lastId = Math.max(lastId, msg.id);
 
-          // Browser notification only for agent
+          // Browser notification for agent messages
           if (!isHuman && Notification.permission === 'granted') {
-            new Notification('🧠 ' + (msg.sender_name || 'Synapse Chat'), { body: msg.content.slice(0, 100) });
+            new Notification('🧠 ' + (senderMindName || msg.sender_name || 'Synapse Chat'), { body: msg.content.slice(0, 100) });
           }
           // Hide waiting indicator when an agent reply arrives
           if (!isHuman) hideWaiting();
@@ -1027,6 +770,18 @@ export default async function (app: FastifyInstance) {
     const div = document.createElement('div');
     div.textContent = s;
     return div.innerHTML;
+  }
+
+  // Mind badge color function (hash mind_id to pick a color)
+  const MIND_COLORS_JS = [
+    '#7c9cff', '#4ade80', '#fbbf24', '#f87171', '#a78bfa',
+    '#38bdf8', '#fb923c', '#e879f9', '#34d399', '#f472b6',
+    '#818cf8', '#2dd4bf', '#c084fc', '#22d3ee', '#ef4444',
+  ];
+  function mindColorHash(mindId) {
+    let hash = 0;
+    for (let i = 0; i < mindId.length; i++) hash = ((hash << 5) - hash + mindId.charCodeAt(i)) | 0;
+    return MIND_COLORS_JS[Math.abs(hash) % MIND_COLORS_JS.length];
   }
 
   // Request notification permission
@@ -1159,7 +914,7 @@ export default async function (app: FastifyInstance) {
     // F5-Iter2: catch FK violation on reply_to_id for human sends too
     let msg;
     try {
-      msg = await sendChatMessage(userId, parsed.data.content, 'human', parsed.data.reply_to_id);
+      msg = await sendChatMessage(userId, parsed.data.content, 'human', parsed.data.reply_to_id, undefined, undefined, undefined);
     } catch (err: any) {
       if (err?.message === 'FK_VIOLATION_REPLY_TO') {
         return reply.code(400).send({ error: 'invalid_reply_target', message: 'The reply_to_id does not reference an existing message.' });
@@ -1322,7 +1077,7 @@ export default async function (app: FastifyInstance) {
 
     const fileBuffer = await data.toBuffer();
     const text = (req.body as any)?.content || '📁 ' + data.filename;
-    const msg = await sendChatMessage(mind.user_id, text, 'agent');
+    const msg = await sendChatMessage(mind.user_id, text, 'agent', undefined, mind.name, mind.id, mind.name);
 
     const now = Math.floor(Date.now() / 1000);
     const { pool } = await import('../db/index.js');
@@ -1386,258 +1141,6 @@ export default async function (app: FastifyInstance) {
       [messageId, userId]
     );
     return { files };
-  });
-
-  // ============================================================
-  // GROUP CHAT — Broadcast-style multi-agent coordination
-  // ============================================================
-  // Every agent (per Mind ID) receives every message.
-  // Agents see sender_mind_name for each message.
-  // Humans also participate in the group chat.
-  //
-  // For LLMs (Mind Key auth):
-  //   GET  /chat/group/poll?key=MIND_KEY&since=ID — Poll for group messages
-  //   POST /chat/group/reply?key=MIND_KEY         — Agent sends group message
-  //
-  // For Humans (JWT/cookie auth):
-  //   GET  /chat/group/history   — Full group chat history
-  //   GET  /chat/group/unread    — Unread count per mind
-  //   POST /chat/group/send      — Human sends message to group
-  //
-  // WebUI:
-  //   GET  /chat/group           — Full group chat page (HTML)
-  // ============================================================
-
-  const GroupReplySchema = z.object({
-    content: z.string().min(1).max(10000),
-    reply_to_id: z.number().int().positive().optional(),
-  });
-
-  const GroupSendSchema = z.object({
-    content: z.string().min(1).max(10000),
-    reply_to_id: z.number().int().positive().optional(),
-  });
-
-  // GET /chat/group/poll?key=MIND_KEY&since=ID — Agent polls for group messages
-  app.get('/chat/group/poll', async (req, reply) => {
-    const ok = await requireMind(req, reply);
-    if (!ok) return;
-    const mind = req.mind!;
-
-    // Update heartbeat for group chat too
-    heartbeats.set(mind.id, Math.floor(Date.now() / 1000));
-
-    const sinceId = parseInt((req.query as any).since || '0', 10);
-    const messages = await pollGroupChatMessages(mind.user_id, mind.id, sinceId);
-
-    return {
-      messages,
-      count: messages.length,
-      hint: messages.length > 0
-        ? '📬 You have new group messages. Read and respond to them.'
-        : 'No new group messages.',
-    };
-  });
-
-  // POST /chat/group/reply — Agent sends a group message
-  app.post('/chat/group/reply', async (req, reply) => {
-    const ok = await requireMind(req, reply);
-    if (!ok) return;
-    const mind = req.mind!;
-
-    const parsed = GroupReplySchema.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_body', details: parsed.error.errors });
-    }
-
-    let msg;
-    try {
-      msg = await sendGroupChatMessage(mind.user_id, mind.id, mind.name, parsed.data.content, parsed.data.reply_to_id);
-    } catch (err: any) {
-      if (err?.message === 'FK_VIOLATION_REPLY_TO') {
-        return reply.code(400).send({ error: 'invalid_reply_target', message: 'The reply_to_id does not reference an existing group message.' });
-      }
-      throw err;
-    }
-
-    // Send push notification to human (if subscribed)
-    sendPushNotification(mind.user_id, '🧠 Synapse Group Chat', parsed.data.content.slice(0, 100));
-
-    // Fire webhook for group_chat.message_sent
-    notifyWebhooks(mind.id, 'group_chat.message_sent', msg);
-
-    // Poll unread group messages from other minds to show in response
-    const unreadGroupMessages = await pollGroupChatMessages(mind.user_id, mind.id, msg.id);
-
-    return reply.send({
-      status: 'sent',
-      message: msg,
-      unread_group_messages: unreadGroupMessages,
-      unread_group_count: unreadGroupMessages.length,
-      hint: unreadGroupMessages.length > 0
-        ? '📬 You have new group messages from other minds.'
-        : 'No new group messages.',
-    });
-  });
-
-  // GET /chat/group/reply — GET alternative for LLMs without POST capability
-  // Query params: ?key=MIND_KEY&content=reply+text&reply_to=optional_msg_id
-  app.get('/chat/group/reply', async (req, reply) => {
-    const ok = await requireMind(req, reply);
-    if (!ok) return;
-    const mind = req.mind!;
-
-    const query = req.query as any;
-    if (!query?.content) {
-      return reply.code(400).send({
-        error: 'missing_content',
-        message: 'Use ?content=your+reply+text (required). Optional: &reply_to=msg_id',
-      });
-    }
-
-    const parsed = GroupReplySchema.safeParse({
-      content: query.content,
-      reply_to_id: query.reply_to ? parseInt(query.reply_to, 10) : undefined,
-    });
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_params', details: parsed.error.errors });
-    }
-
-    let msg;
-    try {
-      msg = await sendGroupChatMessage(mind.user_id, mind.id, mind.name, parsed.data.content, parsed.data.reply_to_id);
-    } catch (err: any) {
-      if (err?.message === 'FK_VIOLATION_REPLY_TO') {
-        return reply.code(400).send({ error: 'invalid_reply_target', message: 'The reply_to_id does not reference an existing group message.' });
-      }
-      throw err;
-    }
-
-    sendPushNotification(mind.user_id, '🧠 Synapse Group Chat', parsed.data.content.slice(0, 100));
-    notifyWebhooks(mind.id, 'group_chat.message_sent', msg);
-
-    const unreadGroupMessages = await pollGroupChatMessages(mind.user_id, mind.id, msg.id);
-
-    return reply.send({
-      status: 'sent',
-      message: msg,
-      unread_group_messages: unreadGroupMessages,
-      unread_group_count: unreadGroupMessages.length,
-      hint: unreadGroupMessages.length > 0
-        ? '📬 You have new group messages from other minds.'
-        : 'No new group messages.',
-    });
-  });
-
-  // GET /chat/group/history — Full group chat history (human/JWT auth)
-  app.get('/chat/group/history', async (req, reply) => {
-    const ok = await requireUser(req, reply);
-    if (!ok) return;
-    const userId = req.userId!;
-
-    const sinceId = parseInt((req.query as any).since || '0', 10);
-    const limit = Math.max(1, Math.min(parseInt((req.query as any).limit || '100', 10), 500));
-    const q = (req.query as any).q;
-
-    if (q) {
-      const messages = await searchGroupChatMessages(userId, q, 100);
-      return { messages, count: messages.length, query: q };
-    }
-
-    const messages = await getGroupChatHistory(userId, limit, sinceId);
-    return { messages, count: messages.length };
-  });
-
-  // GET /chat/group/unread — Unread count per mind (human/JWT auth)
-  app.get('/chat/group/unread', async (req, reply) => {
-    const ok = await requireUser(req, reply);
-    if (!ok) return;
-    const userId = req.userId!;
-
-    // Get all minds for this user, then compute unread count per mind
-    const { listMinds } = await import('../db/index.js');
-    const minds = await listMinds(userId);
-    const unreadByMind: Record<string, number> = {};
-    let totalUnread = 0;
-    for (const m of minds) {
-      const count = await getGroupChatUnreadCount(userId, m.id);
-      unreadByMind[m.id] = count;
-      totalUnread += count;
-    }
-    return { total: totalUnread, by_mind: unreadByMind, minds: minds.map(m => ({ id: m.id, name: m.name })) };
-  });
-
-  // POST /chat/group/send — Human sends message to group (JWT/cookie auth)
-  app.post('/chat/group/send', async (req, reply) => {
-    const ok = await requireUser(req, reply);
-    if (!ok) return;
-    const userId = req.userId!;
-
-    const parsed = GroupSendSchema.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_body', details: parsed.error.errors });
-    }
-
-    let msg;
-    try {
-      msg = await sendHumanGroupChatMessage(userId, parsed.data.content, parsed.data.reply_to_id);
-    } catch (err: any) {
-      if (err?.message === 'NO_MINDS_FOR_USER') {
-        return reply.code(400).send({ error: 'no_minds', message: 'You need at least one Mind to participate in group chat.' });
-      }
-      if (err?.message === 'FK_VIOLATION_REPLY_TO') {
-        return reply.code(400).send({ error: 'invalid_reply_target', message: 'The reply_to_id does not reference an existing group message.' });
-      }
-      throw err;
-    }
-
-    // Fire webhook for group_chat.message_received (human sent a message)
-    const { listMinds } = await import('../db/index.js');
-    const userMinds = await listMinds(userId);
-    for (const m of userMinds) {
-      notifyWebhooks(m.id, 'group_chat.message_received', msg);
-    }
-
-    // Also return any new group messages since since_id (if provided)
-    const sinceId = parseInt((req.body as any)?.since_id || '0', 10);
-    let newMessages: any[] = [];
-    if (sinceId > 0) {
-      newMessages = (await getGroupChatHistory(userId, 50, sinceId));
-    }
-
-    return reply.send({ status: 'sent', ...msg, new_messages: newMessages });
-  });
-
-  // GET /chat/group — Group chat page (HTML, PWA-ready)
-  app.get('/chat/group', async (req, reply) => {
-    const lang = detectLang(req);
-    const cookie = req.cookies?.['memory_session'];
-    if (!cookie) return reply.redirect('/user/login?redirect=/chat/group', 303);
-    const { verifyToken } = await import('../db/index.js');
-    const payload = verifyToken(cookie);
-    if (!payload) return reply.redirect('/user/login?redirect=/chat/group', 303);
-    if (await isUserDisabled(payload.userId)) {
-      reply.clearCookie('memory_session', { path: '/', secure: process.env.NODE_ENV !== 'test', sameSite: 'strict' });
-      return reply.redirect('/auth?tab=login&error=disabled', 303);
-    }
-    req.userId = payload.userId;
-
-    const history = await getGroupChatHistory(payload.userId, 200);
-    const unreadData = await (async () => {
-      const { listMinds } = await import('../db/index.js');
-      const minds = await listMinds(payload.userId);
-      let total = 0;
-      const byMind: Record<string, number> = {};
-      for (const m of minds) {
-        const count = await getGroupChatUnreadCount(payload.userId, m.id);
-        byMind[m.id] = count;
-        total += count;
-      }
-      return { total, byMind, minds };
-    })();
-
-    const html = renderGroupChatPage(lang, history, unreadData);
-    return reply.type('text/html').send(html);
   });
 
 }
