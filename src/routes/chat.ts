@@ -344,19 +344,19 @@ export default async function (app: FastifyInstance) {
     const messagesHtml = history.map((m: any) => {
       const isHuman = m.role === 'human';
       const time = new Date(m.created_at * 1000).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
-      // Group chat badge: show mind name for agent messages, "Human" for human messages
+      // Group chat sender label: show mind name PROMINENTLY above message
       const senderMindId = m.sender_mind_id || '';
       const senderMindName = m.sender_mind_name || '';
-      const badgeColor = isHuman ? '#7c9cff' : mindColorHash(senderMindId);
-      const badgeHtml = isHuman
-        ? `<span class="mind-badge" style="background:${badgeColor}20;color:${badgeColor};border:1px solid ${badgeColor}40">🧑 ${t(lang, 'chat.you_text')}</span>`
-        : `<span class="mind-badge" style="background:${badgeColor}20;color:${badgeColor};border:1px solid ${badgeColor}40">🤖 ${escapeHtml(senderMindName || m.sender_name || agentLabel)}</span>`;
+      const displayName = isHuman ? t(lang, 'chat.you_text') : (senderMindName || m.sender_name || agentLabel);
+      const dotColor = isHuman ? '#7c9cff' : mindColorHash(senderMindId);
+      const senderType = isHuman ? '🧑' : '🤖';
+      const senderLabelHtml = `<div class="sender-label"><span class="sender-dot" style="background:${dotColor}"></span><span class="sender-name" style="color:${dotColor}">${senderType} ${escapeHtml(displayName)}</span></div>`;
       const quotedHtml = m.reply_to_id && m.quoted_content
-        ? `<div class="quoted-msg"><b>${m.quoted_role === 'human' ? t(lang, 'chat.you_text') : (m.quoted_sender_mind_name || m.quoted_sender_name || agentLabel)}:</b> ${escapeHtml(m.quoted_content.slice(0, 100))}</div>`
+        ? `<div class="quoted-msg">${escapeHtml(m.quoted_content.slice(0, 80))}</div>`
         : '';
       const safeContent = escapeHtml(m.content.slice(0, 80)).replace(/'/g, '&#39;');
       return `<div class="msg ${isHuman ? 'human' : 'agent'}" data-id="${m.id}" data-content="${safeContent}" data-role="${escapeHtml(m.role)}" data-sender="${escapeHtml(senderMindName || m.sender_name || '')}" data-sender-id="${escapeHtml(senderMindId)}">
-        ${badgeHtml}
+        ${senderLabelHtml}
         ${quotedHtml}
         <div class="bubble">${escapeHtml(m.content)}${filesHtml(m.id)}</div>
         <div class="meta">${time} <button class="quote-btn" aria-label="Quote this message" onclick="quoteMessage(this)">↩</button></div>
@@ -394,7 +394,10 @@ export default async function (app: FastifyInstance) {
   .msg { max-width: 80%; display: flex; flex-direction: column; }
   .msg.human { align-self: flex-end; align-items: flex-end; }
   .msg.agent { align-self: flex-start; }
-  .mind-badge { display: inline-block; padding: 2px 10px; border-radius: 12px; font-size: 0.78em; font-weight: 600; margin-bottom: 2px; }
+  .sender-label { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; font-size: 0.88em; font-weight: 700; }
+  .sender-label .sender-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+  .sender-label .sender-name { letter-spacing: 0.02em; }
+  .sender-label .sender-type { font-weight: 400; font-size: 0.75em; opacity: 0.7; margin-inline-start: 4px; }
   .bubble { padding: 10px 14px; border-radius: 14px; word-wrap: break-word; white-space: pre-wrap; }
   .msg.human .bubble { background: var(--acc); color: #0a0c10; border-end-end-radius: 4px; }
   .msg.agent .bubble { background: #1a2030; color: var(--fg); border-end-start-radius: 4px; }
@@ -410,7 +413,7 @@ export default async function (app: FastifyInstance) {
   .quote-preview { background: #11141c; padding: 8px 14px; border-inline-start: 3px solid var(--acc); margin-bottom: 4px; font-size: 0.85em; color: var(--muted); display: none; position: relative; }
   .quote-preview.show { display: block; }
   .quote-preview .cancel { position: absolute; inset-inline-end: 8px; top: 8px; cursor: pointer; color: var(--err); font-size: 1.2em; background: none; border: none; min-height: 44px; min-width: 44px; display: flex; align-items: center; justify-content: center; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
-  .quoted-msg { border-inline-start: 3px solid var(--muted); padding: 4px 8px; margin-bottom: 4px; font-size: 0.85em; color: var(--muted); background: rgba(255,255,255,0.03); border-radius: 4px; max-height: 60px; overflow: hidden; }
+  .quoted-msg { border-inline-start: 2px solid var(--muted); padding: 2px 6px; margin-bottom: 2px; font-size: 0.72em; color: var(--muted); background: rgba(255,255,255,0.02); border-radius: 3px; max-height: 40px; overflow: hidden; opacity: 0.65; }
   .files { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
   .file-chip { display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px; background: rgba(124,156,255,0.12); border: 1px solid rgba(124,156,255,0.25); border-radius: 8px; text-decoration: none; color: var(--fg); font-size: 0.88em; transition: background 0.15s; max-width: 100%; overflow: hidden; }
   .file-chip:hover { background: rgba(124,156,255,0.22); }
@@ -705,10 +708,10 @@ export default async function (app: FastifyInstance) {
           const isHuman = msg.role === 'human';
           const senderMindId = msg.sender_mind_id || '';
           const senderMindName = msg.sender_mind_name || '';
-          const badgeColor = isHuman ? '#7c9cff' : mindColorHash(senderMindId);
-          const badgeHtml = isHuman
-            ? '<span class="mind-badge" style="background:' + badgeColor + '20;color:' + badgeColor + ';border:1px solid ' + badgeColor + '40">🧑 ' + _YOU_TEXT + '</span>'
-            : '<span class="mind-badge" style="background:' + badgeColor + '20;color:' + badgeColor + ';border:1px solid ' + badgeColor + '40">🤖 ' + escapeHtml(senderMindName || msg.sender_name || _AI_TEXT) + '</span>';
+          const displayName = isHuman ? _YOU_TEXT : (senderMindName || msg.sender_name || _AI_TEXT);
+          const dotColor = isHuman ? '#7c9cff' : mindColorHash(senderMindId);
+          const senderType = isHuman ? '🧑' : '🤖';
+          const senderLabelHtml = '<div class="sender-label"><span class="sender-dot" style="background:' + dotColor + '"></span><span class="sender-name" style="color:' + dotColor + '">' + senderType + ' ' + escapeHtml(displayName) + '</span></div>';
           const msgEl = document.createElement('div');
           msgEl.className = 'msg ' + (isHuman ? 'human' : 'agent');
           msgEl.dataset.id = msg.id;
@@ -718,7 +721,7 @@ export default async function (app: FastifyInstance) {
           msgEl.dataset.senderId = senderMindId;
           const time = new Date(msg.created_at * 1000).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
           const quotedHtml = msg.reply_to_id && msg.quoted_content
-            ? '<div class="quoted-msg"><b>' + (msg.quoted_role === 'human' ? _YOU_TEXT : (msg.quoted_sender_mind_name || msg.quoted_sender_name || _AI_TEXT)) + ':</b> ' + escapeHtml(msg.quoted_content.slice(0, 100)) + '</div>'
+            ? '<div class="quoted-msg">' + escapeHtml(msg.quoted_content.slice(0, 80)) + '</div>'
             : '';
           var filesHtml2 = '';
           if (msg.files && msg.files.length > 0) {
@@ -735,7 +738,7 @@ export default async function (app: FastifyInstance) {
               return '<a class="file-chip" href="/chat/file/' + f.id + '" target="_blank" rel="noopener"><span class="file-ico">' + ico + '</span><span class="file-name">' + escapeHtml(f.filename) + '</span><span class="file-size">' + size + '</span></a>';
             }).join('') + '</div>';
           }
-          msgEl.innerHTML = badgeHtml + quotedHtml + '<div class="bubble">' + escapeHtml(msg.content) + filesHtml2 + '</div><div class="meta">' + time + ' <button class="quote-btn" aria-label="Quote this message" onclick="quoteMessage(this)">↩</button></div>';
+          msgEl.innerHTML = senderLabelHtml + quotedHtml + '<div class="bubble">' + escapeHtml(msg.content) + filesHtml2 + '</div><div class="meta">' + time + ' <button class="quote-btn" aria-label="Quote this message" onclick="quoteMessage(this)">↩</button></div>';
           messagesEl.appendChild(msgEl);
           lastId = Math.max(lastId, msg.id);
 
