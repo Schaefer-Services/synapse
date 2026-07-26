@@ -135,8 +135,19 @@ export default async function (app: FastifyInstance) {
       for (const m of messages) m.files = fmap[m.id] || [];
     }
 
+    // Fetch recent context when new messages exist
+    let context: any[] = [];
+    if (messages.length > 0) {
+      const newMessageIds = new Set(messages.map((m: any) => m.id));
+      // Fetch enough history to get 5 context messages after excluding new ones
+      const history = await getChatHistory(mind.user_id, 5 + messages.length);
+      // Filter out the new messages themselves, keep last 5 (oldest-first order)
+      context = history.filter((m: any) => !newMessageIds.has(m.id)).slice(-5);
+    }
+
     return {
       messages,
+      context,
       count: messages.length,
       hint: messages.length > 0
         ? '📬 You have new messages from the user. Read and respond to them.'
