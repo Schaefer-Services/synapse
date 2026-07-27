@@ -925,10 +925,15 @@ export default async function (app: FastifyInstance) {
       return reply.code(400).send({ error: 'invalid_body' });
     }
 
+    // Get user's display_name for sender_name (human messages)
+    const { getUserById } = await import('../db/index.js');
+    const userInfo = await getUserById(userId);
+    const humanSenderName = userInfo?.display_name || undefined;
+
     // F5-Iter2: catch FK violation on reply_to_id for human sends too
     let msg;
     try {
-      msg = await sendChatMessage(userId, parsed.data.content, 'human', parsed.data.reply_to_id, undefined, undefined, undefined);
+      msg = await sendChatMessage(userId, parsed.data.content, 'human', parsed.data.reply_to_id, humanSenderName, undefined, undefined);
     } catch (err: any) {
       if (err?.message === 'FK_VIOLATION_REPLY_TO') {
         return reply.code(400).send({ error: 'invalid_reply_target', message: 'The reply_to_id does not reference an existing message.' });
