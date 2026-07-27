@@ -5,7 +5,7 @@
 import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
 import {
   createUser, verifyUser, createToken, verifyToken,
-  createMind, listMinds, deleteMind,
+  createMind, listMinds, deleteMind, updateMind,
   listMemories, searchMemories, deleteMemory, getStats, updateMemory, getMemoryById,
   changePassword, createPasswordReset, verifyPasswordReset, usePasswordReset,
   getUserById, listAllUsers, pool,
@@ -808,6 +808,7 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
             <div style="display:flex;gap:8px">
               <a class="btn secondary" href="/user/memories?mind=${m.id}">${t(lang, 'minds.browse_memories')}</a>
               <a class="btn secondary" href="/user/minds/${m.id}/key">${t(lang, 'dash.show_key')}</a>
+              <a class="btn secondary" href="/user/minds/${m.id}/edit">✏️ ${t(lang, 'common.edit')}</a>
               <form method="POST" action="/user/minds/${m.id}/delete" data-confirm="${escapeHtml(t(lang, 'minds.delete_confirm_short'))}" onsubmit="return confirm(this.dataset.confirm)">
                 <button type="submit" class="danger">${t(lang, 'common.delete')}</button>
               </form>
@@ -825,6 +826,41 @@ const adminPlugin: FastifyPluginAsync = async (app) => {
         <button type="submit">${t(lang, 'common.create')}</button>
       </form>
     `, userId, lang));
+  });
+
+  // GET /user/minds/:id/edit – Edit Mind name/description
+  app.get<{ Params: { id: string } }>('/user/minds/:id/edit', async (req, reply) => {
+    const userId = (req as any).userId;
+    const lang = detectLang(req);
+    const minds = await listMinds(userId);
+    const mind = minds.find((m: any) => m.id === req.params.id);
+    if (!mind) return reply.code(404).send(shell(t(lang, 'minds.not_found'), `<h1>${t(lang, 'minds.not_found')}</h1><p><a class="btn" href="/user/minds">${t(lang, 'nav.minds')}</a></p>`, userId, lang));
+    return reply.type('text/html').send(shell(t(lang, 'common.edit') + ' · ' + mind.name, `
+      <h1>✏️ ${t(lang, 'common.edit')} ${escapeHtml(mind.name)}</h1>
+      <div class="card">
+        <form method="POST" action="/user/minds/${mind.id}/edit" style="max-width:500px">
+          <p><label for="a11y-edit-mind-name">${t(lang, 'minds.name')}</label><input id="a11y-edit-mind-name" type="text" name="name" maxlength="100" required value="${escapeHtml(mind.name)}"></p>
+          <p><label for="a11y-edit-mind-desc">${t(lang, 'minds.description')}</label><input id="a11y-edit-mind-desc" type="text" name="description" maxlength="500" value="${escapeHtml(mind.description || '')}"></p>
+          <div style="display:flex;gap:8px">
+            <button type="submit">${t(lang, 'common.save')}</button>
+            <a class="btn secondary" href="/user/minds">${t(lang, 'common.cancel') || 'Cancel'}</a>
+          </div>
+        </form>
+      </div>
+    `, userId, lang));
+  });
+
+  // POST /user/minds/:id/edit – Save Mind name/description changes
+  app.post<{ Params: { id: string } }>('/user/minds/:id/edit', async (req, reply) => {
+    const userId = (req as any).userId;
+    const body = req.body as any;
+    const name = String(body?.name || '').trim();
+    const description = String(body?.description || '').trim();
+    if (!name || name.length > 100) {
+      return reply.redirect(`/user/minds/${req.params.id}/edit`, 303);
+    }
+    await updateMind(userId, req.params.id, name, description || undefined);
+    return reply.redirect('/user/minds', 303);
   });
 
   // POST /minds/:id/delete

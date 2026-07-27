@@ -4,7 +4,7 @@ import rateLimit from '@fastify/rate-limit';
 import { SESSION_TTL } from '../lib/config.js';
 import {
   createUser, verifyUser, createToken,
-  createMind, listMinds, deleteMind,
+  createMind, listMinds, deleteMind, updateMind,
 } from '../db/index.js';
 import { requireUser } from '../lib/auth.js';
 import { detectLang } from '../lib/i18n.js';
@@ -22,6 +22,11 @@ const LoginSchema = z.object({
 
 const CreateMindSchema = z.object({
   name: z.string().min(1).max(100),
+  description: z.string().max(500).optional(),
+});
+
+const UpdateMindSchema = z.object({
+  name: z.string().min(1).max(100).optional(),
   description: z.string().max(500).optional(),
 });
 
@@ -134,6 +139,29 @@ export default async function (app: FastifyInstance) {
       })),
       count: minds.length,
     };
+  });
+
+  // PUT /minds/:id – update mind name/description
+  app.put<{ Params: { id: string } }>('/minds/:id', async (req, reply) => {
+    const ok = await requireUser(req, reply);
+    if (!ok) return;
+    const userId = req.userId!;
+
+    const parsed = UpdateMindSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'invalid_body', details: parsed.error.flatten() });
+    }
+
+    const updated = await updateMind(userId, req.params.id, parsed.data.name, parsed.data.description);
+    if (!updated) return reply.code(404).send({ error: 'not_found' });
+    return reply.send({
+      status: 'updated',
+      mind: {
+        id: updated.id,
+        name: updated.name,
+        description: updated.description,
+      },
+    });
   });
 
   // DELETE /minds/:id

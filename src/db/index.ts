@@ -651,6 +651,27 @@ export async function listMinds(userId: string) {
   return rows;
 }
 
+export async function updateMind(userId: string, mindId: string, name?: string, description?: string) {
+  const fields: string[] = [];
+  const values: any[] = [];
+  let paramIdx = 3; // $1=userId, $2=mindId
+  if (name !== undefined) { fields.push(`name = $${paramIdx}`); values.push(name); paramIdx++; }
+  if (description !== undefined) { fields.push(`description = $${paramIdx}`); values.push(description); paramIdx++; }
+  if (fields.length === 0) return null;
+  const { rows } = await pool.query(
+    `UPDATE minds SET ${fields.join(', ')} WHERE id = $2 AND user_id = $1 RETURNING id, name, description, mind_key, created_at, last_access`,
+    [userId, mindId, ...values]
+  );
+  // Invalidate mind cache for this mind's key (if cached)
+  if (rows.length > 0) {
+    const cachedMind = mindCacheGet(rows[0].mind_key);
+    if (cachedMind) {
+      mindCache.delete(rows[0].mind_key);
+    }
+  }
+  return rows[0] || null;
+}
+
 export async function deleteMind(userId: string, mindId: string) {
   const result = await pool.query('DELETE FROM minds WHERE id = $1 AND user_id = $2', [mindId, userId]);
   return (result.rowCount ?? 0) > 0;
