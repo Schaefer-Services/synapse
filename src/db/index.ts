@@ -3395,9 +3395,11 @@ export async function autoLinkMemoriesByTag(userId: string, projectId: string): 
   let linked = 0;
   for (const m of matches) {
     try {
+      const matchId = m.id;
+      const qArgs = new Array(matchId, projectId, 'auto-link');
       const insRes = await pool.query(
         'INSERT INTO memory_projects (memory_id, project_id, linked_by) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
-        [m.id, projectId, 'auto-link']
+        qArgs
       );
       if ((insRes.rowCount ?? 0) > 0) linked++;
     } catch { /* ignore conflicts */ }
