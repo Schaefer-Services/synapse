@@ -825,6 +825,7 @@ export async function listMemories(mindId: string, opts?: {
   tag?: string;
   limit?: number;
   offset?: number;
+  maxLimitOverride?: number;
 }) {
   // E5-CB-1-13: Exclude search_vector (large tsvector) and embedding
   let sql = 'SELECT id, mind_id, category, key, content, tags, priority, source, confidence, created_at, updated_at, expires_at, verified_at, verified_by FROM memories WHERE mind_id = $1';
@@ -2020,7 +2021,7 @@ export async function verifyPasswordReset(token: string): Promise<{ userId: stri
   return { userId: row.user_id, email: row.email };
 }
 
-export async function export async function usePasswordReset(token: string, newPassword: string): Promise<boolean> {
+export async function usePasswordReset(token: string, newPassword: string): Promise<boolean> {
   // Bug fix: Move token validation INSIDE the transaction with FOR UPDATE
   // to prevent TOCTOU race condition (double token use).
   const now = Math.floor(Date.now() / 1000);
@@ -3394,11 +3395,11 @@ export async function autoLinkMemoriesByTag(userId: string, projectId: string): 
   let linked = 0;
   for (const m of matches) {
     try {
-      await pool.query(
+      const insRes = await pool.query(
         'INSERT INTO memory_projects (memory_id, project_id, linked_by) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
         [m.id, projectId, 'auto-link']
       );
-      if ((result.rowCount ?? 0) > 0) linked++;
+      if ((insRes.rowCount ?? 0) > 0) linked++;
     } catch { /* ignore conflicts */ }
   }
   return { matched: linked, total: matches.length };
