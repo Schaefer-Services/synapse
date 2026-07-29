@@ -845,7 +845,7 @@ export async function listMemories(mindId: string, opts?: {
   const priorityOrder = `CASE priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 WHEN 'low' THEN 3 END`;
   sql += ` ORDER BY ${priorityOrder}, updated_at DESC`;
 
-  const limit = Math.min(opts?.limit || 500, 10000);
+  const limit = Math.min(opts?.limit || 500, opts?.maxLimitOverride ?? 10000);
   const offset = opts?.offset || 0;
   sql += ` LIMIT $${paramIdx++} OFFSET $${paramIdx++}`;
   params.push(limit, offset);
@@ -1170,6 +1170,9 @@ export async function recallAsPrompt(
     }
   }
 
+  // Safety net: if retry loop somehow exits without throwing AND memories is empty,
+  // re-throw the last error. In practice this is unreachable because the loop throws
+  // on exhausted retries, but it guards against future refactoring.
   if (lastErr && memories.length === 0) {
     throw lastErr;
   }
@@ -2017,27 +2020,38 @@ export async function verifyPasswordReset(token: string): Promise<{ userId: stri
   return { userId: row.user_id, email: row.email };
 }
 
-export async function usePasswordReset(token: string, newPassword: string): Promise<boolean> {
-  const reset = await verifyPasswordReset(token);
-  if (!reset) return false;
-  const hash = await bcrypt.hash(newPassword, 10);
+export async function export async function usePasswordReset(token: string, newPassword: string): Promise<boolean> {
+  // Bug fix: Move token validation INSIDE the transaction with FOR UPDATE
+  // to prevent TOCTOU race condition (double token use).
   const now = Math.floor(Date.now() / 1000);
-  // E3-5: Wrap password update + token invalidation in a transaction.
-  // Without it, a failure in the token update leaves the token reusable.
   const client = await pool.connect();
+  let resetUserId: string | undefined;
   try {
     await client.query('BEGIN');
-    await client.query('UPDATE users SET password_hash = $1 WHERE id = $2', [hash, reset.userId]);
+    // Validate token WITH row lock to prevent concurrent use
+    const { rows } = await client.query(
+      `SELECT pr.user_id FROM password_resets pr
+       WHERE pr.token = $1 AND pr.used_at IS NULL AND pr.expires_at > $2
+       FOR UPDATE`,
+      [token, now]
+    );
+    if (rows.length === 0) {
+      await client.query('ROLLBACK');
+      client.release();
+      return false;
+    }
+    resetUserId = rows[0].user_id;
+    const hash = await bcrypt.hash(newPassword, 10);
+    await client.query('UPDATE users SET password_hash = $1 WHERE id = $2', [hash, resetUserId]);
     await client.query('UPDATE password_resets SET used_at = $1 WHERE token = $2', [now, token]);
     await client.query('COMMIT');
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});
-    throw err;
-  } finally {
     client.release();
+    throw err;
   }
   // F5-Iter2: invalidate all existing JWTs after password reset
-  await incrementTokenVersion(reset.userId);
+  if (resetUserId) await incrementTokenVersion(resetUserId);
   return true;
 }
 
@@ -2735,7 +2749,7 @@ export async function searchMemoriesGlobal(query: string, limit: number = 50): P
   const { rows } = await pool.query(
     `SELECT id, mind_id, category, key, content, tags, priority, source, confidence, created_at, updated_at, expires_at, verified_at, verified_by,
             GREATEST(
-              COALESCE(ts_rank_cd(search_vector, plainto_tsquery('simple', $3)), 0),
+              COALESCE(ts_rank(search_vector, plainto_tsquery('simple', $3)), 0),
               CASE WHEN content ILIKE $2 THEN 0.01 ELSE 0 END
             ) AS rank
      FROM memories
@@ -2829,11 +2843,13 @@ export async function deleteComputerAdmin(computerId: string): Promise<boolean> 
 
 /** Toggle a computer's disabled state. Returns the new disabled value (0 or 1). */
 export async function toggleComputerDisabled(computerId: string): Promise<number> {
-  const { rows } = await pool.query('SELECT disabled FROM computers WHERE id = $1', [computerId]);
+  // Atomic toggle: single SQL statement avoids TOCTOU race condition
+  const { rows } = await pool.query(
+    `UPDATE computers SET disabled = CASE WHEN disabled = 1 THEN 0 ELSE 1 END WHERE id = $1 RETURNING disabled`,
+    [computerId]
+  );
   if (rows.length === 0) return 0;
-  const newDisabled = rows[0].disabled === 1 ? 0 : 1;
-  await pool.query('UPDATE computers SET disabled = $1 WHERE id = $2', [newDisabled, computerId]);
-  return newDisabled;
+  return rows[0].disabled;
 }
 
 /** Get recent commands for a computer (admin). */
@@ -3132,6 +3148,8 @@ export async function createProject(userId: string, data: {
   const tags = JSON.stringify(data.tags || []);
   const metadata = JSON.stringify(data.metadata || {});
   const startedAt = status === 'in_progress' || status === 'completed' ? now : null;
+  const completedAt = status === 'completed' ? now : null;
+  const archivedAt = status === 'archived' ? now : null;
 
   // Ensure slug uniqueness within user — append -2, -3, ... if taken
   let finalSlug = slug;
@@ -3144,11 +3162,11 @@ export async function createProject(userId: string, data: {
   }
 
   const { rows } = await pool.query(`
-    INSERT INTO projects (id, user_id, name, slug, description, status, priority, repository_url, homepage_url, tags, metadata, started_at, created_at, updated_at)
-    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11::jsonb, $12, $13, $13)
+    INSERT INTO projects (id, user_id, name, slug, description, status, priority, repository_url, homepage_url, tags, metadata, started_at, completed_at, archived_at, created_at, updated_at)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11::jsonb, $12, $13, $14, $15, $15)
     RETURNING *
   `, [id, userId, data.name, finalSlug, data.description || null, status, priority,
-      data.repository_url || null, data.homepage_url || null, tags, metadata, startedAt, now]);
+      data.repository_url || null, data.homepage_url || null, tags, metadata, startedAt, completedAt, archivedAt, now]);
   return rows[0];
 }
 
@@ -3380,7 +3398,7 @@ export async function autoLinkMemoriesByTag(userId: string, projectId: string): 
         'INSERT INTO memory_projects (memory_id, project_id, linked_by) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
         [m.id, projectId, 'auto-link']
       );
-      linked++;
+      if ((result.rowCount ?? 0) > 0) linked++;
     } catch { /* ignore conflicts */ }
   }
   return { matched: linked, total: matches.length };
