@@ -1160,7 +1160,7 @@ export default async function (app: FastifyInstance) {
     const totalCount = parseInt(totalCountRows[0].c, 10);
     const isTruncated = totalCount > DIFF_LIMIT;
     const { rows: memories } = await pool.query(
-      'SELECT * FROM memories WHERE mind_id = $1 AND updated_at > $2 ORDER BY updated_at ASC LIMIT $3',
+      'SELECT id, mind_id, category, key, content, tags, priority, source, confidence, created_at, updated_at, expires_at, verified_at, verified_by FROM memories WHERE mind_id = $1 AND updated_at > $2 ORDER BY updated_at ASC LIMIT $3',
       [mind.id, since, DIFF_LIMIT]
     );
 
@@ -1333,7 +1333,7 @@ export default async function (app: FastifyInstance) {
     const cutoff = days > 0 ? now + days * 86400 : Number.MAX_SAFE_INTEGER;
 
     const { rows } = await pool.query(
-      `SELECT * FROM memories
+      `SELECT id, mind_id, category, key, content, tags, priority, source, confidence, created_at, updated_at, expires_at, verified_at, verified_by FROM memories
       WHERE mind_id = $1 AND expires_at IS NOT NULL AND expires_at < $2
       ORDER BY expires_at ASC
       LIMIT 500`,
@@ -1400,7 +1400,7 @@ export default async function (app: FastifyInstance) {
     const { rows: totalRows } = await pool.query('SELECT COUNT(*) as c FROM memories WHERE mind_id = $1', [mindId]);
     const totalCount = parseInt(totalRows[0].c, 10);
     const isTruncated = totalCount > MAX_EXPORT_LIMIT;
-    const exportQuery = 'SELECT * FROM memories WHERE mind_id = $1 ORDER BY created_at ASC LIMIT $2 OFFSET $3';
+    const exportQuery = 'SELECT id, mind_id, category, key, content, tags, priority, source, confidence, created_at, updated_at, expires_at, verified_at, verified_by FROM memories WHERE mind_id = $1 ORDER BY created_at ASC LIMIT $2 OFFSET $3';
 
     if (format === 'csv') {
       // CSV export — compact, spreadsheet-friendly
